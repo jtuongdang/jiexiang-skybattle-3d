@@ -18,9 +18,9 @@ Starting with rc.4, the sign-in screen and lobby show a notice when a newer down
 
 Sign in with Google, choose an online mode, and select **Archipelago Frontier** or **Vành Đai Hắc Thạch** to join the Azure playtest server while it is running. Both maps support Domination, Endless Airspace, private Elimination rooms and Carrier Battle. If your device shows as pending, an administrator must approve it before you can play online.
 
-![In-game SkyBattle Nexus lobby showing TITANCLAW-X Ω, mode selection, and the VÀO TRẬN button](.github/readme/nexus-lobby.webp)
+![SkyBattle Nexus lobby showing Falcon X, the map picker, and the VÀO TRẬN button](.github/readme/nexus-lobby.webp)
 
-*SkyBattle Nexus lobby with TITANCLAW-X Ω on display.*
+*SkyBattle Nexus lobby with Falcon X and the battlefield selector.*
 
 ## Play
 
@@ -116,9 +116,12 @@ TITANCLAW-X Ω and Ravager Midnight have separate heavy-laser settings, enlarged
 
 Choose a mode, select a map above the mode cards, then press **VÀO TRẬN**. Each mode remembers its own map selection. Training, Free Flight and all existing offline and online rules work on both maps. The game opens in fullscreen by default.
 
-![Domination running on Vành Đai Hắc Thạch with the orbital station, basalt spires and amber arch](.github/readme/orbital-domination.png)
+![Falcon X flying into Vành Đai Hắc Thạch past the broken orbital station, basalt spires, and amber arch](.github/readme/orbital-battlefield.webp)
 
-*Captured from the running game on the orbital battlefield.*
+<p align="center">
+  <img src=".github/readme/orbital-broken-station.webp" width="48%" alt="Close-up of the broken orbital station and its open flight path at capture point A">
+  <img src=".github/readme/orbital-amber-arch.webp" width="48%" alt="Close-up of the amber-lit asteroid arch and the pass beneath it at capture point C">
+</p>
 
 ## Verification
 
