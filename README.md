@@ -18,9 +18,9 @@ Starting with rc.4, the sign-in screen and lobby show a notice when a newer down
 
 Sign in with Google, choose an online mode, and select **Archipelago Frontier** or **Vành Đai Hắc Thạch** to join the Azure playtest server while it is running. Both maps support Domination, Endless Airspace, private Elimination rooms and Carrier Battle. If your device shows as pending, an administrator must approve it before you can play online.
 
-![SkyBattle Nexus lobby showing Falcon X, the map picker, and the VÀO TRẬN button](.github/readme/nexus-lobby.webp)
+![In-game SkyBattle Nexus lobby showing TITANCLAW-X Ω, mode selection, and the VÀO TRẬN button](.github/readme/nexus-lobby.webp)
 
-*SkyBattle Nexus lobby with Falcon X and the battlefield selector.*
+*SkyBattle Nexus lobby with TITANCLAW-X Ω on display.*
 
 ## Play
 
