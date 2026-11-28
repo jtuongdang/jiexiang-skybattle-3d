@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Godot;
 using SkyBattle3D.Combat;
+using SkyBattle3D.World;
 
 namespace SkyBattle3D.Domination;
 
@@ -18,6 +19,7 @@ public partial class DominationSimulation : Node
 
     [Export] public DominationConfig Config { get; set; } = new();
     [Export] public bool AuthoritativeSimulation { get; set; } = true;
+    [Export] public bool OrbitalBattlefield { get; set; }
 
     public event Action<string, int>? ZoneOwnerChanged;
     public event Action<MatchOutcome>? MatchEnded;
@@ -64,6 +66,12 @@ public partial class DominationSimulation : Node
     {
         if (_zones.Count > 0)
         {
+            return;
+        }
+
+        if (OrbitalBattlefield)
+        {
+            OrbitalBattlefieldLayout.AddCaptureZones(_zones);
             return;
         }
 
@@ -197,6 +205,9 @@ public partial class DominationSimulation : Node
             return new Transform3D(Basis.LookingAt(Vector3.Left, Vector3.Up), pos);
         }
     }
+
+    public Transform3D GetBattlefieldSpawn(int teamId, int slotIndex) =>
+        OrbitalBattlefield ? OrbitalBattlefieldLayout.GetSpawn(teamId, slotIndex) : GetTeamSlotSpawn(teamId, slotIndex);
 
     private void StepZonesAndScoring(float dt)
     {

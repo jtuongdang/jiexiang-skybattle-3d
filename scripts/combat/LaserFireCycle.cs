@@ -71,12 +71,12 @@ public readonly record struct LaserBeamSample(
 
 internal readonly record struct LaserRayHit(Vector3 Endpoint, Vector3 Normal, GodotObject? Collider)
 {
-    public static LaserRayHit Trace(RayCast3D ray, float range)
+    public static LaserRayHit Trace(RayCast3D ray, float range, bool hasOcean)
     {
         const float waterHeight = 0.2f;
         Vector3 origin = ray.GlobalPosition;
         Vector3 forward = -ray.GlobalBasis.Z.Normalized();
-        bool hitsWater = forward.Y < 0f && origin.Y + forward.Y * range < waterHeight;
+        bool hitsWater = hasOcean && forward.Y < 0f && origin.Y + forward.Y * range < waterHeight;
         if (hitsWater)
             range = Mathf.Clamp((origin.Y - waterHeight) / -forward.Y, 0.01f, range);
 

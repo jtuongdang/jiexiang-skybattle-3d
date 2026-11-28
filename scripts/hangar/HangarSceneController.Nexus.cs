@@ -147,11 +147,15 @@ public partial class HangarSceneController
         HBoxContainer cards = new() { Name = "NexusModeCards", MouseFilter = Control.MouseFilterEnum.Ignore };
         cards.AddThemeConstantOverride("separation", 15);
         home.AddChild(cards);
-        PlaceNexus(cards, 0.194f, 0.708f, 0.876f, 0.802f);
+        PlaceNexus(cards, 0.194f, 0.722f, 0.876f, 0.806f);
         AddNexusMode(cards, "✦", "ĐẤU THƯỜNG", "4v4", "BtnNexusTeamDeathmatch", () => LaunchOfflineMode(PendingLaunchMode.TeamDeathmatch));
         AddNexusMode(cards, "⚑", "CHIẾM CỨ ĐIỂM", "4v4", "BtnNexusDomination", () => LaunchOfflineMode(PendingLaunchMode.DominationOffline), selected: true);
         AddNexusMode(cards, "◇", "SINH TỒN", "Theo đợt", "BtnNexusSurvival", () => LaunchOfflineMode(PendingLaunchMode.Survival));
         AddNexusMode(cards, "∞", "ENDLESS AIRSPACE", "Phiên mở", "BtnNexusEndless", () => OpenOnlineMode(ServerSessionMode.EndlessAirspace));
+
+        OptionButton mapPicker = CreateMapPicker("NexusMapPicker");
+        home.AddChild(mapPicker);
+        PlaceNexus(mapPicker, 0.365f, 0.676f, 0.697f, 0.713f);
 
         _startButton = CreateNexusButton("❯❯   VÀO TRẬN", "BtnStartSelectedMode", 70,
             () => _startSelectedMode?.Invoke(), primary: true);

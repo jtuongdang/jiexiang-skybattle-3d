@@ -3,6 +3,7 @@ using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text.Json;
 using SkyBattle3D.Api.Models;
+using SkyBattle3D.Combat;
 using SkyBattle3D.Api.Services;
 
 namespace SkyBattle3D.Api.Data;
@@ -1246,11 +1247,15 @@ public sealed partial class GameRepository
 
         // An older admin client may save a draft without the laser fields.
         var savedLaser = new Dictionary<string, AircraftLaserStatsDto>();
-        if (req.Items.Any(item => item.Laser == null && AircraftSeedCatalog.SupportsTrainingLaser(item.AircraftCode)))
+        var savedHeavy = new Dictionary<string, HeavyAircraftTuning>();
+        if (req.Items.Any(item => item.Laser == null || item.Heavy == null))
         {
             int sourceVersion = draftVer != 0 ? draftVer : await GetActivePublishedVersionNumberInternalAsync(conn, tx, ct);
             foreach (var item in await ReadStatsItemsInternalAsync(conn, tx, sourceVersion, ct))
+            {
                 if (item.Laser != null) savedLaser[item.AircraftCode] = item.Laser;
+                if (item.Heavy != null) savedHeavy[item.AircraftCode] = item.Heavy;
+            }
         }
 
         if (draftVer == 0)
@@ -1304,7 +1309,7 @@ public sealed partial class GameRepository
         foreach (var item in req.Items.OrderBy(i => i.ClassId))
         {
             var laser = item.Laser ?? savedLaser.GetValueOrDefault(item.AircraftCode);
-            await DatabaseMigrator.InsertStatsItemAsync(_db, conn, tx, draftVer, item with { Laser = laser }, ct);
+            await DatabaseMigrator.InsertStatsItemAsync(_db, conn, tx, draftVer, item with { Laser = laser, Heavy = item.Heavy ?? savedHeavy.GetValueOrDefault(item.AircraftCode) }, ct);
         }
 
         var saved = await GetStatsVersionInternalAsync(conn, tx, draftVer, ct);
@@ -1720,7 +1725,7 @@ public sealed partial class GameRepository
                    MaxHealth, MaxShield, GunDamage, GunFireInterval, MaxMissileCharges, MissileLockAcquireSeconds,
                    MinSpeed, MaxThrottleSpeed, BoostMaxSpeed, Acceleration, Deceleration, BoostAcceleration,
                    PitchSpeedDeg, YawSpeedDeg, RollSpeedDeg, AngularResponsiveness, RollResponsiveness, MouseTurnBankAngleDeg,
-                   LaserChargeSeconds, LaserMaxDurationSeconds, LaserDamagePerSecond, LaserMaxRangeMeters
+                   LaserChargeSeconds, LaserMaxDurationSeconds, LaserDamagePerSecond, LaserMaxRangeMeters, HeavyAircraftJson
             FROM {_db.T("aircraft_stats_items")}
             WHERE VersionNumber = @ver
             ORDER BY ClassId ASC;";
@@ -1761,7 +1766,9 @@ public sealed partial class GameRepository
                     ? new AircraftLaserStatsDto(
                         Convert.ToSingle(r.GetValue(26)), Convert.ToSingle(r.GetValue(27)),
                         Convert.ToSingle(r.GetValue(28)), Convert.ToSingle(r.GetValue(29)))
-                    : null));
+                    : null,
+                r.IsDBNull(30) ? HeavyAircraftTuning.DefaultFor(r.GetInt32(1))
+                    : JsonSerializer.Deserialize<HeavyAircraftTuning>(r.GetString(30), HeavyAircraftTuning.JsonOptions)));
         }
         return items;
     }

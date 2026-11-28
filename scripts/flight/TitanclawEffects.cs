@@ -61,7 +61,7 @@ public partial class TitanclawEffects : Node3D
             mount.Position = ToLocal(socket.GlobalPosition);
             var exhaust = new MeshInstance3D
             {
-                Name = "PlasmaExhaust", Mesh = exhaustMesh, MaterialOverride = _plasma,
+                Name = "PlasmaExhaust", Mesh = exhaustMesh, MaterialOverride = _plasma, Visible = false,
                 Position = new Vector3(0, 0, 0.84f), RotationDegrees = new Vector3(90f, 0, 0),
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
             };

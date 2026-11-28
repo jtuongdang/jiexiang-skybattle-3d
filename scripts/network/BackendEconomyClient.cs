@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Godot;
 using SkyBattle3D.Flight;
+using SkyBattle3D.Combat;
 
 namespace SkyBattle3D.Network;
 
@@ -538,7 +539,8 @@ public static partial class BackendEconomyClient
                 ChargeSeconds = tuning.ChargeSeconds,
                 MaxDurationSeconds = tuning.MaxDurationSeconds,
                 DamagePerSecond = tuning.DamagePerSecond,
-                MaxRangeMeters = tuning.MaxRangeMeters
+                MaxRangeMeters = tuning.MaxRangeMeters,
+                Heavy = s.Heavy ?? mount.Heavy
             };
         }
         return baseSpec with
@@ -629,5 +631,6 @@ public static partial class BackendEconomyClient
         float AngularResponsiveness,
         float RollResponsiveness,
         float MouseTurnBankAngleDeg,
-        LaserStatsWireDto? Laser);
+        LaserStatsWireDto? Laser,
+        HeavyAircraftTuning? Heavy = null);
 }

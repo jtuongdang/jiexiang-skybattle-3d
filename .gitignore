@@ -8,6 +8,8 @@ data_*/
 mono_crash.*.json
 bin/
 obj/
+__pycache__/
+*.py[cod]
 *.user
 *.suo
 .vs/
@@ -56,6 +58,7 @@ artifacts/
 *.pck
 
 # Keep internal documents and captures on the development machine.
+/.azure/
 /docs/
 /screenshots/
 /Skybattle 3D_ Endless Airspace-4.png

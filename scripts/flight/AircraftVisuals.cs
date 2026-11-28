@@ -37,6 +37,11 @@ public partial class AircraftVisuals : Node3D
     private Vector3 _rightWakeOffset;
     private ApexAircraftEffects? _apexEffects;
     private TitanclawEffects? _titanclawEffects;
+    private HeavyEngineEffects? _heavyEngines;
+    public void ApplyHeavyTuning(HeavyAircraftTuning? tuning)
+    {
+        if (tuning != null) _heavyEngines?.SetTuning(tuning);
+    }
     public TitanclawReactorSnapshot TitanclawReactor { get; set; }
     public float HullIntegrity { get; set; } = 1f;
     private readonly List<Node3D> _extraEngines = new();
@@ -81,6 +86,12 @@ public partial class AircraftVisuals : Node3D
     public void SetAircraftClass(AircraftClassId classId)
     {
         _apexEffects = null;
+        if (_heavyEngines != null)
+        {
+            _heavyEngines.Hide();
+            _heavyEngines.QueueFree();
+            _heavyEngines = null;
+        }
         if (_titanclawEffects != null)
         {
             _titanclawEffects.Hide();
@@ -141,6 +152,14 @@ public partial class AircraftVisuals : Node3D
             _titanclawEffects.Configure(importedModel, UseHangarMaterials);
         }
         PlaceEngineEffects(pivot, importedModel);
+        if (spec.TrainingLaser?.Heavy is { } tuning && importedModel != null && DisplayServer.GetName() != "headless")
+        {
+            _heavyEngines = new HeavyEngineEffects { Name = "HeavyEngineEffects" };
+            pivot.AddChild(_heavyEngines);
+            _heavyEngines.Configure(importedModel, tuning);
+            if (_thrusterLeft != null) _thrusterLeft.Hide();
+            if (_thrusterRight != null) _thrusterRight.Hide();
+        }
         if (classId == AircraftClassId.Colossus)
         {
             if (_thrusterLeft != null) _thrusterLeft.Hide();
@@ -240,6 +259,7 @@ public partial class AircraftVisuals : Node3D
             _modelPivot.RotationDegrees = _smoothedVisualAngles;
         }
 
+        _heavyEngines?.Step(throttle, isBoosting, dt, UseHangarMaterials);
         if (CurrentClassId == AircraftClassId.Titanclaw)
         {
             _titanclawEffects?.Update(throttle, isBoosting, TitanclawReactor, HullIntegrity, dt, UseHangarMaterials);

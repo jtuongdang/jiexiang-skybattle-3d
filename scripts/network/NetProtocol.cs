@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text.Json;
 using Godot;
 using SkyBattle3D.Combat;
 using SkyBattle3D.Domination;
 using SkyBattle3D.Endless;
 using SkyBattle3D.Flight;
+using SkyBattle3D.World;
 
 namespace SkyBattle3D.Network;
 
@@ -50,7 +52,8 @@ public enum CombatNetEventKind : byte
     ActorExploded = 3,
     MissileDetonated = 4,
     MatchReset = 5,
-    MatchEnded = 6
+    MatchEnded = 6,
+    MissileLaunched = 7
 }
 
 [Flags]
@@ -159,7 +162,9 @@ public static class NetProtocol
     public const string CurrentVersion = "SB3D-M05-V1";
     public const string EliminationVersion = "SB3D-ELIMINATION-V1";
     public const string CarrierVersion = "SB3D-CARRIER-V1";
+    public const string OrbitalVersion = "SB3D-ORBITAL-V1";
     public const int CarrierPort = 7782;
+    public const int OrbitalPort = 7783;
     public const int DefaultPort = 7777;
     public const int DefaultEndlessPort = 7780;
     public const int DefaultEliminationPort = 7781;
@@ -196,7 +201,8 @@ public static class NetProtocol
         string playerAccountToken = "",
         string requestedAircraftCode = "",
         bool supportsTitanclaw = false,
-        bool supportsLaser = false)
+        bool supportsLaser = false,
+        BattleMapId? map = null)
     {
         using MemoryStream ms = new(160);
         using BinaryWriter bw = new(ms);
@@ -205,12 +211,13 @@ public static class NetProtocol
         bw.Write(sessionToken ?? string.Empty);
         bw.Write(callsign ?? "Pilot");
         if (version == EliminationVersion) bw.Write(roomCode);
-        if (supportsTitanclaw || supportsLaser || !string.IsNullOrEmpty(playerAccountToken) || !string.IsNullOrEmpty(requestedAircraftCode))
+        if (map.HasValue || supportsTitanclaw || supportsLaser || !string.IsNullOrEmpty(playerAccountToken) || !string.IsNullOrEmpty(requestedAircraftCode))
         {
             bw.Write(playerAccountToken ?? string.Empty);
             bw.Write(requestedAircraftCode ?? "falcon_x");
-            if (supportsTitanclaw || supportsLaser) bw.Write(supportsTitanclaw);
-            if (supportsLaser) bw.Write(true);
+            if (map.HasValue || supportsTitanclaw || supportsLaser) bw.Write(supportsTitanclaw);
+            if (map.HasValue || supportsLaser) bw.Write(supportsLaser);
+            if (map.HasValue) bw.Write((byte)map.Value);
         }
         return ms.ToArray();
     }
@@ -285,6 +292,16 @@ public static class NetProtocol
             bw.Write(laser.MaxDurationSeconds);
             bw.Write(laser.DamagePerSecond);
             bw.Write(laser.MaxRangeMeters);
+        }
+        byte heavyCount = 0;
+        foreach (var spec in snapshot.Specs)
+            if (spec.TrainingLaser?.Heavy != null) heavyCount++;
+        bw.Write(heavyCount);
+        foreach (var spec in snapshot.Specs)
+        {
+            if (spec.TrainingLaser?.Heavy is not { } heavy) continue;
+            bw.Write((byte)spec.ClassId);
+            bw.Write(JsonSerializer.Serialize(heavy, HeavyAircraftTuning.JsonOptions));
         }
         return ms.ToArray();
     }
@@ -381,6 +398,20 @@ public static class NetProtocol
                             ChargeSeconds = charge, MaxDurationSeconds = duration, DamagePerSecond = damage, MaxRangeMeters = range
                         }
                     };
+            }
+        }
+        if (br.BaseStream.Position < br.BaseStream.Length)
+        {
+            int count = br.ReadByte();
+            for (int i = 0; i < count; i++)
+            {
+                int idx = br.ReadByte();
+                string json = br.ReadString();
+                if (json.Length > 2048) throw new InvalidDataException("Heavy aircraft config exceeds its limit.");
+                var heavy = JsonSerializer.Deserialize<HeavyAircraftTuning>(json, HeavyAircraftTuning.JsonOptions);
+                if (idx < specs.Length && HeavyAircraftTuning.DefaultFor(idx) != null && heavy?.IsValid() == true &&
+                    specs[idx].TrainingLaser is { } mount)
+                    specs[idx] = specs[idx] with { TrainingLaser = mount with { Heavy = heavy } };
             }
         }
         return (new AircraftConfigSnapshot(versionNumber, specs), pairs, supportsLaser);
@@ -571,6 +602,17 @@ public static class NetProtocol
         bw.Write((byte)CombatNetEventKind.MissileDetonated);
         WriteVec3(bw, pos);
         bw.Write(hitActor);
+        return ms.ToArray();
+    }
+
+    public static byte[] WriteMissileLaunchedEvent(int ownerId, Vector3 position)
+    {
+        using MemoryStream ms = new(18);
+        using BinaryWriter bw = new(ms);
+        bw.Write((byte)NetMsgType.S2C_CombatEvent);
+        bw.Write((byte)CombatNetEventKind.MissileLaunched);
+        bw.Write(ownerId);
+        WriteVec3(bw, position);
         return ms.ToArray();
     }
 

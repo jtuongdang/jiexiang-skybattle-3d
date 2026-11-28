@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AircraftCatalogRow, AircraftLaserStats, AircraftSimulationStats, apiFetch, StatsVersionFull } from '../api';
+import { AircraftCatalogRow, AircraftLaserStats, AircraftSimulationStats, HeavyAircraftTuning, apiFetch, StatsVersionFull } from '../api';
 import { AircraftIdentity } from '../AircraftIdentity';
 import { titanclawCode, titanclawPresets } from '../titanclawPresets';
 import { attachDialogLightDismissFallback } from '../a11yForms';
@@ -10,6 +10,19 @@ const laserFields = [
   { key: 'maxDurationSeconds', label: 'Thời lượng chiếu tối đa (giây)', min: 0.1, max: 10, step: 0.01 },
   { key: 'damagePerSecond', label: 'Sát thương mỗi giây', min: 1, max: 1000, step: 'any' },
   { key: 'maxRangeMeters', label: 'Tầm bắn (m)', min: 1, max: 5000, step: 'any' }
+] as const;
+
+const heavyFields = [
+  { key: 'lockSeconds', label: 'Thời gian khóa laser (giây)', min: .01, max: 2, step: .01 },
+  { key: 'rocketDamageMultiplier', label: 'Sát thương một phát × sát thương rocket', min: .1, max: 10, step: .1 },
+  { key: 'cooldownSeconds', label: 'Hồi chiêu laser (giây)', min: .2, max: 30, step: .1 },
+  { key: 'pulseSeconds', label: 'Thời lượng tia mỗi phát (giây)', min: .12, max: 2, step: .01 },
+  { key: 'rangeMeters', label: 'Tầm khóa và bắn laser (m)', min: 50, max: 5000, step: 10 },
+  { key: 'beamScale', label: 'Độ dày tia', min: 1, max: 12, step: .1 },
+  { key: 'electricity', label: 'Cường độ tia điện', min: 0, max: 2, step: .1 },
+  { key: 'nozzleScale', label: 'Kích thước ống động cơ', min: 1, max: 3, step: .1 },
+  { key: 'plumeScale', label: 'Chiều dài lửa động cơ', min: 1, max: 6, step: .1 },
+  { key: 'boostMultiplier', label: 'Hệ số lửa khi Boost', min: 1, max: 3, step: .1 }
 ] as const;
 
 export function StatsVersionsTab({ active = true }: { active?: boolean }) {
@@ -54,6 +67,7 @@ export function StatsVersionsTab({ active = true }: { active?: boolean }) {
 
   const currentAircraft = workingItems.find((i) => i.aircraftCode === selectedAircraftCode);
   const currentLaser = currentAircraft?.laser;
+  const currentHeavy = currentAircraft?.heavy;
   const draftVersion = versions.find((v) => v.header.status === 'Draft');
   const activePublished = versions.find((v) => v.header.isActivePublished);
 
@@ -70,6 +84,10 @@ export function StatsVersionsTab({ active = true }: { active?: boolean }) {
       item.aircraftCode === selectedAircraftCode && item.laser
         ? { ...item, laser: { ...item.laser, [key]: value } }
         : item));
+  };
+
+  const updateHeavy = <K extends keyof HeavyAircraftTuning>(key: K, value: HeavyAircraftTuning[K]) => {
+    if (currentHeavy) updateField('heavy', { ...currentHeavy, [key]: value });
   };
 
   const handleSaveDraft = async (e: React.FormEvent) => {
@@ -301,7 +319,29 @@ export function StatsVersionsTab({ active = true }: { active?: boolean }) {
               </div>
             </fieldset>
 
-            {currentLaser && (
+            {currentHeavy && (
+              <fieldset>
+                <legend>Laser bám mục tiêu và động cơ · {currentAircraft.aircraftCode}</legend>
+                <p className="hint">Giữ chuột trái để khóa và bắn một phát. E hoặc chuột phải phóng rocket. Titanclaw dùng F cho Dragon Crown.</p>
+                <div className="field-grid">
+                  {heavyFields.map(({ key, label, min, max, step }) => (
+                    <div className="field" key={key}>
+                      <label htmlFor={`heavy-${key}`}>{label}</label>
+                      <input id={`heavy-${key}`} name={`heavy.${key}`} type="number" required
+                        min={min} max={max} step={step} value={currentHeavy[key]}
+                        onChange={event => updateHeavy(key, Number(event.currentTarget.value))} />
+                    </div>
+                  ))}
+                  <div className="field">
+                    <label htmlFor="heavy-color">Màu laser và lửa động cơ</label>
+                    <input id="heavy-color" name="heavy.color" type="color" value={currentHeavy.color}
+                      onChange={event => updateHeavy('color', event.currentTarget.value)} />
+                  </div>
+                </div>
+                <p className="hint">Lưu bản nháp rồi công bố. Trận mới dùng phiên bản đã công bố, với sát thương từng phát tính trên sát thương rocket của máy chủ.</p>
+              </fieldset>
+            )}
+            {currentLaser && !currentHeavy && (
               <fieldset>
                 <legend>Laser trong trận online và Huấn luyện Offline</legend>
                 <div className="field-grid">

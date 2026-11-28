@@ -10,13 +10,13 @@ SkyBattle 3D is an arcade aerial combat game for macOS and Windows. Learn to fly
 
 ## Download
 
-**1.1.0-rc.7 online playtest** · [macOS ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.7/SkyBattle3D-1.1.0-rc.7-macOS.zip) · [Windows x64 ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.7/SkyBattle3D-1.1.0-rc.7-windows-x64.zip) · [Release notes and checksums](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/tag/v1.1.0-rc.7)
+**1.1.0-rc.8 online playtest** · [macOS ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.8/SkyBattle3D-1.1.0-rc.8-macOS.zip) · [Windows x64 ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.8/SkyBattle3D-1.1.0-rc.8-windows-x64.zip) · [Release notes and checksums](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/tag/v1.1.0-rc.8)
 
 Extract the ZIP, then open **SkyBattle 3D.app** on macOS or **SkyBattle3D.exe** on Windows.
 
 Starting with rc.4, the sign-in screen and lobby show a notice when a newer download is available for your platform.
 
-Sign in with Google and select **Domination Online** or **Chiến hạm 4v4** to join the Azure playtest server while it is running. If your device shows as pending, an administrator must approve it before you can play online.
+Sign in with Google, choose an online mode, and select **Archipelago Frontier** or **Vành Đai Hắc Thạch** to join the Azure playtest server while it is running. Both maps support Domination, Endless Airspace, private Elimination rooms and Carrier Battle. If your device shows as pending, an administrator must approve it before you can play online.
 
 ![In-game SkyBattle Nexus lobby showing TITANCLAW-X Ω, mode selection, and the VÀO TRẬN button](.github/readme/nexus-lobby.webp)
 
@@ -38,7 +38,7 @@ Sign in with Google and select **Domination Online** or **Chiến hạm 4v4** to
 | A / D | Roll |
 | Shift | Boost |
 | Hold left mouse button | Fire the primary weapon or charge an equipped laser |
-| Right mouse button | Launch a missile after target lock |
+| Right mouse button / E | Launch a missile after target lock |
 | Q | Use the aircraft’s primary ability |
 
 ## Carrier Battle 4v4
@@ -110,7 +110,21 @@ The [system overview](SkyBattle-3D-Kien-truc-he-thong.docx) includes two diagram
 
 Admin can tune charge time, maximum beam duration, damage per second, and range for each laser-equipped aircraft. Draft settings are applied after publication. The dedicated server loads the published version when it starts a match or session, calculates beam hits and damage, and sends beam and impact states to clients. Each running match keeps its starting configuration.
 
+TITANCLAW-X Ω and Ravager Midnight have separate heavy-laser settings, enlarged engine effects and layered electric beams. Their default lock time is 0.1 seconds, with damage set to twice the aircraft's rocket damage and a cooldown between shots. Admin can publish different settings for each aircraft. W/S remains throttle control, left mouse fires the laser, and E or right mouse fires rockets.
+
+## Two battlefields
+
+Choose a mode, select a map above the mode cards, then press **VÀO TRẬN**. Each mode remembers its own map selection. Training, Free Flight and all existing offline and online rules work on both maps. The game opens in fullscreen by default.
+
+![Domination running on Vành Đai Hắc Thạch with the orbital station, basalt spires and amber arch](.github/readme/orbital-domination.png)
+
+*Captured from the running game on the orbital battlefield.*
+
 ## Verification
+
+Choose a game mode in the Hangar, then select **Archipelago Frontier** or **Vành Đai Hắc Thạch** in the map picker. The game remembers the map separately for each mode. Both maps support Training, Free Flight, Domination, Free for All, Team Deathmatch and Survival, plus the existing online Domination, Endless, private Elimination and Carrier Battle modes. Online clients connect to a server running the selected map. Start an orbital server with `-- --server --map orbital --mode domination --enable-titanclaw`. Orbital UDP ports are 7783 for Domination, 7784 for Endless, 7785 for private rooms and 7786 for Carrier Battle. The `skybattle-orbital@.service` template runs these modes on Linux. Private room commands accept `--map orbital`, including `sudo skybattle room create --map orbital --max-players 8`.
+
+The Azure playtest deployment was updated on 28 November 2026. Authenticated connections from macOS verified all eight online combinations of map and mode, including server snapshots, spawn positions and synchronized aircraft settings. Download rc.8 above for the matching two-map client. Local automated checks also passed all twelve offline combinations of six modes and two maps. The packaged macOS client has startup and signature verification; Windows runtime testing remains pending.
 
 The project includes automated Godot checks for training, flight, hangar, and online flows. Run the training regression for Apex Chrome with the Godot .NET editor executable on your PATH:
 

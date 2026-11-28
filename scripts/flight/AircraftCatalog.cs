@@ -41,7 +41,8 @@ public readonly record struct TrainingLaserSpec(
     float ChargeSeconds = 0.6f,
     float MaxDurationSeconds = 3f,
     float DamagePerSecond = 250f,
-    float MaxRangeMeters = 1000f);
+    float MaxRangeMeters = 1000f,
+    HeavyAircraftTuning? Heavy = null);
 
 /// <summary>
 /// Complete unified specification for an aircraft class:
@@ -475,7 +476,7 @@ public static class AircraftCatalog
             ImportedModelPath = "res://assets/aircraft/ravager_midnight/Ravager_Midnight_Game.glb",
             HangarModelPath = "res://assets/aircraft/ravager_midnight/Ravager_Midnight.glb",
             ImportedModelScale = 0.2f,
-            TrainingLaser = new(new Vector3(0, 0, -3.8f), new Color("EF344A"))
+            TrainingLaser = new(new Vector3(0, 0, -3.8f), new Color("EF344A"), Heavy: HeavyAircraftTuning.DefaultFor(12))
         },
         OriginalSpecs[(int)AircraftClassId.ViperR] with
         {

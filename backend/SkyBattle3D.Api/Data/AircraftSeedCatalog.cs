@@ -224,7 +224,7 @@ public static class AircraftSeedCatalog
                     AbilityKind = 4,
                     AbilityName = "Magma Dominion",
                     AbilityHudShortName = "DOMINION",
-                    AbilityDescription = "Trường magma ở cự ly gần. E đánh thức Dragon Crown, R tích tụ Omega Singularity.",
+                    AbilityDescription = "Trường magma ở cự ly gần. F đánh thức Dragon Crown, R tích tụ Omega Singularity.",
                     AbilityDurationSeconds = 6f, AbilityCooldownSeconds = 10f,
                     MaxHealth = 20000f, MaxShield = 12000f, GunDamage = 420f, GunFireInterval = 0.05f, MaxMissileCharges = 8,
                     MissileLockAcquireSeconds = DefaultMissileLockAcquireSeconds, MinSpeed = 46f,
@@ -276,6 +276,9 @@ public static class AircraftSeedCatalog
 
     public static string? ValidateSimulationStats(AircraftSimulationStatsDto s)
     {
+        if (s.Heavy is { } heavy &&
+            ((s.AircraftCode, s.ClassId) is not ("titanclaw_magma_crown", 10) and not ("ravager_midnight", 12) || !heavy.IsValid()))
+            return $"[{s.AircraftCode}] Thông số laser hạng nặng hoặc động cơ không hợp lệ.";
         if (s.Laser is { } laser)
         {
             if (!SupportsTrainingLaser(s.AircraftCode)) return $"[{s.AircraftCode}] Máy bay này chưa được trang bị laser.";

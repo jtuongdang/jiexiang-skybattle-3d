@@ -36,14 +36,18 @@ public partial class LaserWeapon : Node3D
     private Color _impactColor = new(0.76f, 0.56f, 1.0f);
     private CombatSimulation? _combat;
     private PlayerAircraft? _shooter;
+    private int _remoteShooterId = -1;
     private readonly LaserFireCycle _cycle = new();
+    private readonly HeavyLaserCycle _heavyCycle = new();
+    private HeavyAircraftTuning? _heavy;
+    private float _beamScale = 1f;
     private LaserFirePhase _visualPhase;
     private float _beamLength;
     private float _beamRadius;
     private float _cooldownStartRadius;
     private bool _hitCounted;
 
-    public LaserFirePhase State => _cycle.Phase;
+    public LaserFirePhase State => _heavy != null ? _heavyCycle.Phase : _cycle.Phase;
 
     public override void _Ready()
     {
@@ -74,13 +78,23 @@ public partial class LaserWeapon : Node3D
         _ray.AddException(shooter);
     }
 
+    internal void BindRemoteAudio(CombatSimulation combat, int actorId)
+    {
+        _combat = combat;
+        _remoteShooterId = actorId;
+    }
+
     internal void ApplySpec(TrainingLaserSpec spec)
     {
         ChargeTime = spec.ChargeSeconds;
         MaxDuration = spec.MaxDurationSeconds;
         DamagePerSecond = spec.DamagePerSecond;
         MaxRange = spec.MaxRangeMeters;
-        SetEffectColor(spec.Color);
+        _heavy = spec.Heavy;
+        _beamScale = spec.Heavy?.BeamScale ?? 1f;
+        ChargeTime = spec.Heavy?.LockSeconds ?? spec.ChargeSeconds;
+        SetEffectColor(spec.Heavy is { } heavy ? new Color(heavy.Color) : spec.Color);
+        ConfigureHeavyLayers();
     }
 
     private void SetEffectColor(Color color)
@@ -115,6 +129,15 @@ public partial class LaserWeapon : Node3D
     public void StepTrigger(bool held, float dt)
     {
         if (dt <= 0.0f) return;
+        if (_heavy != null && _combat != null && _shooter != null)
+        {
+            bool fired = _heavyCycle.Step(held, dt, _shooter, _combat, _ray, _heavy);
+            if (fired) EmitSignal(SignalName.CameraShakeRequested, 0.24f);
+            if (_heavyCycle.Sample is { } sample)
+                RenderLaser(sample.Phase, sample.Elapsed, sample.Endpoint, sample.Normal);
+            else RenderLaser(LaserFirePhase.Idle, 0, default, default);
+            return;
+        }
 
         LaserFirePhase previous = _cycle.Phase;
         float damageTime = _cycle.Step(held, dt, ChargeTime, MaxDuration);
@@ -129,7 +152,7 @@ public partial class LaserWeapon : Node3D
 
         if (_cycle.Phase == LaserFirePhase.Firing || damageTime > 0f)
         {
-            LaserRayHit hit = LaserRayHit.Trace(_ray, MaxRange);
+            LaserRayHit hit = LaserRayHit.Trace(_ray, MaxRange, _combat?.HasOcean ?? true);
             RenderLaser(LaserFirePhase.Firing, _cycle.Phase == LaserFirePhase.Firing ? _cycle.Elapsed : MaxDuration,
                 hit.Endpoint, hit.Normal);
             if (hit.Collider != null && damageTime > 0f)
@@ -145,13 +168,14 @@ public partial class LaserWeapon : Node3D
     public void ResetWeapon()
     {
         _cycle.Reset();
+        _heavyCycle.Reset();
         _ray.Enabled = false;
         HideVisuals();
     }
 
     private void HideVisuals()
     {
-        _visualPhase = LaserFirePhase.Idle;
+        SetVisualPhase(LaserFirePhase.Idle, 0f);
         _beamRadius = 0f;
         _beam.Hide();
         _muzzle.Hide();
@@ -196,7 +220,14 @@ public partial class LaserWeapon : Node3D
                 }
                 break;
         }
+        SetVisualPhase(phase, elapsed);
+    }
+
+    private void SetVisualPhase(LaserFirePhase phase, float elapsed)
+    {
+        if (_visualPhase == phase) return;
         _visualPhase = phase;
+        _combat?.EmitLaserPhase(_shooter?.ActorId ?? _remoteShooterId, phase, elapsed, ChargeTime);
     }
 
     private void SetChargeVisuals(float elapsed)
@@ -218,13 +249,21 @@ public partial class LaserWeapon : Node3D
     private void RenderFiring(float elapsed, Vector3 endpoint, Vector3 normal)
     {
         _beamLength = GlobalPosition.DistanceTo(endpoint);
+        Vector3 aim = endpoint - GlobalPosition;
+        if (!aim.IsZeroApprox())
+        {
+            Vector3 direction = aim.Normalized();
+            Vector3 up = Mathf.Abs(direction.Y) > .96f ? Vector3.Right : Vector3.Up;
+            _beam.GlobalBasis = Basis.LookingAt(direction, up);
+        }
+        UpdateHeavyElectricity(elapsed);
         _aura.SetInstanceShaderParameter("beam_length", _beamLength);
 
         float growth = Mathf.Clamp(elapsed / GrowTime, 0f, 1f);
         float pulse = 1f + 0.15f * Mathf.Sin(elapsed * 67f);
         SetBeamRadius(growth * pulse);
         _orb.Scale = Vector3.One * (0.75f + growth * 0.45f) * pulse;
-        foreach (Node3D ring in _rings) ring.Hide();
+        if (_heavy == null) foreach (Node3D ring in _rings) ring.Hide();
 
         if (!normal.IsZeroApprox())
             ShowImpact(endpoint, normal, growth);
@@ -240,7 +279,7 @@ public partial class LaserWeapon : Node3D
         _beamRadius = radius;
         _beam.Visible = radius > 0.001f && _beamLength > 0.001f;
         if (_beam.Visible)
-            _beam.Scale = new Vector3(radius, radius, _beamLength);
+            _beam.Scale = new Vector3(radius * _beamScale, radius * _beamScale, _beamLength);
     }
 
     private void ShowImpact(Vector3 point, Vector3 normal, float brightness)

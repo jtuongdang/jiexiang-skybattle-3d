@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using Godot;
 using SkyBattle3D.Network;
+using SkyBattle3D.World;
 
 namespace SkyBattle3D.Modes;
 
@@ -17,7 +18,9 @@ public enum PendingLaunchMode
     Survival = 7,
     EndlessOnline = 8,
     EliminationOnline = 9,
-    CarrierOnline = 10
+    CarrierOnline = 10,
+    OrbitalDomination = 11,
+    OrbitalOnline = 12
 }
 
 /// <summary>
@@ -30,10 +33,12 @@ public static class LaunchContext
     public const string LoadingScenePath = "res://scenes/ui/LoadingScene.tscn";
     public const string HangarScenePath = "res://scenes/hangar/HangarScene.tscn";
     public const string FlightScenePath = "res://scenes/flight/FlightTestScene.tscn";
+    public const string OrbitalDominationScenePath = "res://scenes/modes/OrbitalDominationScene.tscn";
     public const string FreeForAllScenePath = "res://scenes/modes/FreeForAllScene.tscn";
     public const string TeamDeathmatchScenePath = "res://scenes/modes/TeamDeathmatchScene.tscn";
     public const string SurvivalScenePath = "res://scenes/modes/SurvivalScene.tscn";
     public const string DedicatedServerScenePath = "res://scenes/network/DedicatedServerScene.tscn";
+    public const string OrbitalServerScenePath = "res://scenes/network/OrbitalServerScene.tscn";
 
     public static string PendingLoadTargetScene { get; private set; } = HangarScenePath;
     public static string PendingLoadLabel { get; private set; } = "ĐANG TẢI CHIẾN TRƯỜNG...";
@@ -64,6 +69,7 @@ public static class LaunchContext
 
     public static PendingLaunchMode PendingMode { get; private set; } = PendingLaunchMode.None;
     public static bool LaunchedFromHangar { get; private set; }
+    public static BattleMapId SelectedMap { get; set; }
 
     public static string OnlineHost { get; private set; } = NetProtocol.DefaultHost;
     public static int OnlinePort { get; private set; } = NetProtocol.DefaultPort;

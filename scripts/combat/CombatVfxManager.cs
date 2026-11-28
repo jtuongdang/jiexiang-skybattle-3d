@@ -106,6 +106,7 @@ public partial class CombatVfxManager : Node3D
     {
         foreach (OnlineLaserVisual laser in _onlineLasers.Values)
         {
+            laser.Weapon.ResetWeapon();
             laser.Weapon.Hide();
             laser.Weapon.QueueFree();
         }
@@ -154,6 +155,7 @@ public partial class CombatVfxManager : Node3D
                 var weapon = _laserScene.Instantiate<LaserWeapon>();
                 weapon.Name = $"OnlineLaser_{sample.ActorId}";
                 AddChild(weapon);
+                weapon.BindRemoteAudio(_sim, sample.ActorId);
                 laser = new OnlineLaserVisual { Weapon = weapon, Spec = spec };
                 weapon.ApplySpec(spec);
                 _onlineLasers.Add(sample.ActorId, laser);
@@ -167,7 +169,6 @@ public partial class CombatVfxManager : Node3D
 
             if (sample.Phase == LaserFirePhase.Firing && (!laser.Active || laser.Sample.Phase != LaserFirePhase.Firing))
             {
-                _sim.EmitLaserStarted(sample.ActorId);
                 if (sample.ActorId == _player?.ActorId) _camera?.AddShakeTrauma(0.11f);
             }
             laser.Sample = sample;
@@ -179,6 +180,7 @@ public partial class CombatVfxManager : Node3D
         {
             if (_sim.GetActor(actorId) == null)
             {
+                laser.Weapon.ResetWeapon();
                 laser.Weapon.Hide();
                 laser.Weapon.QueueFree();
                 _retiredLaserActors.Add(actorId);

@@ -1,5 +1,7 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
+using SkyBattle3D.Modes;
 using Godot;
 using SkyBattle3D.Flight;
 using SkyBattle3D.Network;
@@ -21,6 +23,19 @@ public static class UserSettings
     private const string SectionGraphics = "graphics";
     private const string SectionOnline = "online";
     private const string SectionAircraft = "aircraft";
+
+    private static readonly Dictionary<PendingLaunchMode, BattleMapId> _maps = new();
+    public static BattleMapId MapFor(PendingLaunchMode mode)
+    {
+        EnsureLoaded();
+        return _maps.GetValueOrDefault(mode);
+    }
+    public static void SetMap(PendingLaunchMode mode, BattleMapId map)
+    {
+        EnsureLoaded();
+        _maps[mode] = map;
+        SaveToDiskOnly();
+    }
 
     public static event Action? Changed;
 
@@ -77,11 +92,17 @@ public static class UserSettings
         EndlessPort = NetProtocol.DefaultEndlessPort;
         PilotCallsign = "FalconVN";
         SelectedAircraft = AircraftClassId.FalconX;
+        _maps.Clear();
 
         ConfigFile cfg = new();
         Error err = cfg.Load(_activeConfigPath);
         if (err == Error.Ok)
         {
+            foreach (PendingLaunchMode mode in Enum.GetValues<PendingLaunchMode>())
+            {
+                int value = (int)cfg.GetValue("battlefields", mode.ToString(), 0);
+                _maps[mode] = value == 1 ? BattleMapId.Orbital : BattleMapId.Archipelago;
+            }
             MasterVolume = Mathf.Clamp((float)cfg.GetValue(SectionAudio, "master_volume", 0.75f), 0.0f, 1.0f);
             CameraShakeScale = Mathf.Clamp((float)cfg.GetValue(SectionCamera, "camera_shake", 0.75f), 0.0f, 1.0f);
             ReduceCameraEffects = (bool)cfg.GetValue(SectionCamera, "reduce_effects", false);
@@ -252,6 +273,7 @@ public static class UserSettings
     {
         ResolveCliConfigPath();
         ConfigFile cfg = new();
+        foreach (var (mode, map) in _maps) cfg.SetValue("battlefields", mode.ToString(), (int)map);
         cfg.SetValue(SectionAudio, "master_volume", MasterVolume);
         cfg.SetValue(SectionCamera, "camera_shake", CameraShakeScale);
         cfg.SetValue(SectionCamera, "reduce_effects", ReduceCameraEffects);

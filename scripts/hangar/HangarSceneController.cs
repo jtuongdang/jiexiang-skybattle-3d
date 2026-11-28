@@ -235,7 +235,14 @@ public partial class HangarSceneController : Node3D
             GD.Print("[BOOT] Dedicated server mode detected -> routing immediately to DedicatedServerScene.tscn...");
             SetProcess(false);
             SetPhysicsProcess(false);
-            GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, LaunchContext.DedicatedServerScenePath);
+            string serverScene = BattleMaps.OrbitalRequested(args) ? LaunchContext.OrbitalServerScenePath : LaunchContext.DedicatedServerScenePath;
+            GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, serverScene);
+            return true;
+        }
+
+        if (OS.HasFeature("editor") && (args.Any(a => a is "--start-orbital" or "--start-orbital-online") || (BattleMaps.OrbitalRequested(args) && args.Any(a => a.StartsWith("--start-")))))
+        {
+            GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, LaunchContext.OrbitalDominationScenePath);
             return true;
         }
 
@@ -353,6 +360,7 @@ public partial class HangarSceneController : Node3D
 
     public void ShowOnlineConnectTab(ServerSessionMode targetMode)
     {
+        SelectMapMode(BattleMaps.Mode(targetMode));
         _onlineTargetMode = targetMode;
         OnlineUiState = HangarOnlineUiState.Idle;
         ShowTab(HangarPanelTab.OnlineConnect);
@@ -360,6 +368,8 @@ public partial class HangarSceneController : Node3D
 
     public void ShowTab(HangarPanelTab tab)
     {
+        if (tab == HangarPanelTab.ModeSelect && _selectedModeButton != null)
+            SelectMapMode(MapModeForButton(_selectedModeButton.Name));
         bool wasOrbital = UsesOrbitalDeck;
         bool shopWasOpen = CurrentTab == HangarPanelTab.AircraftShop;
         if (OnlineUiState == HangarOnlineUiState.Connecting && tab != HangarPanelTab.OnlineConnect)
@@ -796,7 +806,12 @@ public partial class HangarSceneController : Node3D
         CancelOnlinePreflight(silent: true);
         PlayUiTone(_confirmTone, -5.0f);
         LaunchContext.QueueOfflineMode(mode);
-        LaunchContext.TransitionViaLoading(GetTree(), LaunchContext.FlightScenePath, "ĐANG TẢI CHIẾN TRƯỜNG...");
+        LaunchContext.SelectedMap = mode == PendingLaunchMode.OrbitalDomination
+            ? BattleMapId.Orbital : UserSettings.MapFor(mode);
+        bool orbital = LaunchContext.SelectedMap == BattleMapId.Orbital;
+        LaunchContext.TransitionViaLoading(GetTree(),
+            orbital ? LaunchContext.OrbitalDominationScenePath : LaunchContext.FlightScenePath,
+            orbital ? "ĐANG TIẾN VÀO VÀNH ĐAI HẮC THẠCH..." : "ĐANG TẢI CHIẾN TRƯỜNG...");
     }
 
     internal void StartOnlineConnectionAttempt(string? customVersionOverride = null, (string Host, int Port)? testEndpoint = null)
@@ -812,12 +827,14 @@ public partial class HangarSceneController : Node3D
                 $"⚠ Bạn chưa sở hữu {unowned.DisplayName}. Hãy mở khóa trong Hangar hoặc chọn Falcon X trước khi vào trận Online.");
             return;
         }
-        var (host, port) = testEndpoint ?? SkyBattleNetwork.Resolve(_onlineTargetMode);
+        LaunchContext.SelectedMap = UserSettings.MapFor(BattleMaps.Mode(_onlineTargetMode));
+        string mapProtocol = customVersionOverride ?? BattleMaps.Protocol(_onlineTargetMode, LaunchContext.SelectedMap);
+        var (host, port) = testEndpoint ?? SkyBattleNetwork.Resolve(_onlineTargetMode, LaunchContext.SelectedMap);
         if (_onlineTargetMode == ServerSessionMode.CarrierBattle)
         {
             LaunchContext.QueueOnlineMode(host, port, UserSettings.PilotCallsign, Guid.NewGuid().ToString("N"),
                 NetProtocol.CarrierVersion, PendingLaunchMode.CarrierOnline);
-            LaunchContext.TransitionViaLoading(GetTree(), LaunchContext.FlightScenePath, "ĐANG VÀO CHIẾN HẠM 4v4...");
+            LaunchContext.TransitionViaLoading(GetTree(), BattleMaps.ClientScene(LaunchContext.SelectedMap), "ĐANG VÀO CHIẾN HẠM 4v4...");
             return;
         }
         string callsign = _pilotProfile?.Player.Callsign ?? _callsignInput?.Text ?? UserSettings.PilotCallsign;
@@ -832,17 +849,17 @@ public partial class HangarSceneController : Node3D
             }
             UserSettings.SetPilotCallsign(callsign);
             LaunchContext.QueueEliminationRoom(host, port, UserSettings.PilotCallsign, code);
-            LaunchContext.TransitionViaLoading(GetTree(), LaunchContext.FlightScenePath, "ĐANG VÀO PHÒNG RIÊNG...");
+            LaunchContext.TransitionViaLoading(GetTree(), BattleMaps.ClientScene(LaunchContext.SelectedMap), "ĐANG VÀO PHÒNG RIÊNG...");
             return;
         }
         if (BackendEconomyClient.RequiresGoogleSignIn)
         {
             string sessionToken = Guid.NewGuid().ToString("N");
             if (_onlineTargetMode == ServerSessionMode.EndlessAirspace)
-                LaunchContext.QueueEndlessOnlineMode(host, port, callsign, sessionToken);
+                LaunchContext.QueueEndlessOnlineMode(host, port, callsign, sessionToken, mapProtocol);
             else
-                LaunchContext.QueueOnlineMode(host, port, callsign, sessionToken);
-            LaunchContext.TransitionViaLoading(GetTree(), LaunchContext.FlightScenePath, "ĐANG KẾT NỐI CHIẾN TRƯỜNG TRỰC TUYẾN...");
+                LaunchContext.QueueOnlineMode(host, port, callsign, sessionToken, mapProtocol);
+            LaunchContext.TransitionViaLoading(GetTree(), BattleMaps.ClientScene(LaunchContext.SelectedMap), "ĐANG KẾT NỐI CHIẾN TRƯỜNG TRỰC TUYẾN...");
             return;
         }
         CancelOnlinePreflight(silent: true);
@@ -853,7 +870,7 @@ public partial class HangarSceneController : Node3D
 
         _preflightCallsign = UserSettings.PilotCallsign;
         _preflightToken = Guid.NewGuid().ToString("N")[..12];
-        _preflightVersion = customVersionOverride ?? NetProtocol.CurrentVersion;
+        _preflightVersion = mapProtocol;
 
         _preflightEnet = new ENetConnection();
         Error err = _preflightEnet.CreateHost(maxPeers: 2, maxChannels: 2);
@@ -923,7 +940,7 @@ public partial class HangarSceneController : Node3D
                         0,
                         NetProtocol.WriteHello(_preflightVersion, _preflightToken, _preflightCallsign,
                             requestedAircraftCode: AircraftCatalog.Get(UserSettings.SelectedAircraft).CodeId,
-                            supportsTitanclaw: true),
+                            supportsTitanclaw: true, supportsLaser: true, map: UserSettings.MapFor(_mapMode)),
                         (int)ENetPacketPeer.FlagReliable);
                     _preflightEnet?.Flush();
                     break;
@@ -1017,13 +1034,13 @@ public partial class HangarSceneController : Node3D
             PlayUiTone(_confirmTone, -4.0f);
             if (isEndless)
             {
-                LaunchContext.QueueEndlessOnlineMode(host, port, callsign, token);
+                LaunchContext.QueueEndlessOnlineMode(host, port, callsign, token, BattleMaps.Protocol(_onlineTargetMode, LaunchContext.SelectedMap));
             }
             else
             {
-                LaunchContext.QueueOnlineMode(host, port, callsign, token);
+                LaunchContext.QueueOnlineMode(host, port, callsign, token, BattleMaps.Protocol(_onlineTargetMode, LaunchContext.SelectedMap));
             }
-            LaunchContext.TransitionViaLoading(GetTree(), LaunchContext.FlightScenePath, isEndless ? "ĐANG TẢI ENDLESS AIRSPACE..." : "ĐANG TẢI CHIẾN TRƯỜNG TRỰC TUYẾN...");
+            LaunchContext.TransitionViaLoading(GetTree(), BattleMaps.ClientScene(LaunchContext.SelectedMap), isEndless ? "ĐANG TẢI ENDLESS AIRSPACE..." : "ĐANG TẢI CHIẾN TRƯỜNG TRỰC TUYẾN...");
             return true;
         }
 
@@ -1668,10 +1685,12 @@ public partial class HangarSceneController : Node3D
         parent.AddChild(_modePanel);
 
         _modePanel.AddChild(CreateHeading("Chọn chế độ", 32, Foreground));
+        _modePanel.AddChild(CreateMapPicker("ModeMapPicker"));
         AddSectionTitle(_modePanel, "CHƠI ĐƠN");
 
         AddModeButton(_modePanel, "BtnDominationOffline", "Domination 4v4", "Chiếm ba cứ điểm cùng bot",
             () => LaunchOfflineMode(PendingLaunchMode.DominationOffline));
+
 
         GridContainer soloModes = new() { Columns = 2, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         soloModes.AddThemeConstantOverride("h_separation", 8);
@@ -1686,7 +1705,7 @@ public partial class HangarSceneController : Node3D
             () => LaunchOfflineMode(PendingLaunchMode.Survival));
         AddModeButton(soloModes, "BtnTrainingOffline", "Huấn luyện", "Tập không chiến",
             () => LaunchOfflineMode(PendingLaunchMode.TrainingOffline));
-        AddModeButton(_modePanel, "BtnFreeFlight", "Bay tự do", "Khám phá quần đảo",
+        AddModeButton(_modePanel, "BtnFreeFlight", "Bay tự do", "Khám phá bản đồ đã chọn",
             () => LaunchOfflineMode(PendingLaunchMode.FreeFlight));
 
         AddSectionTitle(_modePanel, "TRỰC TUYẾN");
@@ -1762,6 +1781,7 @@ public partial class HangarSceneController : Node3D
 
     private void SelectMode(Button button, string title, Action startMode)
     {
+        SelectMapMode(MapModeForButton(button.Name));
         _selectedModeButton?.SetPressedNoSignal(false);
         _selectedModeButton = button;
         button.SetPressedNoSignal(true);
@@ -1783,6 +1803,7 @@ public partial class HangarSceneController : Node3D
         };
         _onlinePanel.AddThemeConstantOverride("separation", 9);
         parent.AddChild(_onlinePanel);
+        _onlinePanel.AddChild(CreateMapPicker("OnlineMapPicker"));
 
         _onlineTitleLabel = CreateHeading("Domination Online", 30, Foreground);
         _onlineTitleLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;

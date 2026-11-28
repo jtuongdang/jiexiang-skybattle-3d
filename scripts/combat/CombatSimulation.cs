@@ -17,11 +17,12 @@ public partial class CombatSimulation : Node
     [Export] public CombatConfig Config { get; set; } = new();
     [Export] public bool WeaponsEnabled { get; set; } = true;
     [Export] public bool AuthoritativeSimulation { get; set; } = true;
+    [Export] public bool HasOcean { get; set; } = true;
     internal bool TrainingLaserEnabled { get; set; }
 
     public event Action<int, Vector3, Vector3>? GunShotFired;
-    public event Action<int>? LaserStarted;
-    public event Action<MissileInstance>? MissileLaunched;
+    public event Action<int, LaserFirePhase, float, float>? LaserPhaseChanged;
+    public event Action<int, Vector3>? MissileLaunched;
     public event Action<DamageEvent>? DamageApplied;
     public event Action<int, Vector3>? ActorExploded;
     public event Action<int>? ActorRespawned;
@@ -115,6 +116,13 @@ public partial class CombatSimulation : Node
     public void EmitRemoteDamage(in DamageEvent ev) => DamageApplied?.Invoke(ev);
     public void EmitRemoteExplosion(int actorId, Vector3 pos) => ActorExploded?.Invoke(actorId, pos);
     public void EmitRemoteMissileDetonated(Vector3 pos, bool hitActor) => MissileDetonated?.Invoke(pos, hitActor);
+    internal void EmitMissileLaunched(int ownerId, Vector3 position) => MissileLaunched?.Invoke(ownerId, position);
+
+    internal void ClearRemoteArena()
+    {
+        ClearProjectiles();
+        ArenaCleared?.Invoke();
+    }
 
     public void SyncRemoteMissiles(IReadOnlyList<MissileNetState> netMissiles)
     {
@@ -148,7 +156,7 @@ public partial class CombatSimulation : Node
             b.PreviousPosition = b.Position;
             b.Position += step;
             b.DistanceTraveled += step.Length();
-            if (b.Position.Y <= 0.2f || b.DistanceTraveled >= b.MaxRange)
+            if ((HasOcean && b.Position.Y <= 0.2f) || b.DistanceTraveled >= b.MaxRange)
             {
                 _bullets.RemoveAt(i);
             }
@@ -349,19 +357,16 @@ public partial class CombatSimulation : Node
     }
 
     public bool CanUseTrainingLaser(ICombatActor actor) =>
-        TrainingLaserEnabled && AuthoritativeSimulation
-        && actor is PlayerAircraft { OnlineNetworkControlled: false, TrainingLaser: not null };
+        AuthoritativeSimulation && actor is PlayerAircraft { OnlineNetworkControlled: false, TrainingLaser: { } laser }
+        && (TrainingLaserEnabled || laser.Heavy != null);
 
     private bool CanUseLaser(ICombatActor actor) => AuthoritativeSimulation
         && (CanUseTrainingLaser(actor) || actor is ServerPlayerAircraft { OnlineLaserSpec: not null });
 
-    internal void BeginLaser(ICombatActor shooter)
-    {
-        shooter.CombatState.ShotsFired++;
-        EmitLaserStarted(shooter.ActorId);
-    }
+    internal void BeginLaser(ICombatActor shooter) => shooter.CombatState.ShotsFired++;
 
-    internal void EmitLaserStarted(int actorId) => LaserStarted?.Invoke(actorId);
+    internal void EmitLaserPhase(int actorId, LaserFirePhase phase, float elapsed, float chargeSeconds) =>
+        LaserPhaseChanged?.Invoke(actorId, phase, elapsed, chargeSeconds);
 
     internal bool ApplyLaserDamage(ICombatActor shooter, ICombatActor target, float damage,
         Vector3 point, bool countHit)
@@ -373,6 +378,32 @@ public partial class CombatSimulation : Node
 
         DamageEvent result = ApplyDamageToActor(shooter.ActorId, target, damage, WeaponKind.Laser, point, countHit);
         return result.ShieldAbsorbed > 0.0f || result.HullDamage > 0.0f;
+    }
+
+    internal ICombatActor? FindHeavyLaserTarget(ICombatActor shooter, RayCast3D ray, float range)
+    {
+        ICombatActor? best = null;
+        float bestAlignment = Mathf.Cos(Mathf.DegToRad(Config.MissileLockConeDegrees));
+        Vector3 forward = -shooter.CombatBasis.Z.Normalized();
+        foreach (ICombatActor target in _actors.Values)
+        {
+            if (target.TeamId == shooter.TeamId || !target.CombatState.IsAlive ||
+                IsPositionWeaponsSuppressed(shooter, target.CombatPosition)) continue;
+            Vector3 offset = target.CombatPosition - shooter.CombatPosition;
+            float distance = offset.Length();
+            if (distance < 8 || distance > range ||
+                (target.CombatState.IsStealthCloaked && distance > StealthDetectionRangeMeters)) continue;
+            float alignment = forward.Dot(offset / distance);
+            if (alignment < bestAlignment) continue;
+            ray.TargetPosition = ray.ToLocal(target.CombatPosition);
+            ray.ForceRaycastUpdate();
+            // A clear ray may end inside an open ship mesh. Terrain and other bodies still block the shot.
+            if (ray.IsColliding() && !ReferenceEquals(ray.GetCollider(), target)) continue;
+            if (HasOcean && target.CombatPosition.Y < .2f) continue;
+            bestAlignment = alignment;
+            best = target;
+        }
+        return best;
     }
 
     public bool TryFireMissile(int actorId)
@@ -423,7 +454,7 @@ public partial class CombatSimulation : Node
         };
 
         _missiles.Add(missile);
-        MissileLaunched?.Invoke(missile);
+        EmitMissileLaunched(missile.OwnerId, missile.Position);
         return true;
     }
 
@@ -451,12 +482,13 @@ public partial class CombatSimulation : Node
             return true;
         }
 
-        if (hitWater)
+        if (HasOcean && hitWater)
         {
             DestroyInCrash(actor, actor.CombatPosition);
+            return true;
         }
 
-        return hitWater;
+        return false;
     }
 
     private void DestroyInCrash(ICombatActor actor, Vector3 impact)
@@ -653,7 +685,7 @@ public partial class CombatSimulation : Node
             b.DistanceTraveled += step.Length();
 
             // Sea / terrain ray check
-            if (b.Position.Y <= 0.2f || RayHitsTerrain(space, b.PreviousPosition, b.Position))
+            if ((HasOcean && b.Position.Y <= 0.2f) || RayHitsTerrain(space, b.PreviousPosition, b.Position))
             {
                 _bullets.RemoveAt(i);
                 continue;
@@ -722,7 +754,7 @@ public partial class CombatSimulation : Node
 
             m.Position += m.Direction * (m.Speed * dt);
 
-            if (m.Position.Y <= 0.5f || RayHitsTerrain(space, m.PreviousPosition, m.Position))
+            if ((HasOcean && m.Position.Y <= 0.5f) || RayHitsTerrain(space, m.PreviousPosition, m.Position))
             {
                 MissileDetonated?.Invoke(m.Position, false);
                 _missiles.RemoveAt(i);

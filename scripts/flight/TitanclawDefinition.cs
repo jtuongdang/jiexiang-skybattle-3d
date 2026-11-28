@@ -47,7 +47,7 @@ public static class TitanclawDefinition
         AbilityKind = AircraftAbilityKind.MagmaDominion,
         AbilityName = "Magma Dominion",
         AbilityHudShortName = "DOMINION",
-        AbilityDescription = "Trường magma gây sát thương theo nhịp ở cự ly gần. E đánh thức Dragon Crown, R tích tụ Omega Singularity.",
+        AbilityDescription = "Trường magma gây sát thương theo nhịp ở cự ly gần. F đánh thức Dragon Crown, R tích tụ Omega Singularity.",
         AbilityDurationSeconds = Ability(TitanclawAbility.Dominion).Duration,
         AbilityCooldownSeconds = Ability(TitanclawAbility.Dominion).Cooldown,
         MaxHealth = 20000f,
@@ -73,7 +73,7 @@ public static class TitanclawDefinition
         ImportedModelPath = "res://assets/aircraft/titanclaw/Titanclaw_Magma_Crown_Game_Runtime.glb",
         HangarModelPath = "res://assets/aircraft/titanclaw/Titanclaw_Magma_Crown_Runtime.glb",
         ImportedModelScale = ModelScale,
-        TrainingLaser = new(new Vector3(0.0f, -0.11f, -11.80f), new Color(1.0f, 0.22f, 0.08f))
+        TrainingLaser = new(new Vector3(0.0f, -0.11f, -11.80f), new Color(1.0f, 0.22f, 0.08f), Heavy: HeavyAircraftTuning.DefaultFor(10))
     };
 
     // Measured along the original GLB axes. Leave the open space between deck plates empty.

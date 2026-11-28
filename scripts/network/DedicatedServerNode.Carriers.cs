@@ -5,6 +5,7 @@ using Godot;
 using SkyBattle3D.Combat;
 using SkyBattle3D.Domination;
 using SkyBattle3D.Flight;
+using SkyBattle3D.World;
 
 namespace SkyBattle3D.Network;
 
@@ -50,9 +51,10 @@ public partial class DedicatedServerNode
         }
     }
 
-    private static Transform3D CarrierSpawn(int team) => new(
+    private Transform3D CarrierSpawn(int team) => new(
         Basis.LookingAt(team == 1 ? Vector3.Right : Vector3.Left, Vector3.Up),
-        new Vector3(team == 1 ? -2400 : 2400, 90, -1700));
+        IsOrbital ? new Vector3(team == 1 ? -2400 : 2400, 560, 0)
+            : new Vector3(team == 1 ? -2400 : 2400, 90, -1700));
 
     private void ConfigureCarrierPilot(ServerPlayerAircraft pilot)
     {

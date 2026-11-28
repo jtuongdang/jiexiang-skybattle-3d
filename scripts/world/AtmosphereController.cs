@@ -26,6 +26,7 @@ public partial class AtmosphereController : Node
 {
     [Export] public LightingMood CurrentMood { get; set; } = LightingMood.DaylightGameplay;
     [Export] public GraphicsQualityPreset CurrentPreset { get; set; } = GraphicsQualityPreset.Performance;
+    [Export] public bool PreserveSceneLighting { get; set; }
 
     private WorldEnvironment? _worldEnv;
     private DirectionalLight3D? _sunLight;
@@ -83,7 +84,7 @@ public partial class AtmosphereController : Node
     {
         if (@event is InputEventKey keyEvent && keyEvent.Pressed && !keyEvent.Echo)
         {
-            if (keyEvent.PhysicalKeycode == Key.L)
+            if (keyEvent.PhysicalKeycode == Key.L && !PreserveSceneLighting)
             {
                 CurrentMood = CurrentMood == LightingMood.DaylightGameplay
                     ? LightingMood.GoldenSunset
@@ -107,7 +108,7 @@ public partial class AtmosphereController : Node
 
     public void ApplyAllSettings()
     {
-        ApplyMood(CurrentMood);
+        if (!PreserveSceneLighting) ApplyMood(CurrentMood);
         ApplyQualityPreset(CurrentPreset);
     }
 

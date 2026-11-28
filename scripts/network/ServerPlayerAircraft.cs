@@ -47,6 +47,7 @@ public partial class ServerPlayerAircraft : CharacterBody3D, ICombatActor
     private InputButtons _previousButtons;
     private float _timeSinceInput = float.PositiveInfinity;
     private readonly LaserFireCycle _laserCycle = new();
+    private readonly HeavyLaserCycle _heavyLaserCycle = new();
     private RayCast3D? _laserRay;
     private bool _laserHitCounted;
 
@@ -262,6 +263,12 @@ public partial class ServerPlayerAircraft : CharacterBody3D, ICombatActor
 
     private void StepOnlineLaser(TrainingLaserSpec spec, RayCast3D ray, bool held, float dt)
     {
+        if (spec.Heavy is { } heavy && _combatSim != null)
+        {
+            _heavyLaserCycle.Step(held, dt, this, _combatSim, ray, heavy);
+            OnlineLaserSample = _heavyLaserCycle.Sample;
+            return;
+        }
         if (ApprovedClassId == AircraftClassId.Colossus && held && _laserCycle.Phase == LaserFirePhase.Idle)
             _laserCycle.Reset();
         LaserFirePhase previous = _laserCycle.Phase;
@@ -284,7 +291,7 @@ public partial class ServerPlayerAircraft : CharacterBody3D, ICombatActor
         Vector3 normal = Vector3.Zero;
         if (phase == LaserFirePhase.Firing || damageTime > 0f)
         {
-            LaserRayHit hit = LaserRayHit.Trace(ray, spec.MaxRangeMeters);
+            LaserRayHit hit = LaserRayHit.Trace(ray, spec.MaxRangeMeters, _combatSim?.HasOcean ?? true);
             endpoint = hit.Endpoint;
             normal = hit.Normal;
             if (damageTime > 0f && hit.Collider is ICombatActor target && _combatSim != null
@@ -303,6 +310,7 @@ public partial class ServerPlayerAircraft : CharacterBody3D, ICombatActor
     internal void ResetOnlineLaser()
     {
         _laserCycle.Reset();
+        _heavyLaserCycle.Reset();
         OnlineLaserSample = null;
     }
 

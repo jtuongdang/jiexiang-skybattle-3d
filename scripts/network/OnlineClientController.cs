@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Godot;
+using SkyBattle3D.World;
 using SkyBattle3D.Modes;
 using SkyBattle3D.Camera;
 using SkyBattle3D.Combat;
@@ -128,7 +129,8 @@ public partial class OnlineClientController : Node
         if (args.Any(a => a == "--server"))
         {
             GD.Print("[BOOT] '--server' flag detected -> switching to DedicatedServerScene.tscn...");
-            GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://scenes/network/DedicatedServerScene.tscn");
+            string serverScene = args.Contains("--orbital") ? LaunchContext.OrbitalServerScenePath : LaunchContext.DedicatedServerScenePath;
+            GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, serverScene);
         }
     }
 
@@ -156,9 +158,9 @@ public partial class OnlineClientController : Node
             @event is InputEventKey { Pressed: true, Echo: false } flagshipKey)
         {
             Key key = flagshipKey.PhysicalKeycode == Key.None ? flagshipKey.Keycode : flagshipKey.PhysicalKeycode;
-            if (key == Key.E || key == Key.R)
+            if (key == Key.F || key == Key.R)
             {
-                _pendingFlagshipAbilities |= key == Key.E ? InputButtons.DragonCrown : InputButtons.OmegaSingularity;
+                _pendingFlagshipAbilities |= key == Key.F ? InputButtons.DragonCrown : InputButtons.OmegaSingularity;
                 return;
             }
         }
@@ -511,7 +513,8 @@ public partial class OnlineClientController : Node
                             _customProtocolVersion == NetProtocol.CarrierVersion && LaunchContext.CarrierCaptainRequested
                                 ? CarrierDefinition.Code : AircraftCatalog.Get(UserSettings.SelectedAircraft).CodeId,
                             supportsTitanclaw: true,
-                            supportsLaser: true);
+                            supportsLaser: true,
+                            map: _domSim?.OrbitalBattlefield == true ? BattleMapId.Orbital : BattleMapId.Archipelago);
                     peer?.Send(0, helloBytes, (int)ENetPacketPeer.FlagReliable);
                     _enet?.Flush();
                     break;
@@ -746,6 +749,7 @@ public partial class OnlineClientController : Node
             _combatSim?.RegisterActor(proxy, clearStats: true);
             _slotProxies[entry.SlotIndex] = proxy;
             proxy.SetAppearance(_aircraftAppearances.GetValueOrDefault(entry.SlotIndex));
+            proxy.ApplyHeavyTuning(ActiveConfigSnapshot.Get(proxy.AppearanceClass).TrainingLaser?.Heavy);
         }
 
         List<int>? staleSlots = null;
@@ -796,6 +800,7 @@ public partial class OnlineClientController : Node
             if (_slotProxies.TryGetValue(slotIdx, out var proxy))
             {
                 proxy.SetAppearance(classId);
+                proxy.ApplyHeavyTuning(snapshot.Get(classId).TrainingLaser?.Heavy);
             }
         }
 
@@ -807,7 +812,11 @@ public partial class OnlineClientController : Node
         _aircraftAppearances[slot] = classId;
         if (slot == AssignedSlot && _localPlayer != null && _localPlayer.SelectedClassId != classId)
             _localPlayer.ApplyAircraftSpec(ActiveConfigSnapshot.Get(classId), preserveKinematics: true);
-        if (_slotProxies.TryGetValue(slot, out var proxy)) proxy.SetAppearance(classId);
+        if (_slotProxies.TryGetValue(slot, out var proxy))
+        {
+            proxy.SetAppearance(classId);
+            proxy.ApplyHeavyTuning(ActiveConfigSnapshot.Get(classId).TrainingLaser?.Heavy);
+        }
     }
 
     private void RemoveProxyAtSlot(int slotIndex)
@@ -1042,11 +1051,16 @@ public partial class OnlineClientController : Node
                 _combatSim.EmitRemoteMissileDetonated(dPos, hit);
                 break;
 
+            case CombatNetEventKind.MissileLaunched:
+                int missileOwner = br.ReadInt32();
+                _combatSim.EmitMissileLaunched(missileOwner, NetProtocol.ReadVec3(br));
+                break;
+
             case CombatNetEventKind.MatchReset:
                 uint tick = br.ReadUInt32();
                 LatestServerTick = tick;
                 _forceSnapNextSnapshot = true;
-                _vfx?.ClearAllEffects();
+                _combatSim.ClearRemoteArena();
                 _unackedInputs.Clear();
                 foreach (RemoteAircraftProxy proxy in _slotProxies.Values)
                 {

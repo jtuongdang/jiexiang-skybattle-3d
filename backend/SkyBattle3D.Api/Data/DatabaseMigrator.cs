@@ -142,7 +142,7 @@ public static class DatabaseMigrator
             await createMig.ExecuteNonQueryAsync(ct);
         }
 
-        foreach (string migrationId in new[] { "001_InitialSchema", "002_GooglePlayers", "003_PlayerDevices", "004_TrainingLaserStats", "005_RocketCatalog" })
+        foreach (string migrationId in new[] { "001_InitialSchema", "002_GooglePlayers", "003_PlayerDevices", "004_TrainingLaserStats", "005_RocketCatalog", "006_HeavyAircraft" })
             await ApplyMigrationAsync(db, conn, migrationsTable, migrationId, logger, ct);
 
         await SeedDefaultsAsync(db, conn, logger, ct);
@@ -339,7 +339,7 @@ public static class DatabaseMigrator
                 MaxHealth, MaxShield, GunDamage, GunFireInterval, MaxMissileCharges, MissileLockAcquireSeconds,
                 MinSpeed, MaxThrottleSpeed, BoostMaxSpeed, Acceleration, Deceleration, BoostAcceleration,
                 PitchSpeedDeg, YawSpeedDeg, RollSpeedDeg, AngularResponsiveness, RollResponsiveness, MouseTurnBankAngleDeg,
-                LaserChargeSeconds, LaserMaxDurationSeconds, LaserDamagePerSecond, LaserMaxRangeMeters
+                LaserChargeSeconds, LaserMaxDurationSeconds, LaserDamagePerSecond, LaserMaxRangeMeters, HeavyAircraftJson
             ) VALUES (
                 @ver, @code, @classId,
                 @abKind, @abName, @abShort, @abDesc,
@@ -347,7 +347,7 @@ public static class DatabaseMigrator
                 @hp, @sh, @gunDmg, @gunInt, @misMax, @misLock,
                 @minSpd, @maxSpd, @bstSpd, @acc, @dec, @bstAcc,
                 @pitch, @yaw, @roll, @angResp, @rollResp, @bankDeg,
-                @laserCharge, @laserDuration, @laserDamage, @laserRange
+                @laserCharge, @laserDuration, @laserDamage, @laserRange, @heavy
             );";
         AddParam(cmd, "@ver", versionNumber);
         AddParam(cmd, "@code", s.AircraftCode);
@@ -381,6 +381,8 @@ public static class DatabaseMigrator
         AddParam(cmd, "@laserDuration", laser.MaxDurationSeconds);
         AddParam(cmd, "@laserDamage", laser.DamagePerSecond);
         AddParam(cmd, "@laserRange", laser.MaxRangeMeters);
+        var heavy = s.Heavy ?? SkyBattle3D.Combat.HeavyAircraftTuning.DefaultFor(s.ClassId);
+        AddParam(cmd, "@heavy", heavy == null ? DBNull.Value : System.Text.Json.JsonSerializer.Serialize(heavy, SkyBattle3D.Combat.HeavyAircraftTuning.JsonOptions));
         await cmd.ExecuteNonQueryAsync(ct);
     }
 

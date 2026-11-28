@@ -159,6 +159,7 @@ public partial class BotAircraft : CharacterBody3D, ICombatActor
         UpdateTacticalStateMachine(dt);
 
         Vector3 desiredPoint = ComputeDesiredSteerPoint(dt);
+        if (_domSim?.OrbitalBattlefield == true) desiredPoint = AvoidOrbitalTerrain(desiredPoint);
         FlightInputSample aiInput = ComputeSteeringInput(desiredPoint);
 
         Flight.IsHyperDashActive = CombatState.IsHyperDashing;
@@ -178,7 +179,7 @@ public partial class BotAircraft : CharacterBody3D, ICombatActor
             return;
         }
 
-        if (GlobalPosition.Y < 28.0f)
+        if (_combatSim?.HasOcean != false && GlobalPosition.Y < 28.0f)
         {
             GlobalPosition = new Vector3(GlobalPosition.X, Mathf.Max(GlobalPosition.Y + 12.0f, 62.0f), GlobalPosition.Z);
             GlobalBasis = Basis.LookingAt(new Vector3(-GlobalBasis.Z.X, 0.28f, -GlobalBasis.Z.Z).Normalized(), Vector3.Up);
@@ -206,7 +207,7 @@ public partial class BotAircraft : CharacterBody3D, ICombatActor
         Transform3D respawnXf = CustomRespawnLocator != null
             ? CustomRespawnLocator(this)
             : (_domSim != null && _domSim.IsMatchActive
-                ? DominationSimulation.GetTeamSlotSpawn(BotTeamId, TeamSlotIndex)
+                ? _domSim.GetBattlefieldSpawn(BotTeamId, TeamSlotIndex)
                 : new Transform3D(_spawnTransform.Basis, _spawnTransform.Origin + new Vector3(Mathf.Cos(_orbitAngle) * 120.0f, 20.0f, Mathf.Sin(_orbitAngle) * 120.0f)));
 
         GlobalTransform = respawnXf;
@@ -286,7 +287,8 @@ public partial class BotAircraft : CharacterBody3D, ICombatActor
         {
             AssignedZoneId = bestZone.Id;
             // Orbit comfortably inside the [18m..320m] capture cylinder at radius ~135m, altitude ~155m!
-            PatrolAnchor = new Vector3(bestZone.WorldPosition.X, 155.0f + (TeamSlotIndex % 3) * 18.0f, bestZone.WorldPosition.Z);
+            float altitude = _domSim.OrbitalBattlefield ? bestZone.WorldPosition.Y - 18f : 155f;
+            PatrolAnchor = new Vector3(bestZone.WorldPosition.X, altitude + (TeamSlotIndex % 3) * 18f, bestZone.WorldPosition.Z);
             PatrolRadius = 135.0f;
         }
     }
@@ -442,7 +444,9 @@ public partial class BotAircraft : CharacterBody3D, ICombatActor
                 Mathf.Sin(_orbitAngle) * PatrolRadius)
         };
 
-        // Stay inside valid capture altitude band (18m..320m) when operating in Domination!
+        if (_domSim?.OrbitalBattlefield == true) return targetPoint;
+
+        // Stay inside the coastal capture altitude band.
         float maxAlt = _domSim != null && _domSim.IsMatchActive ? 275.0f : 380.0f;
         targetPoint.Y = Mathf.Clamp(targetPoint.Y, 95.0f, maxAlt);
         if (GlobalPosition.Y < 68.0f)
@@ -451,6 +455,21 @@ public partial class BotAircraft : CharacterBody3D, ICombatActor
         }
 
         return targetPoint;
+    }
+
+    private Vector3 AvoidOrbitalTerrain(Vector3 targetPoint)
+    {
+        Vector3 origin = GlobalPosition;
+        Vector3 forward = -GlobalBasis.Z.Normalized();
+        float lookAhead = Mathf.Max(115f, Flight.CurrentSpeed * 1.45f);
+        var space = GetWorld3D().DirectSpaceState;
+        var ahead = PhysicsRayQueryParameters3D.Create(origin, origin + forward * lookAhead, 1u);
+        if (space.IntersectRay(ahead).Count == 0) return targetPoint;
+
+        Vector3 climb = (forward + Vector3.Up * 0.9f).Normalized();
+        var above = PhysicsRayQueryParameters3D.Create(origin, origin + climb * lookAhead, 1u);
+        Vector3 escape = space.IntersectRay(above).Count == 0 ? climb : (forward - Vector3.Up * 0.9f).Normalized();
+        return origin + escape * lookAhead * 2f;
     }
 
     private FlightInputSample ComputeSteeringInput(Vector3 targetPoint)

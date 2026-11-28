@@ -69,7 +69,7 @@ public partial class EndlessWorldVisuals : Node3D
         _zonesRoot = new Node3D { Name = "EndlessZoneBeacons", Visible = false };
         AddChild(_zonesRoot);
 
-        foreach (EndlessZoneDefinition z in EndlessAirspaceSimulation.AllZones)
+        foreach (EndlessZoneDefinition z in _endlessSim!.Zones)
         {
             Node3D zNode = new() { Name = $"EndlessSector_{z.ShortCode}", Position = z.WorldCenter };
             _zonesRoot.AddChild(zNode);

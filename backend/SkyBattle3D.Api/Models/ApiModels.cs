@@ -1,3 +1,5 @@
+using SkyBattle3D.Combat;
+
 namespace SkyBattle3D.Api.Models;
 
 public static class AcquisitionModes
@@ -62,7 +64,8 @@ public sealed record AircraftSimulationStatsDto(
     float AngularResponsiveness,
     float RollResponsiveness,
     float MouseTurnBankAngleDeg,
-    AircraftLaserStatsDto? Laser = null);
+    AircraftLaserStatsDto? Laser = null,
+    HeavyAircraftTuning? Heavy = null);
 
 public sealed record StatsVersionHeaderDto(
     int VersionNumber,

@@ -14,7 +14,7 @@ public partial class DominationWorldVisuals : Node3D
     {
         public required CaptureZoneState State;
         public required Node3D Root;
-        public required StandardMaterial3D BeamMaterial;
+        public StandardMaterial3D? BeamMaterial;
         public required StandardMaterial3D RingMaterial;
     }
 
@@ -25,6 +25,12 @@ public partial class DominationWorldVisuals : Node3D
     public override void _Ready()
     {
         _domSim = GetNodeOrNull<DominationSimulation>("../DominationSimulation");
+        if (_domSim?.OrbitalBattlefield == true)
+        {
+            if (DisplayServer.GetName() != "headless") CallDeferred(MethodName.BuildCaptureBeacons);
+            return;
+        }
+
         Shader? terrain = DisplayServer.GetName() != "headless" ? GD.Load<Shader>("res://shaders/CoastalTerrain.gdshader") : null;
         ArchipelagoTerrain.BuildCaptureIslands(this, terrain);
         BuildTeamCarrierMarkers();
@@ -51,7 +57,7 @@ public partial class DominationWorldVisuals : Node3D
         foreach (ZoneBeaconVisual bv in _beacons)
         {
             Color col = GetZoneVisualColor(bv.State, pulse);
-            bv.BeamMaterial.AlbedoColor = new Color(col.R, col.G, col.B, 0.20f);
+            if (bv.BeamMaterial != null) bv.BeamMaterial.AlbedoColor = new Color(col.R, col.G, col.B, 0.20f);
             bv.RingMaterial.AlbedoColor = new Color(col.R, col.G, col.B, 0.42f);
         }
     }
@@ -99,8 +105,41 @@ public partial class DominationWorldVisuals : Node3D
 
         foreach (CaptureZoneState z in _domSim.Zones)
         {
-            CreateZoneAirspaceBeacon(z);
+            if (_domSim.OrbitalBattlefield) CreateOrbitalBeacon(z);
+            else CreateZoneAirspaceBeacon(z);
         }
+    }
+
+    private void CreateOrbitalBeacon(CaptureZoneState zone)
+    {
+        var root = new Node3D { Name = $"Beacon_{zone.Id}", Position = zone.WorldPosition };
+        _beaconsContainer!.AddChild(root);
+        var material = new StandardMaterial3D
+        {
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            BlendMode = BaseMaterial3D.BlendModeEnum.Add,
+            AlbedoColor = new Color(0.74f, 0.88f, 1f, 0.33f)
+        };
+        const int ticks = 24;
+        var perimeter = new MultiMesh
+        {
+            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+            Mesh = new BoxMesh { Size = new Vector3(20, 1.3f, 2.6f), Material = material },
+            InstanceCount = ticks * 2
+        };
+        for (int i = 0; i < perimeter.InstanceCount; i++)
+        {
+            float angle = i % ticks * Mathf.Tau / ticks;
+            float altitude = i < ticks ? zone.MinAltitudeY : zone.MaxAltitudeY;
+            var position = new Vector3(Mathf.Cos(angle) * zone.Radius, altitude - zone.WorldPosition.Y, Mathf.Sin(angle) * zone.Radius);
+            perimeter.SetInstanceTransform(i, new Transform3D(new Basis(Vector3.Up, -angle - Mathf.Pi * 0.5f), position));
+        }
+        root.AddChild(new MultiMeshInstance3D
+        {
+            Name = "CaptureBoundary", Multimesh = perimeter, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+        });
+        _beacons.Add(new ZoneBeaconVisual { State = zone, Root = root, RingMaterial = material });
     }
 
     private void BuildTeamCarrierMarkers()

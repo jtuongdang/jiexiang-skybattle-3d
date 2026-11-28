@@ -138,14 +138,14 @@ public partial class FlightHud
         _flagshipControls = BuildControlStrip(root, "TitanclawControls", ControlStripWidth, ControlStripHeight,
             ControlStripBottom, out HBoxContainer flags);
         _primaryAbilityLabel = AddControlHint(flags, "Q", "DOMINION");
-        _crownAbilityLabel = AddControlHint(flags, "E", "CROWN");
+        _crownAbilityLabel = AddControlHint(flags, "F", "CROWN");
         _omegaAbilityLabel = AddControlHint(flags, "R", "OMEGA");
         AddControlHint(flags, "SHIFT", "OVERDRIVE");
         AddControlHint(flags, "ESC", "MENU");
 
-        _flagshipWeapons = BuildControlStrip(root, "TitanclawWeapons", 355, 31, -79, out HBoxContainer weapons);
+        _flagshipWeapons = BuildControlStrip(root, "TitanclawWeapons", 570, 31, -79, out HBoxContainer weapons);
         _flagshipPrimaryWeaponLabel = AddControlHint(weapons, "CHUỘT TRÁI", "SÚNG", 13);
-        _flagshipMissileLabel = AddControlHint(weapons, "CHUỘT PHẢI", "TÊN LỬA", 13);
+        _flagshipMissileLabel = AddControlHint(weapons, "CHUỘT PHẢI / E", "TÊN LỬA", 13);
     }
 
     private static HudFrame BuildControlStrip(

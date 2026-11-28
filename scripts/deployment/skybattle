@@ -15,12 +15,17 @@ def main():
     groups = parser.add_subparsers(dest="group", required=True)
     room = groups.add_parser("room")
     commands = room.add_subparsers(dest="action", required=True)
-    commands.add_parser("create").add_argument("--max-players", type=int, choices=range(2, 9), default=8)
+    create = commands.add_parser("create")
+    create.add_argument("--max-players", type=int, choices=range(2, 9), default=8)
+    create.add_argument("--map", choices=("archipelago", "orbital"), default="archipelago")
     for action in ("start", "status", "close"):
-        commands.add_parser(action).add_argument("code")
+        command = commands.add_parser(action)
+        command.add_argument("code")
+        command.add_argument("--map", choices=("archipelago", "orbital"), default="archipelago")
     args = parser.parse_args()
 
-    directory = Path(os.environ.get("SKYBATTLE_ROOM_CONTROL_DIR", "/run/skybattle-elimination"))
+    default_directory = "/run/skybattle-elimination-orbital" if args.map == "orbital" else "/run/skybattle-elimination"
+    directory = Path(os.environ.get("SKYBATTLE_ROOM_CONTROL_DIR", default_directory))
     if not directory.is_dir():
         sys.exit(f"Máy chủ phòng riêng chưa sẵn sàng. Kiểm tra thư mục {directory}.")
 

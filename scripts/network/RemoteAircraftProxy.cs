@@ -33,6 +33,8 @@ public partial class RemoteAircraftProxy : Node3D, ICombatActor
     public Vector3 CombatVelocity { get; private set; }
     public Basis CombatBasis => GlobalBasis;
     public CombatantState CombatState { get; } = new();
+    internal float Throttle { get; private set; }
+    internal bool IsBoosting { get; private set; }
 
     private const double InterpolationDelaySec = 0.068; // ~2 snapshots at 30 Hz
 
@@ -76,6 +78,8 @@ public partial class RemoteAircraftProxy : Node3D, ICombatActor
         }
         if (_visuals != null && _visuals.CurrentClassId != classId) _visuals.SetAircraftClass(classId);
     }
+
+    internal void ApplyHeavyTuning(HeavyAircraftTuning? tuning) => _visuals?.ApplyHeavyTuning(tuning);
 
     public void ResetInterpolationBuffer()
     {
@@ -143,6 +147,8 @@ public partial class RemoteAircraftProxy : Node3D, ICombatActor
             GlobalPosition = net.Position;
             GlobalBasis = new Basis(net.Rotation.Normalized());
             CombatVelocity = net.Velocity;
+            Throttle = net.Throttle;
+            IsBoosting = net.IsBoosting;
         }
     }
 
@@ -198,6 +204,8 @@ public partial class RemoteAircraftProxy : Node3D, ICombatActor
         GlobalPosition = interpPos;
         GlobalBasis = new Basis(interpRot.Normalized());
         CombatVelocity = interpVel;
+        Throttle = throttle;
+        IsBoosting = boosting;
         _visuals?.UpdateVisualState(throttle, boosting, 0.0f, 0.0f, (float)delta);
     }
 

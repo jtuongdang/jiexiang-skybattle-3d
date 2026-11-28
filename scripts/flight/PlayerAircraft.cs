@@ -1,6 +1,7 @@
 using Godot;
 using SkyBattle3D.Camera;
 using SkyBattle3D.Combat;
+using SkyBattle3D.Network;
 using SkyBattle3D.Settings;
 
 namespace SkyBattle3D.Flight;
@@ -51,6 +52,7 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
     private LaserWeapon? _laser;
     internal TrainingLaserSpec? TrainingLaser { get; private set; }
     internal Vector3 GetLaserVisualMuzzle(Vector3 offset) => _visuals?.ToModelPivotGlobal(offset) ?? ToGlobal(offset);
+    private int _offlineHeavyRequest;
     internal LaserFirePhase LaserState => _laser?.State ?? LaserFirePhase.Idle;
     private uint _liveCollisionLayer;
     private Vector2 _mouseAimOffset = Vector2.Zero;
@@ -115,6 +117,7 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
         CombatState.ApplyAircraftSpec(spec, invuln, clearStats: false);
         if (_visuals is { } visuals && visuals.CurrentClassId != spec.ClassId)
             visuals.SetAircraftClass(spec.ClassId);
+        _visuals?.ApplyHeavyTuning(spec.TrainingLaser?.Heavy);
         if (!preserveKinematics)
         {
             State.Reset(Config, GlobalTransform.Basis, GlobalPosition.Y);
@@ -126,6 +129,7 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
     {
         _laser?.ResetWeapon();
         TrainingLaser = trainingLaser;
+        _visuals?.ApplyHeavyTuning(trainingLaser?.Heavy);
         if (trainingLaser is { } laserSpec && GetNodeOrNull<Marker3D>("LaserHardpoint") is { } hardpoint)
         {
             hardpoint.Position = laserSpec.MuzzleOffset;
@@ -207,6 +211,20 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
         CustomRespawnLocator = null;
         CombatState.AllowAutoRespawn = true;
         _combatSim?.RegisterActor(this, clearStats: true);
+        int request = ++_offlineHeavyRequest;
+        if (HeavyAircraftTuning.DefaultFor((int)SelectedClassId) != null)
+        {
+            SetTrainingLaser(AircraftCatalog.Get(SelectedClassId).TrainingLaser);
+            _ = LoadOfflineHeavyAsync(SelectedClassId, request);
+        }
+    }
+
+    private async System.Threading.Tasks.Task LoadOfflineHeavyAsync(AircraftClassId classId, int request)
+    {
+        AircraftConfigSnapshot? snapshot = await BackendEconomyClient.FetchPublishedConfigAsync(2500);
+        if (snapshot == null || !IsInsideTree() || OnlineNetworkControlled || request != _offlineHeavyRequest ||
+            SelectedClassId != classId || CombatState.ShotsFired != 0) return;
+        SetTrainingLaser(snapshot.Get(classId).TrainingLaser);
     }
 
     public FlightInputSample SampleCurrentFlightInput(float dt)
@@ -277,7 +295,7 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
             TitanclawAbility? ability = key switch
             {
                 Key.Q => TitanclawAbility.Dominion,
-                Key.E => TitanclawAbility.Crown,
+                Key.F => TitanclawAbility.Crown,
                 Key.R => TitanclawAbility.Singularity,
                 _ => null
             };

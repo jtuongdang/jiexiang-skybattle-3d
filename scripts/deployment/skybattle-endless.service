@@ -1,0 +1,24 @@
+[Unit]
+Description=SkyBattle 3D Endless Airspace
+Wants=network-online.target
+After=network-online.target skybattle-api.service
+
+[Service]
+User=skybattle
+Group=skybattle
+WorkingDirectory=/opt/skybattle-server/current
+StateDirectory=skybattle-endless
+Environment=XDG_DATA_HOME=/var/lib/skybattle-endless
+Environment=SKYBATTLE_STATUS_FILE=/var/lib/skybattle-endless/status.json
+EnvironmentFile=/etc/skybattle-server/player-backend.env
+ExecStart=/usr/bin/stdbuf -oL -eL /opt/skybattle-server/current/SkyBattle3DServer.x86_64 --headless -- --server --mode endless --bind 0.0.0.0 --port 7780 --enable-titanclaw --endless-bots 4 --distant-throttle
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=15s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

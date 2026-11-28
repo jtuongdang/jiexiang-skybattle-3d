@@ -558,7 +558,9 @@ public partial class FlightHud : CanvasLayer
         }
 
         bool blockedInRoom = _onlineClient?.ActiveSessionMode == ServerSessionMode.Elimination && !_onlineClient.RoomCanFly;
-        if (_quickRestartRow != null) _quickRestartRow.Visible = _onlineClient?.ActiveSessionMode != ServerSessionMode.Elimination;
+        if (_quickRestartRow != null)
+            _quickRestartRow.Visible = _onlineClient?.ActiveSessionMode != ServerSessionMode.Elimination
+                && !(_domSim?.OrbitalBattlefield == true && _onlineClient?.State == OnlineConnectionState.InMatch);
         if (_aircraft != null)
         {
             _aircraft.GameplayOverlayBlockingInput = open || blockedInRoom;
@@ -690,7 +692,7 @@ public partial class FlightHud : CanvasLayer
 
         if (inEndless && _endlessSim != null && _aircraft != null)
         {
-            EndlessZoneKind curZone = EndlessAirspaceSimulation.ClassifyZone(_aircraft.GlobalPosition);
+            EndlessZoneKind curZone = EndlessAirspaceSimulation.ClassifyZone(_aircraft.GlobalPosition, _endlessSim!.Map);
             Color zoneCol = EndlessAirspaceSimulation.GetZoneColor(curZone);
             string zoneTitle = EndlessAirspaceSimulation.GetZoneDisplayName(curZone);
             SupplyDropState drop = _endlessSim.SupplyDrop;
@@ -910,6 +912,8 @@ public partial class FlightHud : CanvasLayer
         string recharge = cSt.MissileCharges < cSt.MaxMissileCharges ? $" +{cSt.MissileRechargeTimer:F1}s" : "";
         string missiles = $"TÊN LỬA {cSt.MissileCharges}/{cSt.MaxMissileCharges}{recharge}";
         string primaryWeapon = UsesLaserPrimary ? "LASER" : "SÚNG";
+        if (UsesLaserPrimary && _aircraft?.TrainingLaser?.Heavy is { } heavy)
+            primaryWeapon = $"LASER · {heavy.LockSeconds:0.##}s";
         if (cSt.Titanclaw is { } reactor)
         {
             _flagshipPrimaryWeaponLabel!.Text = primaryWeapon;
@@ -1001,7 +1005,7 @@ public partial class FlightHud : CanvasLayer
             {
                 _lockStatusLabel.Visible = true;
                 _lockStatusLabel.Text = cSt.Titanclaw != null
-                    ? "◆ ĐÃ KHÓA MỤC TIÊU · NHẤN CHUỘT PHẢI ◆"
+                    ? "◆ ĐÃ KHÓA MỤC TIÊU · CHUỘT PHẢI HOẶC E ◆"
                     : "◆ ĐÃ KHÓA MỤC TIÊU · NHẤN CHUỘT PHẢI HOẶC E ◆";
                 _lockStatusLabel.Modulate = new Color(1.0f, 0.26f, 0.26f);
             }
@@ -1077,7 +1081,7 @@ public partial class FlightHud : CanvasLayer
         {
             foreach (CaptureZoneState z in _domSim.Zones)
             {
-                Vector3 markerWorld = z.WorldPosition + new Vector3(0.0f, 165.0f, 0.0f);
+                Vector3 markerWorld = z.WorldPosition + Vector3.Up * (_domSim.OrbitalBattlefield ? 0f : 165f);
                 float dist = _aircraft.GlobalPosition.DistanceTo(markerWorld);
                 ProjectPointWithEdgeClamp(cam, vpSize, camForward, markerWorld, out Vector2 screenPos, out _);
                 DescribeZoneAccessible(z, out _, out _, out Color badgeColor);
@@ -1088,7 +1092,7 @@ public partial class FlightHud : CanvasLayer
         // Project 3D Endless Airspace Sector Beacons & Live Supply Drop Crate
         if (_endlessSim != null && _trainingDirector?.SessionMode == GameSessionMode.OnlineEndlessActive)
         {
-            foreach (EndlessZoneDefinition ez in EndlessAirspaceSimulation.AllZones)
+            foreach (EndlessZoneDefinition ez in _endlessSim!.Zones)
             {
                 Vector3 markerWorld = ez.WorldCenter + new Vector3(0.0f, 165.0f, 0.0f);
                 float dist = _aircraft.GlobalPosition.DistanceTo(markerWorld);
@@ -1461,7 +1465,9 @@ public partial class FlightHud : CanvasLayer
         lobbyBox.AddThemeConstantOverride("separation", 10);
         _onlineLobbyModal.AddChild(lobbyBox);
 
-        Label lobbyHeader = CreateLabel("DOMINATION ONLINE", 19, new Color(0.45f, 0.90f, 1.0f));
+        bool orbitalLobby = _domSim?.OrbitalBattlefield == true;
+        Label lobbyHeader = CreateLabel(orbitalLobby ? "VÀNH ĐAI HẮC THẠCH · ONLINE" : "DOMINATION ONLINE",
+            19, new Color(0.45f, 0.90f, 1.0f));
         lobbyHeader.HorizontalAlignment = HorizontalAlignment.Center;
         lobbyBox.AddChild(lobbyHeader);
 
@@ -1484,7 +1490,8 @@ public partial class FlightHud : CanvasLayer
         btnConnectNow.Pressed += () =>
         {
             if (_onlineClient == null) return;
-            var (host, port) = SkyBattleNetwork.Resolve(ServerSessionMode.Domination);
+            var (host, port) = SkyBattleNetwork.Resolve(ServerSessionMode.Domination,
+                orbitalLobby ? BattleMapId.Orbital : BattleMapId.Archipelago);
             string callsign = BackendEconomyClient.RequiresGoogleSignIn
                 ? UserSettings.PilotCallsign : _callsignInput?.Text ?? "FalconPilot";
             if (_onlineStatusLabel != null)
@@ -1492,7 +1499,9 @@ public partial class FlightHud : CanvasLayer
                 _onlineStatusLabel.Text = $"Đang kết nối với {SkyBattleNetwork.DisplayName}…";
                 _onlineStatusLabel.AddThemeColorOverride("font_color", new Color(1.0f, 0.88f, 0.42f));
             }
-            _onlineClient.ConnectToRoom(host, port, callsign);
+            if (orbitalLobby)
+                _onlineClient.ConnectToRoom(_onlineClient.ServerHost, _onlineClient.ServerPort, callsign, NetProtocol.OrbitalVersion);
+            else _onlineClient.ConnectToRoom(host, port, callsign);
         };
         lobbyBox.AddChild(btnConnectNow);
 
@@ -1602,6 +1611,7 @@ public partial class FlightHud : CanvasLayer
         quickRestartRow.AddChild(btnRestartDom);
 
         Button btnReplayTraining = CreateActionButton("CHƠI LẠI TRAINING", primary: false);
+        btnReplayTraining.Visible = true;
         btnReplayTraining.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         btnReplayTraining.Pressed += () =>
         {
@@ -1902,7 +1912,7 @@ public partial class FlightHud : CanvasLayer
             // Endless Airspace Sectors (XP / GT / TT) & Live Supply Drop Crate Blip
             if (EndlessSim != null && EndlessSim.IsSessionActive)
             {
-                foreach (EndlessZoneDefinition ez in EndlessAirspaceSimulation.AllZones)
+                foreach (EndlessZoneDefinition ez in EndlessSim.Zones)
                 {
                     Vector2 p = WorldToRadar(c, r, ez.WorldCenter);
                     float zoneR = Mathf.Max(9.0f, (ez.Radius / RadarWorldRange) * r);

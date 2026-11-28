@@ -4,6 +4,7 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Godot;
+using SkyBattle3D.World;
 using SkyBattle3D.Flight;
 using SkyBattle3D.Modes;
 using SkyBattle3D.Network;
@@ -98,7 +99,8 @@ public partial class LoginSceneController : Control
         string[] args = OS.GetCmdlineUserArgs().Concat(OS.GetCmdlineArgs()).ToArray();
         if (OS.HasFeature("dedicated_server") || (OS.HasFeature("editor") && args.Any(a => a == "--server")))
         {
-            GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, LaunchContext.DedicatedServerScenePath);
+            string serverScene = BattleMaps.OrbitalRequested(args) ? LaunchContext.OrbitalServerScenePath : LaunchContext.DedicatedServerScenePath;
+            GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, serverScene);
             return true;
         }
 

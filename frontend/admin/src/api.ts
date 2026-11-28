@@ -137,6 +137,20 @@ export interface AircraftLaserStats {
   maxRangeMeters: number;
 }
 
+export interface HeavyAircraftTuning {
+  lockSeconds: number;
+  rocketDamageMultiplier: number;
+  cooldownSeconds: number;
+  pulseSeconds: number;
+  rangeMeters: number;
+  beamScale: number;
+  electricity: number;
+  color: string;
+  nozzleScale: number;
+  plumeScale: number;
+  boostMultiplier: number;
+}
+
 export interface AircraftSimulationStats {
   aircraftCode: string;
   classId: number;
@@ -165,6 +179,7 @@ export interface AircraftSimulationStats {
   rollResponsiveness: number;
   mouseTurnBankAngleDeg: number;
   laser?: AircraftLaserStats | null;
+  heavy?: HeavyAircraftTuning | null;
 }
 
 export interface StatsVersionFull {
