@@ -1,0 +1,25 @@
+[Unit]
+Description=SkyBattle 3D Domination Dedicated Server
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=skybattle
+Group=skybattle
+WorkingDirectory=/opt/skybattle-server/current
+StateDirectory=skybattle-server
+Environment=HOME=/var/lib/skybattle-server
+Environment=XDG_DATA_HOME=/var/lib/skybattle-server
+Environment=SKYBATTLE_STATUS_FILE=/var/lib/skybattle-server/status.json
+EnvironmentFile=-/etc/skybattle-server/azure.env
+ExecStart=/usr/bin/stdbuf -oL -eL /opt/skybattle-server/current/SkyBattle3DServer.x86_64 --headless -- --server --bind 0.0.0.0 --port 7777
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=15s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

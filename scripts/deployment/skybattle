@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""SkyBattle room administration over a private local filesystem directory."""
+
+import argparse
+import json
+import os
+import sys
+import time
+import uuid
+from pathlib import Path
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="skybattle")
+    groups = parser.add_subparsers(dest="group", required=True)
+    room = groups.add_parser("room")
+    commands = room.add_subparsers(dest="action", required=True)
+    commands.add_parser("create").add_argument("--max-players", type=int, choices=range(2, 9), default=8)
+    for action in ("start", "status", "close"):
+        commands.add_parser(action).add_argument("code")
+    args = parser.parse_args()
+
+    directory = Path(os.environ.get("SKYBATTLE_ROOM_CONTROL_DIR", "/run/skybattle-elimination"))
+    if not directory.is_dir():
+        sys.exit(f"Máy chủ phòng riêng chưa sẵn sàng. Kiểm tra thư mục {directory}.")
+
+    request_id = uuid.uuid4().hex
+    request = directory / f"{request_id}.request.json"
+    response = directory / f"{request_id}.response.json"
+    temporary = directory / f"{request_id}.input"
+    deadline = time.monotonic() + 5
+    payload = {
+        "action": args.action,
+        "code": getattr(args, "code", "").strip().upper(),
+        "maxPlayers": getattr(args, "max_players", 0),
+        "expiresAt": int(time.time()) + 4,
+    }
+    try:
+        with temporary.open("x") as file:
+            json.dump(payload, file)
+        temporary.rename(request)
+        while time.monotonic() < deadline:
+            if response.is_file():
+                result = json.loads(response.read_text())
+                print(json.dumps(result, ensure_ascii=False, indent=2))
+                return 0 if result["ok"] else 1
+            time.sleep(0.075)
+        print("Máy chủ phòng riêng chưa trả lời. Dùng status để kiểm tra trước khi thử lại.", file=sys.stderr)
+        return 1
+    finally:
+        temporary.unlink(missing_ok=True)
+        response.unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError) as error:
+        sys.exit(f"Không thể quản trị phòng: {error}")

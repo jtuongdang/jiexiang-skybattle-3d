@@ -1,0 +1,73 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/flight/AircraftVisuals.cs" id="1_vis"]
+[ext_resource type="PackedScene" path="res://assets/aircraft/SkyBattle_Raven_X9.glb" id="2_raven"]
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_outer"]
+top_radius = 0.26
+bottom_radius = 0.02
+height = 2.4
+radial_segments = 16
+rings = 1
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_core"]
+top_radius = 0.16
+bottom_radius = 0.01
+height = 1.35
+radial_segments = 12
+rings = 1
+
+[node name="FalconXVisual" type="Node3D"]
+script = ExtResource("1_vis")
+
+[node name="ModelPivot" type="Node3D" parent="."]
+
+[node name="RavenX9Model" parent="ModelPivot" instance=ExtResource("2_raven")]
+
+[node name="ThrusterLeft" type="Node3D" parent="ModelPivot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.94, -0.045, 3.58)
+
+[node name="OuterPlume" type="MeshInstance3D" parent="ModelPivot/ThrusterLeft"]
+transform = Transform3D(1, 0, 0, 0, -4.37114e-08, 1, 0, -1, -4.37114e-08, 0, 0, 1.2)
+cast_shadow = 0
+mesh = SubResource("CylinderMesh_outer")
+
+[node name="InnerCore" type="MeshInstance3D" parent="ModelPivot/ThrusterLeft"]
+transform = Transform3D(1, 0, 0, 0, -4.37114e-08, 1, 0, -1, -4.37114e-08, 0, 0, 0.68)
+cast_shadow = 0
+mesh = SubResource("CylinderMesh_core")
+
+[node name="ThrusterRight" type="Node3D" parent="ModelPivot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.94, -0.045, 3.58)
+
+[node name="OuterPlume" type="MeshInstance3D" parent="ModelPivot/ThrusterRight"]
+transform = Transform3D(1, 0, 0, 0, -4.37114e-08, 1, 0, -1, -4.37114e-08, 0, 0, 1.2)
+cast_shadow = 0
+mesh = SubResource("CylinderMesh_outer")
+
+[node name="InnerCore" type="MeshInstance3D" parent="ModelPivot/ThrusterRight"]
+transform = Transform3D(1, 0, 0, 0, -4.37114e-08, 1, 0, -1, -4.37114e-08, 0, 0, 0.68)
+cast_shadow = 0
+mesh = SubResource("CylinderMesh_core")
+
+[node name="TrailParticlesLeft" type="GPUParticles3D" parent="ModelPivot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.94, -0.045, 3.68)
+cast_shadow = 0
+amount = 36
+lifetime = 0.18
+fixed_fps = 60
+local_coords = true
+
+[node name="TrailParticlesRight" type="GPUParticles3D" parent="ModelPivot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.94, -0.045, 3.68)
+cast_shadow = 0
+amount = 36
+lifetime = 0.18
+fixed_fps = 60
+local_coords = true
+
+[node name="EngineGlowLight" type="OmniLight3D" parent="ModelPivot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.04, 3.85)
+light_color = Color(1, 0.45, 0.16, 1)
+light_energy = 0.25
+omni_range = 1.8

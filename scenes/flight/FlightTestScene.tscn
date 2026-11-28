@@ -1,0 +1,171 @@
+[gd_scene load_steps=29 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/aircraft/FalconX.tscn" id="1_falcon"]
+[ext_resource type="Script" path="res://scripts/camera/ChaseCamera.cs" id="2_cam"]
+[ext_resource type="Script" path="res://scripts/ui/FlightHud.cs" id="3_hud"]
+[ext_resource type="Script" path="res://scripts/diagnostics/FlightAutotestRunner.cs" id="4_autotest"]
+[ext_resource type="Script" path="res://scripts/world/ArchipelagoWorld.cs" id="5_world"]
+[ext_resource type="Script" path="res://scripts/world/AtmosphereController.cs" id="6_atmos"]
+[ext_resource type="Script" path="res://scripts/diagnostics/ShowcaseRouteRunner.cs" id="7_route"]
+[ext_resource type="Script" path="res://scripts/combat/CombatSimulation.cs" id="8_combat"]
+[ext_resource type="Script" path="res://scripts/combat/CombatVfxManager.cs" id="9_vfx"]
+[ext_resource type="Script" path="res://scripts/combat/CombatAudioManager.cs" id="10_audio"]
+[ext_resource type="Script" path="res://scripts/modes/TrainingDirector.cs" id="11_training"]
+[ext_resource type="Script" path="res://scripts/diagnostics/TrainingAutotestRunner.cs" id="12_m03test"]
+[ext_resource type="Script" path="res://scripts/domination/DominationSimulation.cs" id="13_domsim"]
+[ext_resource type="Script" path="res://scripts/domination/DominationWorldVisuals.cs" id="14_domvis"]
+[ext_resource type="Script" path="res://scripts/diagnostics/DominationAutotestRunner.cs" id="15_m04test"]
+[ext_resource type="Script" path="res://scripts/network/OnlineClientController.cs" id="16_netclient"]
+[ext_resource type="Script" path="res://scripts/diagnostics/OnlineClientTestAgent.cs" id="17_nettest"]
+[ext_resource type="Script" path="res://scripts/diagnostics/M09AutotestRunner.cs" id="18_m09test"]
+[ext_resource type="Script" path="res://scripts/endless/EndlessAirspaceSimulation.cs" id="19_endlesssim"]
+[ext_resource type="Script" path="res://scripts/endless/EndlessWorldVisuals.cs" id="20_endlessvis"]
+[ext_resource type="Script" path="res://scripts/diagnostics/EndlessTestAndLoadRunner.cs" id="21_m10test"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
+sky_top_color = Color(0.08, 0.34, 0.72, 1)
+sky_horizon_color = Color(0.56, 0.81, 0.98, 1)
+ground_bottom_color = Color(0.03, 0.2, 0.4, 1)
+ground_horizon_color = Color(0.44, 0.75, 0.94, 1)
+sun_angle_max = 26.0
+sun_curve = 0.08
+
+[sub_resource type="Sky" id="Sky_main"]
+sky_material = SubResource("ProceduralSkyMaterial_sky")
+
+[sub_resource type="Environment" id="Environment_main"]
+background_mode = 2
+sky = SubResource("Sky_main")
+ambient_light_source = 3
+ambient_light_color = Color(0.55, 0.74, 0.95, 1)
+ambient_light_sky_contribution = 0.58
+tonemap_mode = 3
+tonemap_white = 6.0
+glow_enabled = true
+glow_intensity = 0.42
+glow_bloom = 0.06
+fog_enabled = true
+fog_light_color = Color(0.46, 0.74, 0.96, 1)
+fog_density = 0.000065
+fog_sky_affect = 0.14
+
+[sub_resource type="BoxShape3D" id="Shape_DeepOcean"]
+size = Vector3(16000, 4, 16000)
+
+[sub_resource type="StandardMaterial3D" id="Mat_Asphalt"]
+albedo_color = Color(0.13, 0.15, 0.19, 1)
+roughness = 0.76
+
+[sub_resource type="BoxMesh" id="Mesh_Runway"]
+material = SubResource("Mat_Asphalt")
+size = Vector3(34, 0.5, 520)
+
+[sub_resource type="BoxShape3D" id="Shape_Runway"]
+size = Vector3(34, 0.5, 520)
+
+[node name="FlightTestScene" type="Node3D"]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_main")
+
+[node name="SunLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.766044, 0.454519, -0.454519, 0, 0.707107, 0.707107, 0.642788, -0.541675, 0.541675, 0, 140, 0)
+light_color = Color(1, 0.96, 0.9, 1)
+light_energy = 1.32
+shadow_enabled = true
+directional_shadow_max_distance = 750.0
+
+[node name="Ocean" type="StaticBody3D" parent="."]
+collision_layer = 1
+collision_mask = 0
+
+[node name="DeepSeaMesh" type="MeshInstance3D" parent="Ocean"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -2, -1400)
+
+[node name="DeepSeaCollision" type="CollisionShape3D" parent="Ocean"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -2, -1400)
+shape = SubResource("Shape_DeepOcean")
+
+[node name="RunwayBaseIsland" type="StaticBody3D" parent="."]
+collision_layer = 1
+collision_mask = 0
+
+[node name="RunwayDeckMesh" type="MeshInstance3D" parent="RunwayBaseIsland"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 6.2, -140)
+mesh = SubResource("Mesh_Runway")
+
+[node name="RunwayDeckCollision" type="CollisionShape3D" parent="RunwayBaseIsland"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 6.2, -140)
+shape = SubResource("Shape_Runway")
+
+[node name="ArchipelagoWorld" type="Node3D" parent="."]
+script = ExtResource("5_world")
+
+[node name="AtmosphereController" type="Node" parent="."]
+script = ExtResource("6_atmos")
+
+[node name="CombatSimulation" type="Node" parent="."]
+script = ExtResource("8_combat")
+
+[node name="DominationSimulation" type="Node" parent="."]
+script = ExtResource("13_domsim")
+
+[node name="DominationWorldVisuals" type="Node3D" parent="."]
+script = ExtResource("14_domvis")
+
+[node name="EndlessAirspaceSimulation" type="Node" parent="."]
+script = ExtResource("19_endlesssim")
+
+[node name="EndlessWorldVisuals" type="Node3D" parent="."]
+script = ExtResource("20_endlessvis")
+
+[node name="OnlineClientController" type="Node" parent="."]
+script = ExtResource("16_netclient")
+
+[node name="FalconX" parent="." instance=ExtResource("1_falcon")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 24, 540)
+
+[node name="CombatVfxManager" type="Node3D" parent="."]
+script = ExtResource("9_vfx")
+
+[node name="CombatAudioManager" type="Node" parent="."]
+script = ExtResource("10_audio")
+
+[node name="TrainingDirector" type="Node" parent="."]
+script = ExtResource("11_training")
+
+[node name="ChaseCameraRig" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 26.85, 551.2)
+script = ExtResource("2_cam")
+TargetPath = NodePath("../FalconX")
+
+[node name="Camera3D" type="Camera3D" parent="ChaseCameraRig"]
+current = true
+fov = 62.0
+near = 0.2
+far = 11000.0
+
+[node name="FlightHud" type="CanvasLayer" parent="."]
+script = ExtResource("3_hud")
+AircraftPath = NodePath("../FalconX")
+
+[node name="ShowcaseRouteRunner" type="Node" parent="."]
+script = ExtResource("7_route")
+
+[node name="AutotestRunner" type="Node" parent="."]
+script = ExtResource("4_autotest")
+
+[node name="TrainingAutotestRunner" type="Node" parent="."]
+script = ExtResource("12_m03test")
+
+[node name="DominationAutotestRunner" type="Node" parent="."]
+script = ExtResource("15_m04test")
+
+[node name="OnlineClientTestAgent" type="Node" parent="."]
+script = ExtResource("17_nettest")
+
+[node name="M09AutotestRunner" type="Node" parent="."]
+script = ExtResource("18_m09test")
+
+[node name="EndlessTestAndLoadRunner" type="Node" parent="."]
+script = ExtResource("21_m10test")

@@ -1,0 +1,26 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/combat/BotAircraft.cs" id="1_bot"]
+[ext_resource type="PackedScene" path="res://scenes/aircraft/FalconXVisual.tscn" id="2_visual"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_fuselage"]
+size = Vector3(2.1, 1.55, 7.6)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_wings"]
+size = Vector3(7.8, 0.55, 2.9)
+
+[node name="BotFighter" type="CharacterBody3D"]
+collision_layer = 4
+collision_mask = 15
+motion_mode = 1
+script = ExtResource("1_bot")
+
+[node name="VisualRoot" parent="." instance=ExtResource("2_visual")]
+
+[node name="FuselageCollision" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.28, -0.35)
+shape = SubResource("BoxShape3D_fuselage")
+
+[node name="WingsCollision" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.06, 0.25)
+shape = SubResource("BoxShape3D_wings")

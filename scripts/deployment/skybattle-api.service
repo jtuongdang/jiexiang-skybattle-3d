@@ -1,0 +1,23 @@
+[Unit]
+Description=SkyBattle 3D Admin and Game API
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=skybattle
+Group=skybattle
+WorkingDirectory=/opt/skybattle-api/current
+Environment=ASPNETCORE_ENVIRONMENT=Production
+Environment=ASPNETCORE_URLS=http://127.0.0.1:5180
+Environment=SKYBATTLE_DB_PROVIDER=SqlServer
+EnvironmentFile=/etc/skybattle/api.env
+ExecStart=/opt/skybattle-api/current/SkyBattle3D.Api
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

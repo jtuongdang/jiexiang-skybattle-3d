@@ -1,0 +1,633 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Godot;
+using SkyBattle3D.Flight;
+
+namespace SkyBattle3D.Network;
+
+public sealed record HangarAircraftMeta(
+    string AircraftCode,
+    int ClassId,
+    string AcquisitionMode,
+    int CoinPrice,
+    bool IsOwned,
+    int SpeedRating,
+    int FirepowerRating,
+    int DefenseRating,
+    int AgilityRating,
+    AircraftClassSpec SimulationSpec);
+
+public sealed record HangarEconomySnapshot(
+    string PlayerId,
+    string Callsign,
+    int CoinBalance,
+    string SelectedAircraftCode,
+    bool RevocationFallbackApplied,
+    string? RevokedPreviousAircraftCode,
+    int ActiveConfigVersion,
+    IReadOnlyDictionary<AircraftClassId, HangarAircraftMeta> ByClass);
+
+public sealed record UnlockAttemptResult(
+    bool NetworkError,
+    bool Ok,
+    bool AlreadyProcessed,
+    string Message,
+    int CoinBalance);
+
+public sealed record ServerJoinVerification(
+    string? PlayerId,
+    AircraftClassId ApprovedClassId,
+    string ApprovedAircraftCode,
+    bool FallbackApplied,
+    string Reason,
+    int ActiveConfigVersion,
+    bool JoinAllowed = true,
+    string? VerifiedCallsign = null);
+
+public sealed record MatchPlayerResultPayload(
+    string? PlayerToken,
+    string? PlayerId,
+    string Callsign,
+    int TeamId,
+    string AircraftCode,
+    int Kills,
+    int Deaths);
+
+/// <summary>
+/// Shared HTTP client connecting Godot Hangar & Headless Dedicated Server to SkyBattle3D.Api.
+/// Handles persistent player token storage (user://account.cfg or --account-file),
+/// Hangar coin/unlock state, versioned simulation config snapshots, join ownership checks,
+/// and idempotent Domination match result submissions.
+/// </summary>
+public static partial class BackendEconomyClient
+{
+    private static readonly SemaphoreSlim HangarSyncGate = new(1, 1);
+    private static readonly System.Net.Http.HttpClient Http = new()
+    {
+        Timeout = TimeSpan.FromSeconds(2.5)
+    };
+
+    private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web)
+    {
+        PropertyNameCaseInsensitive = true
+    };
+
+    private static bool _accountLoaded;
+    private static string _accountFilePath = string.Empty;
+    public static string PlayerId { get; private set; } = string.Empty;
+    private static string _storedPlayerToken = string.Empty;
+    public static string PlayerToken
+    {
+        get
+        {
+            if (!_storedPlayerToken.StartsWith("pdt_", StringComparison.Ordinal)) return _storedPlayerToken;
+            try { return _storedPlayerToken + "." + PilotDeviceIdentity.GetCurrent().DeviceProof; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return string.Empty; }
+        }
+    }
+
+    public static bool IsBackendDisabledByCli()
+    {
+        string[] args = OS.GetCmdlineUserArgs().Concat(OS.GetCmdlineArgs()).ToArray();
+        return args.Any(a => a == "--no-backend");
+    }
+
+    public static string ResolveApiBaseUrl()
+    {
+        string[] args = OS.GetCmdlineUserArgs().Concat(OS.GetCmdlineArgs()).ToArray();
+        for (int i = 0; i < args.Length - 1; i++)
+        {
+            if (args[i] == "--api-url" && !string.IsNullOrWhiteSpace(args[i + 1]))
+            {
+                return args[i + 1].Trim().TrimEnd('/');
+            }
+        }
+
+        string? envUrl = System.Environment.GetEnvironmentVariable("SKYBATTLE_API_URL");
+        if (!string.IsNullOrWhiteSpace(envUrl))
+        {
+            return envUrl.Trim().TrimEnd('/');
+        }
+
+        return ProjectSettings.GetSetting("skybattle/network/api_url", "http://127.0.0.1:5180")
+            .AsString().TrimEnd('/');
+    }
+
+    public static string ResolveServerApiKey()
+    {
+        string[] args = OS.GetCmdlineUserArgs().Concat(OS.GetCmdlineArgs()).ToArray();
+        for (int i = 0; i < args.Length - 1; i++)
+        {
+            if (args[i] == "--server-api-key" && !string.IsNullOrWhiteSpace(args[i + 1]))
+            {
+                return args[i + 1].Trim();
+            }
+        }
+
+        string? envKey = System.Environment.GetEnvironmentVariable("SKYBATTLE_SERVER_API_KEY");
+        return !string.IsNullOrWhiteSpace(envKey) ? envKey.Trim() : "dev-server-key-local-only";
+    }
+
+    public static void EnsureAccountLoaded()
+    {
+        string path = ResolveAccountFilePath();
+        if (_accountLoaded && _accountFilePath == path)
+        {
+            return;
+        }
+
+        _accountFilePath = path;
+        PlayerId = string.Empty;
+        _storedPlayerToken = string.Empty;
+
+        try
+        {
+            if (File.Exists(_accountFilePath))
+            {
+                foreach (string rawLine in File.ReadAllLines(_accountFilePath))
+                {
+                    string line = rawLine.Trim();
+                    if (line.StartsWith("player_id=", StringComparison.Ordinal))
+                    {
+                        PlayerId = line["player_id=".Length..].Trim();
+                    }
+                    else if (line.StartsWith("player_token=", StringComparison.Ordinal))
+                    {
+                        _storedPlayerToken = line["player_token=".Length..].Trim();
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            GD.PrintErr($"[ECONOMY] Could not read account file '{_accountFilePath}': {ex.Message}");
+        }
+
+        _accountLoaded = true;
+    }
+
+    private static void SaveAccountCredentials(string playerId, string playerToken)
+    {
+        PlayerId = playerId;
+        _storedPlayerToken = playerToken;
+        try
+        {
+            string path = ResolveAccountFilePath();
+            string? dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            string temporary = path + ".tmp-" + Guid.NewGuid().ToString("N");
+            try
+            {
+                var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = System.IO.FileAccess.Write };
+                if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+                using (var writer = new StreamWriter(new FileStream(temporary, options)))
+                    writer.Write($"player_id={playerId}\nplayer_token={playerToken}\n");
+                File.Move(temporary, path, overwrite: true);
+            }
+            finally { File.Delete(temporary); }
+        }
+        catch (Exception ex)
+        {
+            GD.PrintErr($"[ECONOMY] Could not save account file: {ex.Message}");
+        }
+    }
+
+    private static string ResolveAccountFilePath()
+    {
+        string[] args = OS.GetCmdlineUserArgs().Concat(OS.GetCmdlineArgs()).ToArray();
+        for (int i = 0; i < args.Length - 1; i++)
+        {
+            if (args[i] == "--account-file" && !string.IsNullOrWhiteSpace(args[i + 1]))
+            {
+                return args[i + 1].Trim();
+            }
+        }
+
+        string? envFile = System.Environment.GetEnvironmentVariable("SKYBATTLE_ACCOUNT_FILE");
+        if (!string.IsNullOrWhiteSpace(envFile))
+        {
+            return envFile.Trim();
+        }
+
+        return ProjectSettings.GlobalizePath(RequiresGoogleSignIn ? "user://google-account.cfg" : "user://account.cfg");
+    }
+
+    public static async Task<HangarEconomySnapshot?> SyncHangarStateAsync(string callsign, CancellationToken ct = default)
+    {
+        if (IsBackendDisabledByCli()) return null;
+        await HangarSyncGate.WaitAsync(ct);
+        try
+        {
+            // Finish creating and persisting the account before another refresh can use it.
+            EnsureAccountLoaded();
+            if (RequiresGoogleSignIn && string.IsNullOrWhiteSpace(PlayerToken)) return null;
+            string baseUrl = ResolveApiBaseUrl();
+            // 1. Bootstrap or sync session
+            using (var req = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/api/player/session"))
+            {
+                if (!string.IsNullOrWhiteSpace(PlayerToken))
+                {
+                    req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", PlayerToken);
+                }
+                req.Content = new StringContent(JsonSerializer.Serialize(new { callsign }, JsonOpts), Encoding.UTF8, "application/json");
+                using var resp = await Http.SendAsync(req, ct);
+                if (!resp.IsSuccessStatusCode) return null;
+
+                var sess = JsonSerializer.Deserialize<SessionWireDto>(await resp.Content.ReadAsStringAsync(ct), JsonOpts);
+                if (sess == null) return null;
+                if (!string.IsNullOrWhiteSpace(sess.IssuedPlayerToken))
+                {
+                    SaveAccountCredentials(sess.PlayerId, sess.IssuedPlayerToken);
+                }
+                else if (!string.IsNullOrWhiteSpace(sess.PlayerId) && PlayerId != sess.PlayerId)
+                {
+                    SaveAccountCredentials(sess.PlayerId, _storedPlayerToken);
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(PlayerToken)) return null;
+
+            // 2. Fetch full Hangar state
+            using (var req = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/api/hangar/state"))
+            {
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", PlayerToken);
+                using var resp = await Http.SendAsync(req, ct);
+                if (!resp.IsSuccessStatusCode) return null;
+
+                var state = JsonSerializer.Deserialize<HangarStateWireDto>(await resp.Content.ReadAsStringAsync(ct), JsonOpts);
+                if (state?.Player == null || state.Aircraft == null) return null;
+
+                var byClass = new Dictionary<AircraftClassId, HangarAircraftMeta>();
+                foreach (var a in state.Aircraft)
+                {
+                    AircraftClassId cid = (AircraftClassId)a.ClassId;
+                    AircraftClassSpec baseSpec = AircraftCatalog.Get(cid);
+                    AircraftClassSpec simSpec = MergeWireStats(baseSpec, a.Stats) with
+                    {
+                        SpeedRating = a.SpeedRating,
+                        FirepowerRating = a.FirepowerRating,
+                        DefenseRating = a.DefenseRating,
+                        AgilityRating = a.AgilityRating
+                    };
+
+                    byClass[cid] = new HangarAircraftMeta(
+                        a.AircraftCode,
+                        a.ClassId,
+                        a.AcquisitionMode,
+                        a.CoinPrice,
+                        a.IsOwned,
+                        a.SpeedRating,
+                        a.FirepowerRating,
+                        a.DefenseRating,
+                        a.AgilityRating,
+                        simSpec);
+                }
+
+                return new HangarEconomySnapshot(
+                    state.Player.PlayerId,
+                    state.Player.Callsign,
+                    state.Player.CoinBalance,
+                    state.Player.SelectedAircraftCode,
+                    state.RevocationFallbackApplied,
+                    state.RevokedPreviousAircraftCode,
+                    state.ActiveConfigVersion,
+                    byClass);
+            }
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            HangarSyncGate.Release();
+        }
+    }
+
+    public static async Task<UnlockAttemptResult> UnlockAircraftAsync(
+        string aircraftCode,
+        string idempotencyKey,
+        CancellationToken ct = default,
+        int? expectedCoinPrice = null)
+    {
+        EnsureAccountLoaded();
+        if (string.IsNullOrWhiteSpace(PlayerToken))
+        {
+            return new UnlockAttemptResult(true, false, false, "Chưa đồng bộ được tài khoản với máy chủ kinh tế.", 0);
+        }
+
+        string baseUrl = ResolveApiBaseUrl();
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/api/hangar/unlock");
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", PlayerToken);
+            req.Content = new StringContent(
+                JsonSerializer.Serialize(new { aircraftCode, idempotencyKey, expectedCoinPrice }, JsonOpts),
+                Encoding.UTF8,
+                "application/json");
+
+            using var resp = await Http.SendAsync(req, ct);
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            var parsed = JsonSerializer.Deserialize<UnlockWireDto>(body, JsonOpts);
+            if (parsed != null && (resp.IsSuccessStatusCode || resp.StatusCode == System.Net.HttpStatusCode.BadRequest))
+            {
+                return new UnlockAttemptResult(false, parsed.Ok, parsed.AlreadyProcessed, parsed.Message ?? string.Empty, parsed.CoinBalance);
+            }
+            bool retryable = (int)resp.StatusCode >= 500 || resp.IsSuccessStatusCode;
+            return new UnlockAttemptResult(retryable, false, false,
+                retryable ? "Chưa xác nhận được giao dịch. Vui lòng thử lại." : parsed?.Message ?? "Không thể thực hiện giao dịch.", 0);
+        }
+        catch (Exception)
+        {
+            return new UnlockAttemptResult(
+                NetworkError: true,
+                Ok: false,
+                AlreadyProcessed: false,
+                Message: "Mất kết nối khi mua máy bay. Bấm Thử lại để kiểm tra giao dịch.",
+                CoinBalance: 0);
+        }
+    }
+
+    public static async Task NotifySelectedAircraftAsync(string aircraftCode, CancellationToken ct = default)
+    {
+        if (IsBackendDisabledByCli()) return;
+        EnsureAccountLoaded();
+        if (string.IsNullOrWhiteSpace(PlayerToken)) return;
+
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Put, $"{ResolveApiBaseUrl()}/api/hangar/select");
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", PlayerToken);
+            req.Content = new StringContent(JsonSerializer.Serialize(new { aircraftCode }, JsonOpts), Encoding.UTF8, "application/json");
+            using var _ = await Http.SendAsync(req, ct);
+        }
+        catch
+        {
+            // Best-effort profile selection sync
+        }
+    }
+
+    public static AircraftConfigSnapshot? FetchPublishedConfigSync(int timeoutMs = 1200) =>
+        FetchPublishedConfigAsync(timeoutMs).GetAwaiter().GetResult();
+
+    public static async Task<AircraftConfigSnapshot?> FetchPublishedConfigAsync(int timeoutMs = 1200)
+    {
+        if (IsBackendDisabledByCli()) return null;
+        try
+        {
+            using var cts = new CancellationTokenSource(timeoutMs);
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"{ResolveApiBaseUrl()}/api/config/published");
+            using var resp = await Http.SendAsync(req, cts.Token).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode) return null;
+
+            string json = await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
+            var dto = JsonSerializer.Deserialize<PublishedConfigWireDto>(json, JsonOpts);
+            if (dto?.Header == null || dto.Items == null || dto.Items.Length == 0) return null;
+
+            AircraftClassSpec[] specs = new AircraftClassSpec[AircraftCatalog.All.Count];
+            for (int i = 0; i < specs.Length; i++) specs[i] = AircraftCatalog.All[i];
+
+            foreach (var item in dto.Items)
+            {
+                if (item.ClassId >= 0 && item.ClassId < specs.Length)
+                {
+                    specs[item.ClassId] = MergeWireStats(specs[item.ClassId], item);
+                }
+            }
+
+            return new AircraftConfigSnapshot(dto.Header.VersionNumber, specs);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static ServerJoinVerification VerifyServerJoinSync(
+        string? playerToken,
+        string callsign,
+        string requestedAircraftCode,
+        int timeoutMs = 1200)
+    {
+        if (IsBackendDisabledByCli() || string.IsNullOrWhiteSpace(playerToken))
+        {
+            // Legacy V1 client or cosmetic offline fallback -> Falcon X
+            return new ServerJoinVerification(
+                null,
+                AircraftClassId.FalconX,
+                "falcon_x",
+                FallbackApplied: !string.Equals(requestedAircraftCode, "falcon_x", StringComparison.OrdinalIgnoreCase),
+                Reason: "Legacy/unauthenticated client -> Falcon X",
+                ActiveConfigVersion: 1);
+        }
+
+        try
+        {
+            using var cts = new CancellationTokenSource(timeoutMs);
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"{ResolveApiBaseUrl()}/api/server/verify-join");
+            req.Headers.Add("X-Server-Key", ResolveServerApiKey());
+            req.Content = new StringContent(
+                JsonSerializer.Serialize(new { playerToken, callsign, requestedAircraftCode }, JsonOpts),
+                Encoding.UTF8,
+                "application/json");
+
+            using var resp = Http.SendAsync(req, cts.Token).GetAwaiter().GetResult();
+            if (resp.IsSuccessStatusCode)
+            {
+                string json = resp.Content.ReadAsStringAsync(cts.Token).GetAwaiter().GetResult();
+                var parsed = JsonSerializer.Deserialize<VerifyJoinWireDto>(json, JsonOpts);
+                if (parsed != null)
+                {
+                    AircraftClassId cid = Enum.IsDefined(typeof(AircraftClassId), parsed.ApprovedClassId)
+                        ? (AircraftClassId)parsed.ApprovedClassId
+                        : AircraftClassId.FalconX;
+                    return new ServerJoinVerification(
+                        parsed.PlayerId,
+                        cid,
+                        parsed.ApprovedAircraftCode ?? "falcon_x",
+                        parsed.FallbackApplied,
+                        parsed.Reason ?? string.Empty,
+                        parsed.ActiveConfigVersion,
+                        parsed.JoinAllowed ?? true,
+                        parsed.VerifiedCallsign);
+                }
+            }
+        }
+        catch
+        {
+            // Fall through to safe Falcon X fallback if backend unreachable
+        }
+
+        return new ServerJoinVerification(
+            null,
+            AircraftClassId.FalconX,
+            "falcon_x",
+            FallbackApplied: true,
+            Reason: "API không phản hồi — dùng Falcon X an toàn",
+            ActiveConfigVersion: 1);
+    }
+
+    public static async Task<bool> SubmitDominationMatchResultAsync(
+        string matchId,
+        int configVersion,
+        string outcome,
+        int blueScore,
+        int redScore,
+        int durationSeconds,
+        string startedAtUtc,
+        string endedAtUtc,
+        IReadOnlyList<MatchPlayerResultPayload> players)
+    {
+        if (IsBackendDisabledByCli() || players.Count == 0) return false;
+        string url = $"{ResolveApiBaseUrl()}/api/server/matches/domination-result";
+        string serverKey = ResolveServerApiKey();
+
+        var bodyObj = new
+        {
+            matchId,
+            configVersion,
+            outcome,
+            blueScore,
+            redScore,
+            durationSeconds,
+            startedAtUtc,
+            endedAtUtc,
+            players
+        };
+        string jsonBody = JsonSerializer.Serialize(bodyObj, JsonOpts);
+
+        for (int attempt = 1; attempt <= 2; attempt++)
+        {
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Post, url);
+                req.Headers.Add("X-Server-Key", serverKey);
+                req.Content = new StringContent(jsonBody, Encoding.UTF8, "application/json");
+                using var resp = await Http.SendAsync(req);
+                if (resp.IsSuccessStatusCode)
+                {
+                    GD.Print($"[SERVER ECONOMY] Submitted Domination result matchId={matchId} (players={players.Count}, config=v{configVersion}).");
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                GD.PrintErr($"[SERVER ECONOMY] Attempt {attempt} failed submitting match {matchId}: {ex.Message}");
+            }
+            await Task.Delay(400);
+        }
+        return false;
+    }
+
+    private static AircraftClassSpec MergeWireStats(AircraftClassSpec baseSpec, SimStatsWireDto? s)
+    {
+        if (s == null) return baseSpec;
+        TrainingLaserSpec? laser = baseSpec.TrainingLaser;
+        if (laser is { } mount && s.Laser is { } tuning)
+        {
+            laser = mount with
+            {
+                ChargeSeconds = tuning.ChargeSeconds,
+                MaxDurationSeconds = tuning.MaxDurationSeconds,
+                DamagePerSecond = tuning.DamagePerSecond,
+                MaxRangeMeters = tuning.MaxRangeMeters
+            };
+        }
+        return baseSpec with
+        {
+            AbilityKind = Enum.IsDefined(typeof(AircraftAbilityKind), s.AbilityKind) ? (AircraftAbilityKind)s.AbilityKind : baseSpec.AbilityKind,
+            AbilityName = string.IsNullOrWhiteSpace(s.AbilityName) ? baseSpec.AbilityName : s.AbilityName,
+            AbilityHudShortName = string.IsNullOrWhiteSpace(s.AbilityHudShortName) ? baseSpec.AbilityHudShortName : s.AbilityHudShortName,
+            AbilityDescription = string.IsNullOrWhiteSpace(s.AbilityDescription) ? baseSpec.AbilityDescription : s.AbilityDescription,
+            AbilityDurationSeconds = s.AbilityDurationSeconds,
+            AbilityCooldownSeconds = s.AbilityCooldownSeconds,
+            MaxHealth = s.MaxHealth,
+            MaxShield = s.MaxShield,
+            GunDamage = s.GunDamage,
+            GunFireInterval = s.GunFireInterval,
+            MaxMissileCharges = s.MaxMissileCharges,
+            MissileLockAcquireSeconds = s.MissileLockAcquireSeconds,
+            MinSpeed = s.MinSpeed,
+            MaxThrottleSpeed = s.MaxThrottleSpeed,
+            BoostMaxSpeed = s.BoostMaxSpeed,
+            Acceleration = s.Acceleration,
+            Deceleration = s.Deceleration,
+            BoostAcceleration = s.BoostAcceleration,
+            PitchSpeedDeg = s.PitchSpeedDeg,
+            YawSpeedDeg = s.YawSpeedDeg,
+            RollSpeedDeg = s.RollSpeedDeg,
+            AngularResponsiveness = s.AngularResponsiveness,
+            RollResponsiveness = s.RollResponsiveness,
+            MouseTurnBankAngleDeg = s.MouseTurnBankAngleDeg,
+            TrainingLaser = laser
+        };
+    }
+
+    private sealed record SessionWireDto(string PlayerId, string? IssuedPlayerToken);
+    private sealed record PlayerWireDto(string PlayerId, string Callsign, int CoinBalance, string SelectedAircraftCode);
+    private sealed record HangarItemWireDto(
+        string AircraftCode,
+        int ClassId,
+        string AcquisitionMode,
+        int CoinPrice,
+        bool IsOwned,
+        int SpeedRating,
+        int FirepowerRating,
+        int DefenseRating,
+        int AgilityRating,
+        SimStatsWireDto? Stats);
+    private sealed record HangarStateWireDto(
+        PlayerWireDto? Player,
+        bool RevocationFallbackApplied,
+        string? RevokedPreviousAircraftCode,
+        int ActiveConfigVersion,
+        HangarItemWireDto[]? Aircraft);
+    private sealed record UnlockWireDto(bool Ok, bool AlreadyProcessed, string? Message, int CoinBalance);
+    private sealed record PublishedHeaderWireDto(int VersionNumber);
+    private sealed record PublishedConfigWireDto(PublishedHeaderWireDto? Header, SimStatsWireDto[]? Items);
+    private sealed record LaserStatsWireDto(float ChargeSeconds, float MaxDurationSeconds, float DamagePerSecond, float MaxRangeMeters);
+    private sealed record VerifyJoinWireDto(
+        string? PlayerId,
+        string? ApprovedAircraftCode,
+        int ApprovedClassId,
+        bool FallbackApplied,
+        string? Reason,
+        int ActiveConfigVersion,
+        bool? JoinAllowed,
+        string? VerifiedCallsign);
+    private sealed record SimStatsWireDto(
+        int ClassId,
+        int AbilityKind,
+        string? AbilityName,
+        string? AbilityHudShortName,
+        string? AbilityDescription,
+        float AbilityDurationSeconds,
+        float AbilityCooldownSeconds,
+        float MaxHealth,
+        float MaxShield,
+        float GunDamage,
+        float GunFireInterval,
+        int MaxMissileCharges,
+        float MissileLockAcquireSeconds,
+        float MinSpeed,
+        float MaxThrottleSpeed,
+        float BoostMaxSpeed,
+        float Acceleration,
+        float Deceleration,
+        float BoostAcceleration,
+        float PitchSpeedDeg,
+        float YawSpeedDeg,
+        float RollSpeedDeg,
+        float AngularResponsiveness,
+        float RollResponsiveness,
+        float MouseTurnBankAngleDeg,
+        LaserStatsWireDto? Laser);
+}

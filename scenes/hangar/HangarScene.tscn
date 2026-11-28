@@ -1,0 +1,10 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/hangar/HangarSceneController.cs" id="1_hangar"]
+[ext_resource type="Script" path="res://scripts/diagnostics/HangarAutotestRunner.cs" id="2_hangartest"]
+
+[node name="HangarScene" type="Node3D"]
+script = ExtResource("1_hangar")
+
+[node name="HangarAutotestRunner" type="Node" parent="."]
+script = ExtResource("2_hangartest")

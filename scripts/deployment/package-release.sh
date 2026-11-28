@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+project_dir=$(cd -- "$script_dir/../.." && pwd)
+
+fail() {
+    printf '%s\n' "$*" >&2
+    exit 1
+}
+
+run_godot() {
+    "$godot" --headless --path "$source_dir" "$@" 2>&1 | tee "$work/godot.log"
+    if rg --quiet '^(ERROR|SCRIPT ERROR):' "$work/godot.log"; then
+        fail 'Godot reported an import or export error.'
+    fi
+}
+
+version=${1:-}
+if [[ $# != 1 || ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9][a-zA-Z0-9.-]*)?$ ]]; then
+    fail "Usage: $0 VERSION   (example: 1.1.0-rc.1)"
+fi
+godot=${GODOT_BIN:-godot}
+command -v "$godot" >/dev/null || fail 'Set GODOT_BIN to the Godot 4.7.2 .NET executable.'
+[[ $(uname -s) == Darwin ]] || fail 'Run on macOS to package the .app bundle.'
+[[ $("$godot" --version) == 4.7.2.stable.mono* ]] || fail 'Godot 4.7.2 .NET and matching export templates are required.'
+for tool in dotnet npm rsync ditto zip tar shasum rg python3; do
+    command -v "$tool" >/dev/null || fail "Missing tool: $tool"
+done
+
+public_api_url=${SKYBATTLE_PUBLIC_API_URL:-}
+public_game_host=${SKYBATTLE_PUBLIC_GAME_HOST:-}
+dns_name='[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*\.[A-Za-z][A-Za-z0-9-]+'
+client_folder=test-clients
+if [[ -n $public_api_url || -n $public_game_host ]]; then
+    [[ $public_api_url =~ ^https://$dns_name/?$ && $public_game_host =~ ^$dns_name$ ]] ||
+        fail 'Set SKYBATTLE_PUBLIC_API_URL to an HTTPS origin and SKYBATTLE_PUBLIC_GAME_HOST to the public UDP hostname.'
+    client_folder=player
+else
+    public_api_url=http://127.0.0.1:5180
+    public_game_host=127.0.0.1
+fi
+
+release_root="$project_dir/builds/releases"
+release="$release_root/$version"
+[[ ! -e $release ]] || fail "Version already exists: $release"
+mkdir -p -- "$release_root"
+work=$(mktemp -d "$release_root/.stage.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+source_dir="$work/project"
+output="$work/output"
+game="$output/internal/linux-x64-dedicated-server"
+api="$output/internal/api-linux-x64"
+windows="$work/windows"
+mac="$work/mac/SkyBattle 3D.app"
+mkdir -p -- "$source_dir" "$game" "$api" "$windows" "$work/mac" "$output/$client_folder"
+
+# Copy only the inputs Godot and the API build need. Local configuration stays out of staging.
+exclude=(
+    --exclude='node_modules/' --exclude='bin/' --exclude='obj/' --exclude='.DS_Store'
+    --exclude='*.env' --exclude='*.env.*' --exclude='*.pem' --exclude='*.key'
+    --exclude='*.pfx' --exclude='*.p12' --exclude='*.db*' --exclude='*.sqlite*'
+    --exclude='client_secret*.json' --exclude='credentials.json' --exclude='secrets.json'
+    --exclude='appsettings.Local.json' --exclude='appsettings.*.local.json'
+    --exclude='game-db.local.txt' --exclude='override.cfg' --exclude='*.tsbuildinfo'
+)
+rsync -rlt --safe-links "${exclude[@]}" --exclude='*.zip' --exclude='*.tar*' \
+    --exclude='/scripts/deployment/' --exclude='/scripts/asset_tools/' \
+    "$project_dir/assets" "$project_dir/resources" "$project_dir/scenes" \
+    "$project_dir/scripts" "$project_dir/shaders" "$project_dir/SkyBattle3D.csproj" "$source_dir/"
+cp -- "$project_dir/project.godot" "$source_dir/project.godot"
+printf '\n[skybattle]\nnetwork/api_url="%s"\nnetwork/game_host="%s"\n' \
+    "${public_api_url%/}" "$public_game_host" >> "$source_dir/project.godot"
+base_version=${version%%-*}
+sed -E \
+    -e "s/^(application\/(short_version|version))=.*/\\1=\"$base_version\"/" \
+    -e "s/^(application\/(file_version|product_version))=.*/\\1=\"$base_version.0\"/" \
+    "$project_dir/export_presets.cfg" > "$source_dir/export_presets.cfg"
+
+mkdir -p -- "$work/web/frontend" "$work/web/backend/SkyBattle3D.Api"
+rsync -rlt --safe-links "${exclude[@]}" "$project_dir/frontend/admin" "$work/web/frontend/"
+# Keep shipped SQLite migration scripts even though local SQLite database files are excluded.
+rsync -rlt --safe-links --include='/Migrations/*.sqlite.sql' "${exclude[@]}" --exclude='/wwwroot/admin/' \
+    "$project_dir/backend/SkyBattle3D.Api/" "$work/web/backend/SkyBattle3D.Api/"
+
+if rg --files-with-matches --hidden --no-ignore \
+    -e '-----BEGIN [A-Z ]*PRIVATE KEY-----|GOCSPX-[a-zA-Z0-9_-]{15,}|AIza[a-zA-Z0-9_-]{35}|gh[pours]_[a-zA-Z0-9]{30,}|github_pat_[a-zA-Z0-9_]{30,}' \
+    "$source_dir" "$work/web"; then
+    fail 'Possible credential in build inputs. Review the file paths above.'
+fi
+
+(
+    cd -- "$source_dir"
+    dotnet new sln --format sln --name SkyBattle3D
+    dotnet sln SkyBattle3D.sln add SkyBattle3D.csproj
+)
+run_godot --editor --import
+run_godot --export-release 'macOS Client' "$mac"
+run_godot --export-release 'Windows x64 Client' "$windows/SkyBattle3D.exe"
+run_godot --export-release 'Linux x64 Dedicated Server' "$game/SkyBattle3DServer.x86_64"
+
+test -s "$mac/Contents/Resources/SkyBattle 3D.pck"
+test -s "$mac/Contents/Resources/data_SkyBattle3D_macos_arm64/SkyBattle3D.dll"
+test -s "$mac/Contents/Resources/data_SkyBattle3D_macos_x86_64/SkyBattle3D.dll"
+test -s "$windows/SkyBattle3D.exe"
+test -s "$windows/SkyBattle3D.pck"
+test -s "$windows/data_SkyBattle3D_windows_x86_64/SkyBattle3D.dll"
+test -x "$game/SkyBattle3DServer.x86_64"
+test -s "$game/SkyBattle3DServer.pck"
+test -s "$game/data_SkyBattle3D_linuxbsd_x86_64/SkyBattle3D.dll"
+
+(
+    cd -- "$work/web/frontend/admin"
+    npm ci
+    npm run build
+)
+dotnet publish "$work/web/backend/SkyBattle3D.Api" -c Release -r linux-x64 \
+    --no-self-contained -p:DebugSymbols=false -p:DebugType=none \
+    -warnaserror:NU1903,NU1904 -o "$api"
+test -x "$api/SkyBattle3D.Api"
+test -s "$api/wwwroot/admin/index.html"
+test -s "$api/Migrations/003_PlayerDevices.sqlserver.sql"
+for provider in sqlserver sqlite; do
+    test -s "$api/Migrations/004_TrainingLaserStats.$provider.sql" ||
+        fail "Missing training laser migration for $provider."
+done
+
+forbidden=$(find "$mac" "$windows" "$game" "$api" -type f \( \
+    -name '*.cs' -o -name '*.pdb' -o -name '*.js.map' -o -name '*.env' -o -name '*.env.*' \
+    -o -name '*.pem' -o -name '*.pfx' -o -name '*.p12' -o -name '*.key' \
+    -o -name 'client_secret*.json' -o -name 'game-db.local.txt' -o -name 'secrets.json' \
+    -o -name '*.sqlite' -o -name '*.db' \) -print -quit)
+[[ -z $forbidden ]] || fail "Unexpected file in release output: ${forbidden##*/}"
+
+ditto -c -k --keepParent "$mac" "$output/$client_folder/SkyBattle3D-$version-macOS.zip"
+(cd -- "$windows" && zip -q -r "$output/$client_folder/SkyBattle3D-$version-windows-x64.zip" .)
+COPYFILE_DISABLE=1 tar -czf "$output/internal/SkyBattle3D-$version-api-linux-x64.tar.gz" -C "$api" .
+COPYFILE_DISABLE=1 tar -czf "$output/internal/SkyBattle3D-$version-server-linux-x64.tar.gz" -C "$game" .
+(cd -- "$output/$client_folder" && shasum -a 256 ./*.zip > SHA256SUMS)
+(cd -- "$output/internal" && shasum -a 256 ./*.tar.gz > SHA256SUMS)
+
+# A completed release directory is nonempty, so rename cannot replace it.
+python3 -c 'import os, sys; os.rename(sys.argv[1], sys.argv[2])' "$output" "$release"
+printf 'Release packages: %s\n' "$release"

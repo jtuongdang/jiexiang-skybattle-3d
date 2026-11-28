@@ -1,0 +1,37 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/flight/FlightConfig.cs" id="1_cfg"]
+
+[resource]
+script = ExtResource("1_cfg")
+AircraftId = "falcon_x"
+DisplayName = "Falcon X"
+MinSpeed = 48.0
+MaxThrottleSpeed = 168.0
+BoostMaxSpeed = 228.0
+InitialThrottle = 0.62
+ThrottleChangeRate = 0.65
+Acceleration = 58.0
+Deceleration = 42.0
+BoostAcceleration = 96.0
+HudSpeedMultiplier = 3.6
+PitchSpeedDeg = 78.0
+YawSpeedDeg = 48.0
+RollSpeedDeg = 138.0
+MouseTurnBankAngleDeg = 30.0
+BankToTurnFactor = 0.52
+AngularResponsiveness = 8.5
+RollResponsiveness = 9.5
+AutoLevelStrength = 2.1
+MouseSensitivity = 1.0
+InvertPitch = false
+MouseVirtualRadiusPx = 210.0
+MouseDeadzone = 0.035
+MouseReturnToCenterRate = 1.35
+MaxBoostEnergy = 100.0
+BoostDrainPerSecond = 28.0
+BoostRegenPerSecond = 20.0
+BoostRegenDelaySeconds = 0.65
+MinBoostEnergyToActivate = 12.0
+SeaLevelY = 0.0
+WaterCrashMargin = 1.1

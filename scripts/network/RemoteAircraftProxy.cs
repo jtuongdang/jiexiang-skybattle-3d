@@ -1,0 +1,241 @@
+using System.Collections.Generic;
+using Godot;
+using SkyBattle3D.Combat;
+using SkyBattle3D.Domination;
+using SkyBattle3D.Flight;
+
+namespace SkyBattle3D.Network;
+
+/// <summary>
+/// Client-side visual representation of a remote human player or server-side bot.
+/// Buffers timestamped ServerTick snapshots and interpolates smoothly (~65ms buffer)
+/// while exposing ICombatActor so the HUD & Tactical Radar render remote aircraft seamlessly.
+/// </summary>
+public partial class RemoteAircraftProxy : Node3D, ICombatActor
+{
+    private readonly record struct BufferedState(
+        double TimestampSec,
+        uint ServerTick,
+        Vector3 Position,
+        Quaternion Rotation,
+        Vector3 Velocity,
+        float Throttle,
+        bool IsBoosting,
+        bool IsAlive);
+
+    public int ActorId { get; private set; }
+    public int TeamId { get; private set; }
+    public int SlotIndex { get; private set; }
+    public bool IsBot { get; private set; }
+    public string DisplayName { get; set; } = "Remote";
+
+    public Vector3 CombatPosition => GlobalPosition;
+    public Vector3 CombatVelocity { get; private set; }
+    public Basis CombatBasis => GlobalBasis;
+    public CombatantState CombatState { get; } = new();
+
+    private const double InterpolationDelaySec = 0.068; // ~2 snapshots at 30 Hz
+
+    private readonly List<BufferedState> _buffer = new(16);
+    private AircraftVisuals? _visuals;
+    internal Vector3 GetLaserVisualMuzzle(Vector3 offset) => _visuals?.ToModelPivotGlobal(offset) ?? ToGlobal(offset);
+
+    public void Initialize(int slotIndex, int actorId, int teamId, bool isBot, string callsign, PackedScene? visualScene)
+    {
+        SlotIndex = slotIndex;
+        ActorId = actorId;
+        TeamId = teamId;
+        IsBot = isBot;
+        DisplayName = callsign;
+
+        if (visualScene != null && DisplayServer.GetName() != "headless")
+        {
+            _visuals = visualScene.Instantiate<AircraftVisuals>();
+            _visuals.Name = "VisualRoot";
+            AddChild(_visuals);
+            TintTeamColors(teamId);
+        }
+    }
+
+    public AircraftClassId AppearanceClass { get; private set; } = AircraftClassId.FalconX;
+    public bool UsesApexAppearance => AppearanceClass == AircraftClassId.VelyxApex;
+
+    public void SetApexAppearance(bool apex)
+    {
+        SetAppearance(apex ? AircraftClassId.VelyxApex : AircraftClassId.FalconX);
+    }
+
+    public void SetAppearance(AircraftClassId classId)
+    {
+        AppearanceClass = classId;
+        if (_visuals != null && _visuals.CurrentClassId != classId) _visuals.SetAircraftClass(classId);
+    }
+
+    public void ResetInterpolationBuffer()
+    {
+        _buffer.Clear();
+    }
+
+    public void PushSnapshot(uint serverTick, ActorNetState net, double localNowSec)
+    {
+        if (net.Titanclaw.HasValue && CombatState.AircraftClass != AircraftClassId.Titanclaw)
+        {
+            SetAppearance(AircraftClassId.Titanclaw);
+            CombatState.ApplyAircraftSpec(AircraftCatalog.Get(AircraftClassId.Titanclaw), 0f);
+        }
+        else if (!net.Titanclaw.HasValue && CombatState.AircraftClass == AircraftClassId.Titanclaw)
+        {
+            SetAppearance(AircraftClassId.FalconX);
+            CombatState.ApplyAircraftSpec(AircraftCatalog.Get(AircraftClassId.FalconX), 0f);
+        }
+        bool wasAlive = CombatState.IsAlive;
+        DisplayName = net.Callsign;
+        IsBot = net.IsBot;
+        CombatState.IsAlive = net.IsAlive;
+        CombatState.Health = net.Health;
+        CombatState.Shield = net.Shield;
+        if (_visuals != null)
+        {
+            _visuals.AbilityActive = net.IsShieldOvercharged;
+            _visuals.TitanclawReactor = net.Titanclaw ?? default;
+            _visuals.HullIntegrity = net.Health / Mathf.Max(1f, CombatState.MaxHealth);
+        }
+        CombatState.RespawnTimer = net.RespawnTimer;
+        CombatState.Kills = net.Kills;
+        CombatState.Deaths = net.Deaths;
+
+        // Enforce strictly monotonic ServerTick in interpolation buffer
+        if (_buffer.Count > 0 && serverTick <= _buffer[^1].ServerTick)
+        {
+            return;
+        }
+
+        // If actor just respawned (!wasAlive -> IsAlive) or teleported (> 35m jump), reset buffer so it snaps cleanly
+        if ((!wasAlive && net.IsAlive) || (_buffer.Count > 0 && _buffer[^1].Position.DistanceTo(net.Position) > 35.0f))
+        {
+            _buffer.Clear();
+        }
+
+        _buffer.Add(new BufferedState(
+            localNowSec,
+            serverTick,
+            net.Position,
+            net.Rotation.Normalized(),
+            net.Velocity,
+            net.Throttle,
+            net.IsBoosting,
+            net.IsAlive));
+
+        while (_buffer.Count > 14)
+        {
+            _buffer.RemoveAt(0);
+        }
+
+        Visible = net.IsAlive;
+        if (_buffer.Count == 1)
+        {
+            GlobalPosition = net.Position;
+            GlobalBasis = new Basis(net.Rotation.Normalized());
+            CombatVelocity = net.Velocity;
+        }
+    }
+
+    public override void _Process(double delta)
+    {
+        if (_buffer.Count == 0 || !CombatState.IsAlive)
+        {
+            Visible = false;
+            return;
+        }
+
+        Visible = true;
+        double now = Time.GetTicksUsec() / 1_000_000.0;
+        double renderTime = now - InterpolationDelaySec;
+
+        Vector3 interpPos;
+        Quaternion interpRot;
+        Vector3 interpVel;
+        float throttle;
+        bool boosting;
+
+        if (_buffer.Count >= 2 && renderTime <= _buffer[^1].TimestampSec)
+        {
+            int idx = _buffer.Count - 2;
+            while (idx > 0 && _buffer[idx].TimestampSec > renderTime)
+            {
+                idx--;
+            }
+
+            BufferedState a = _buffer[idx];
+            BufferedState b = _buffer[idx + 1];
+            double span = b.TimestampSec - a.TimestampSec;
+            float t = span > 0.0001 ? Mathf.Clamp((float)((renderTime - a.TimestampSec) / span), 0.0f, 1.0f) : 1.0f;
+
+            interpPos = a.Position.Lerp(b.Position, t);
+            interpRot = a.Rotation.Slerp(b.Rotation, t);
+            interpVel = a.Velocity.Lerp(b.Velocity, t);
+            throttle = Mathf.Lerp(a.Throttle, b.Throttle, t);
+            boosting = b.IsBoosting;
+        }
+        else
+        {
+            // Short capped dead-reckoning (max 100ms) if packet is slightly delayed
+            BufferedState latest = _buffer[^1];
+            float extrap = Mathf.Clamp((float)(renderTime - latest.TimestampSec), 0.0f, 0.10f);
+            interpPos = latest.Position + latest.Velocity * extrap;
+            interpRot = latest.Rotation;
+            interpVel = latest.Velocity;
+            throttle = latest.Throttle;
+            boosting = latest.IsBoosting;
+        }
+
+        GlobalPosition = interpPos;
+        GlobalBasis = new Basis(interpRot.Normalized());
+        CombatVelocity = interpVel;
+        _visuals?.UpdateVisualState(throttle, boosting, 0.0f, 0.0f, (float)delta);
+    }
+
+    public void OnCombatDestroyed() => Visible = false;
+    public void OnCombatRespawned() => Visible = true;
+
+    private void TintTeamColors(int teamId)
+    {
+        Node? raven = _visuals?.GetNodeOrNull("ModelPivot/RavenX9Model");
+        if (raven == null) return;
+
+        Color albedo = teamId == DominationSimulation.TeamBlue
+            ? new Color(0.16f, 0.74f, 1.0f, 1.0f)
+            : (teamId == 3 ? new Color(1.0f, 0.56f, 0.14f, 1.0f) : new Color(1.0f, 0.16f, 0.22f, 1.0f));
+        Color emission = teamId == DominationSimulation.TeamBlue
+            ? new Color(0.10f, 0.62f, 1.0f)
+            : (teamId == 3 ? new Color(1.0f, 0.42f, 0.08f) : new Color(1.0f, 0.12f, 0.18f));
+
+        TintRecursive(raven, albedo, emission);
+    }
+
+    private static void TintRecursive(Node node, Color albedo, Color emission)
+    {
+        if (node is MeshInstance3D mesh && mesh.Mesh != null)
+        {
+            string n = mesh.Name.ToString();
+            for (int s = 0; s < mesh.Mesh.GetSurfaceCount(); s++)
+            {
+                if (mesh.GetActiveMaterial(s) is StandardMaterial3D src &&
+                    (n.Contains("Accent") || n.Contains("Stripe") || n.Contains("Mark") || n.Contains("Chevron") || n.Contains("Light")))
+                {
+                    StandardMaterial3D dup = (StandardMaterial3D)src.Duplicate();
+                    dup.AlbedoColor = albedo;
+                    dup.EmissionEnabled = true;
+                    dup.Emission = emission;
+                    dup.EmissionEnergyMultiplier = 2.2f;
+                    mesh.SetSurfaceOverrideMaterial(s, dup);
+                }
+            }
+        }
+
+        foreach (Node child in node.GetChildren())
+        {
+            TintRecursive(child, albedo, emission);
+        }
+    }
+}

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>SkyBattle3D.Api-a321adad-be9e-4714-aacb-e91901d83b3e</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Remove="game-db.local.txt" />
+    <Content Remove="game-db.local.txt" />
+    <Content Include="Migrations\*.sql" CopyToOutputDirectory="PreserveNewest" />
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="6.1.8" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.11" />
+  </ItemGroup>
+</Project>
