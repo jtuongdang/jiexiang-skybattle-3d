@@ -1,21 +1,85 @@
-# Jiexiang SkyBattle 3D
+<p align="center">
+  <img src="assets/ui/nexus-wordmark.png" width="430" alt="SkyBattle Nexus wordmark">
+</p>
 
-Game không chiến arcade 3D góc nhìn thứ ba cho macOS và Windows, phát triển bằng Godot .NET và C#. Người chơi có thể tập bay trên Archipelago Frontier hoặc vào trận Domination, Endless Airspace và Elimination.
+# SkyBattle 3D
 
-## Thành phần
+SkyBattle 3D is an arcade aerial combat game for macOS and Windows developed by **JIEXIANGTECH (杰祥科技)**. Learn to fly over Archipelago Frontier, choose from 11 aircraft, and take the same flight controls into online battles run by a dedicated server.
 
-| Thư mục | Vai trò |
+![Orbital deck artwork from the SkyBattle Nexus hangar](assets/ui/nexus-orbital-deck.png)
+
+*Orbital deck artwork used in the Nexus hangar.*
+
+## Play
+
+- **Training and Free Flight.** Practice tailing a target, lining up a shot, and locking missiles. Free Flight lets you explore the archipelago at your own pace.
+- **Offline battles.** Capture three zones in Domination 4v4, fight in Team Deathmatch or Free for All, or stay alive through waves in Survival.
+- **Online battles.** Contest objectives in Domination, patrol and claim supply drops in Endless Airspace, or join a private Elimination room by code.
+- **Aircraft and weapons.** Fly 11 aircraft with different handling and abilities. Seven models have charge-and-hold lasers in Training and supported online sessions. Preview and select aircraft in the hangar, and manage unlocks through your pilot profile.
+- **Pilot progression.** Sign in with Google to use your online profile. Domination results contribute to match history and coin rewards.
+
+| Control | Action |
 | --- | --- |
-| `scenes/`, `scripts/`, `assets/` | Client Godot, mô phỏng bay và chiến đấu, Dedicated Server, mô hình và hiệu ứng |
-| `backend/SkyBattle3D.Api/` | API ASP.NET Core cho hồ sơ phi công, quyền sở hữu máy bay, cấu hình và kết quả |
-| `frontend/admin/` | Giao diện quản trị React và Vite |
+| Mouse | Steer |
+| W / S | Increase or decrease throttle |
+| A / D | Roll |
+| Shift | Boost |
+| Hold left mouse button | Fire the primary weapon or charge an equipped laser |
+| Right mouse button | Launch a missile after target lock |
+| Q | Use the aircraft’s primary ability |
 
-## Chạy thử game
+## Run from source
 
-Mở `project.godot` bằng **Godot 4.7.2 .NET** và dùng .NET SDK có hỗ trợ **net8.0**. Mở `scenes/modes/TrainingScene.tscn` rồi nhấn **F6** để thử Huấn luyện Offline trong editor. Backend dùng **.NET 10** và frontend Admin dùng **Node.js**.
+Use **Godot 4.7.2 .NET** and a .NET SDK that supports **net8.0** for the game. The ASP.NET Core API targets **.NET 10**. The React Admin app uses **Node.js**.
 
-Di chuột để lái, **W/S** để đổi ga, **Shift** để tăng tốc, **chuột trái** để dùng vũ khí chính và **chuột phải** để phóng tên lửa khi đã khóa mục tiêu. Ở các mẫu có laser, giữ chuột trái để nạp và bắn.
+Open [project.godot](project.godot) in the Godot .NET editor. Open [TrainingScene.tscn](scenes/modes/TrainingScene.tscn) and press **F6** to start Training directly. To build the game assembly from the repository root:
 
-## Kiến trúc
+```sh
+dotnet build SkyBattle3D.csproj
+```
 
-[Tài liệu kiến trúc và luồng tương tác](SkyBattle-3D-Kien-truc-he-thong.docx) mô tả cách client, Admin, API, Dedicated Server và cơ sở dữ liệu phối hợp khi chạy local và online.
+The export presets target the game client on **macOS Universal** and **Windows x64**, and the dedicated server on **Linux x64**.
+
+## Technology and architecture
+
+Godot .NET and C# provide the 3D client and flight simulation. Online matches use ENet over UDP. The client predicts local movement for responsive controls and reconciles it with snapshots from the server. ASP.NET Core provides the profile, economy, and configuration API. The React and Vite Admin interface uses the same API. SQLite supports local testing, and SQL Server supports hosted data storage.
+
+```mermaid
+flowchart LR
+    Client["Game client · Godot .NET"] <-->|ENet over UDP| Dedicated["Dedicated server · Match simulation"]
+    Client <-->|Profiles and hangar| API["ASP.NET Core API"]
+    Admin["Admin · React and Vite"] <-->|Aircraft and published settings| API
+    Dedicated <-->|Join checks, settings and results| API
+    API <-->|Read and write| DB[(SQLite or SQL Server)]
+```
+
+```text
+.
+├── assets/                     Aircraft models, world assets and interface art
+├── scenes/                     Login, hangar, flight, game modes and dedicated server
+├── scripts/                    C# flight, combat, networking, UI and diagnostics
+├── shaders/                    Terrain, atmosphere, aircraft and weapon effects
+├── backend/SkyBattle3D.Api/      Pilot accounts, economy, match results and game settings
+└── frontend/admin/             Web console for aircraft and versioned tuning
+```
+
+The [system overview](SkyBattle-3D-Kien-truc-he-thong.docx) includes two diagrams covering the components and the path from local play to online matches.
+
+## Laser tuning
+
+Admin can tune charge time, maximum beam duration, damage per second, and range for each laser-equipped aircraft. Draft settings are applied after publication. The dedicated server loads the published version when it starts a match or session, calculates beam hits and damage, and sends beam and impact states to clients. Each running match keeps its starting configuration.
+
+## Verification
+
+The project includes automated Godot checks for training, flight, hangar, and online flows. Run the training regression for Apex Chrome with the Godot .NET editor executable on your PATH:
+
+```sh
+godot --headless --path . res://scenes/flight/FlightTestScene.tscn -- \
+  --autotest-training --aircraft velyx_apex --no-backend
+```
+
+Two-client local tests verified laser charging, impact replication, and server-calculated shield damage in Domination, Endless Airspace, and Elimination. The Domination test also checked that publishing changes during a match did not change the configuration already in use.
+
+## Developer
+
+**JIEXIANGTECH (杰祥科技)**
