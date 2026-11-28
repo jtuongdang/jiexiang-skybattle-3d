@@ -10,9 +10,11 @@ SkyBattle 3D is an arcade aerial combat game for macOS and Windows. Learn to fly
 
 ## Download
 
-**1.1.0-rc.3 online playtest** · [macOS ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.3/SkyBattle3D-1.1.0-rc.3-macOS.zip) · [Windows x64 ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.3/SkyBattle3D-1.1.0-rc.3-windows-x64.zip) · [Release notes and checksums](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/tag/v1.1.0-rc.3)
+**1.1.0-rc.4 online playtest** · [macOS ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.4/SkyBattle3D-1.1.0-rc.4-macOS.zip) · [Windows x64 ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.4/SkyBattle3D-1.1.0-rc.4-windows-x64.zip) · [Release notes and checksums](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/tag/v1.1.0-rc.4)
 
 Extract the ZIP, then open **SkyBattle 3D.app** on macOS or **SkyBattle3D.exe** on Windows.
+
+Starting with rc.4, the sign-in screen and lobby show a notice when a newer download is available for your platform.
 
 Sign in with Google and select **Domination Online** to join the Azure playtest server while it is running. If your device shows as pending, an administrator must approve it before you can play online.
 
