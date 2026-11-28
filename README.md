@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/ui/nexus-wordmark.png" width="430" alt="SkyBattle Nexus wordmark">
+  <img src=".github/readme/djx-logo.webp" width="480" alt="DJX logo with the name 邓杰祥 (Dèng Jié Xiáng)">
 </p>
 
 # SkyBattle 3D
@@ -101,5 +101,3 @@ Two-client local tests verified laser charging, impact replication, and server-c
 ## Developer
 
 **JIEXIANGTECH (杰祥科技)**
-
-<img src=".github/readme/djx-logo.webp" width="480" alt="DJX logo with the name 邓杰祥 (Dèng Jié Xiáng)">
