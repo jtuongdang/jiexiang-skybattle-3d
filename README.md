@@ -8,6 +8,12 @@ Created by **J TUONG** · JIEXIANGTECH (杰祥科技)
 
 SkyBattle 3D is an arcade aerial combat game for macOS and Windows. Learn to fly over Archipelago Frontier, choose from 11 aircraft, and take the same flight controls into online battles run by a dedicated server.
 
+## Download
+
+**1.1.0-rc.2 playtest** · [macOS ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.2/SkyBattle3D-1.1.0-rc.2-macOS.zip) · [Windows x64 ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.2/SkyBattle3D-1.1.0-rc.2-windows-x64.zip) · [Release notes and checksums](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/tag/v1.1.0-rc.2)
+
+Extract the ZIP, then open **SkyBattle 3D.app** on macOS or **SkyBattle3D.exe** on Windows.
+
 ![In-game SkyBattle Nexus lobby showing TITANCLAW-X Ω, mode selection, and the VÀO TRẬN button](.github/readme/nexus-lobby.webp)
 
 *SkyBattle Nexus lobby with TITANCLAW-X Ω on display.*
