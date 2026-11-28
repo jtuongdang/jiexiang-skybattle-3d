@@ -9,6 +9,8 @@ namespace SkyBattle3D.Combat;
 [GlobalClass]
 public partial class CombatConfig : Resource
 {
+    public const float DefaultMissileLockAcquireSeconds = 0.60f;
+
     [ExportGroup("Health, Shield & Respawn")]
     [Export] public float MaxHealth { get; set; } = 1000.0f;
     [Export] public float MaxShield { get; set; } = 300.0f;
@@ -32,7 +34,7 @@ public partial class CombatConfig : Resource
     [Export] public float MissileRechargeSeconds { get; set; } = 5.0f;
     [Export] public float MissileLockRange { get; set; } = 1180.0f;
     [Export] public float MissileLockConeDegrees { get; set; } = 18.5f;
-    [Export] public float MissileLockAcquireSeconds { get; set; } = 1.30f;
+    [Export] public float MissileLockAcquireSeconds { get; set; } = DefaultMissileLockAcquireSeconds;
     [Export] public float MissileLockDecayRate { get; set; } = 1.55f;
     [Export] public float MissileSpeed { get; set; } = 350.0f;
     [Export] public float MissileTurnRateDegrees { get; set; } = 72.0f;

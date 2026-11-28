@@ -8,6 +8,8 @@ namespace SkyBattle3D.Api.Data;
 /// </summary>
 public static class AircraftSeedCatalog
 {
+    private const float DefaultMissileLockAcquireSeconds = 0.60f;
+
     public sealed record SeedAircraftDefinition(
         AircraftCatalogRow Catalog,
         AircraftSimulationStatsDto Stats);
@@ -32,7 +34,7 @@ public static class AircraftSeedCatalog
             GunDamage: 52.0f,
             GunFireInterval: 0.095f,
             MaxMissileCharges: 2,
-            MissileLockAcquireSeconds: 1.30f,
+            MissileLockAcquireSeconds: DefaultMissileLockAcquireSeconds,
             MinSpeed: 48.0f,
             MaxThrottleSpeed: 168.0f,
             BoostMaxSpeed: 228.0f,
@@ -60,7 +62,7 @@ public static class AircraftSeedCatalog
             GunDamage: 48.0f,
             GunFireInterval: 0.080f,
             MaxMissileCharges: 2,
-            MissileLockAcquireSeconds: 1.18f,
+            MissileLockAcquireSeconds: DefaultMissileLockAcquireSeconds,
             MinSpeed: 56.0f,
             MaxThrottleSpeed: 196.0f,
             BoostMaxSpeed: 258.0f,
@@ -88,7 +90,7 @@ public static class AircraftSeedCatalog
             GunDamage: 68.0f,
             GunFireInterval: 0.115f,
             MaxMissileCharges: 3,
-            MissileLockAcquireSeconds: 1.45f,
+            MissileLockAcquireSeconds: DefaultMissileLockAcquireSeconds,
             MinSpeed: 44.0f,
             MaxThrottleSpeed: 146.0f,
             BoostMaxSpeed: 198.0f,
@@ -116,7 +118,7 @@ public static class AircraftSeedCatalog
             GunDamage: 52.0f,
             GunFireInterval: 0.090f,
             MaxMissileCharges: 2,
-            MissileLockAcquireSeconds: 0.96f,
+            MissileLockAcquireSeconds: DefaultMissileLockAcquireSeconds,
             MinSpeed: 46.0f,
             MaxThrottleSpeed: 176.0f,
             BoostMaxSpeed: 236.0f,
@@ -224,7 +226,7 @@ public static class AircraftSeedCatalog
                     AbilityDescription = "Trường magma ở cự ly gần. E đánh thức Dragon Crown, R tích tụ Omega Singularity.",
                     AbilityDurationSeconds = 6f, AbilityCooldownSeconds = 10f,
                     MaxHealth = 20000f, MaxShield = 12000f, GunDamage = 420f, GunFireInterval = 0.05f, MaxMissileCharges = 8,
-                    MissileLockAcquireSeconds = 0.35f, MinSpeed = 46f,
+                    MissileLockAcquireSeconds = DefaultMissileLockAcquireSeconds, MinSpeed = 46f,
                     MaxThrottleSpeed = 1400f / 3.6f, BoostMaxSpeed = 2400f / 3.6f,
                     Acceleration = 95f, Deceleration = 75f, BoostAcceleration = 220f,
                     PitchSpeedDeg = 68f, YawSpeedDeg = 48f, RollSpeedDeg = 110f,

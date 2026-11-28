@@ -36,7 +36,7 @@ public sealed class CombatantState
     public float GunDamage { get; set; } = 52.0f;
     public float GunFireInterval { get; set; } = 0.095f;
     public int MaxMissileCharges { get; set; } = 2;
-    public float MissileLockAcquireSeconds { get; set; } = 1.30f;
+    public float MissileLockAcquireSeconds { get; set; } = CombatConfig.DefaultMissileLockAcquireSeconds;
     public float AbilityDurationSeconds { get; set; } = 3.5f;
     public float AbilityCooldownSeconds { get; set; } = 14.0f;
     public TitanclawReactorState? Titanclaw { get; private set; }

@@ -1,4 +1,5 @@
 using Godot;
+using SkyBattle3D.Combat;
 
 namespace SkyBattle3D.Flight;
 
@@ -54,7 +55,7 @@ public static class TitanclawDefinition
         GunDamage = 420f,
         GunFireInterval = 0.05f,
         MaxMissileCharges = 8,
-        MissileLockAcquireSeconds = 0.35f,
+        MissileLockAcquireSeconds = CombatConfig.DefaultMissileLockAcquireSeconds,
         MinSpeed = 46f,
         MaxThrottleSpeed = 1400f / 3.6f,
         BoostMaxSpeed = 2400f / 3.6f,
