@@ -116,7 +116,7 @@ public partial class CombatSimulation : Node
     public void EmitRemoteExplosion(int actorId, Vector3 pos) => ActorExploded?.Invoke(actorId, pos);
     public void EmitRemoteMissileDetonated(Vector3 pos, bool hitActor) => MissileDetonated?.Invoke(pos, hitActor);
 
-    public void SyncRemoteMissiles(IReadOnlyList<(int Id, Vector3 Pos, Vector3 Dir)> netMissiles)
+    public void SyncRemoteMissiles(IReadOnlyList<MissileNetState> netMissiles)
     {
         _missiles.Clear();
         foreach (var nm in netMissiles)
@@ -124,12 +124,15 @@ public partial class CombatSimulation : Node
             _missiles.Add(new MissileInstance
             {
                 Id = nm.Id,
+                VisualAircraftClass = nm.VisualAircraftClass,
+                VisualLaunchUp = nm.VisualLaunchUp,
+                Age = nm.VisualAge,
                 OwnerId = 0,
                 TeamId = 0,
                 TargetActorId = -1,
-                Position = nm.Pos,
-                PreviousPosition = nm.Pos,
-                Direction = nm.Dir,
+                Position = nm.Position,
+                PreviousPosition = nm.Position,
+                Direction = nm.Direction,
                 Speed = Config.MissileSpeed,
                 Active = true
             });
@@ -399,11 +402,13 @@ public partial class CombatSimulation : Node
 
         Basis b = shooter.CombatBasis.Orthonormalized();
         Vector3 forward = (-b.Z).Normalized();
-        Vector3 launchPos = shooter.CombatPosition + forward * (st.Titanclaw != null ? 11.8f : 3.8f) - b.Y.Normalized() * 0.65f;
+        Vector3 launchPos = shooter.CombatPosition + forward * (st.AircraftClass == AircraftClassId.Colossus ? 350 : st.Titanclaw != null ? 11.8f : 3.8f) - b.Y.Normalized() * 0.65f;
 
         MissileInstance missile = new()
         {
             Id = _nextProjectileId++,
+            VisualAircraftClass = (int)st.AircraftClass,
+            VisualLaunchUp = b.Y,
             OwnerId = shooter.ActorId,
             TeamId = shooter.TeamId,
             TargetActorId = target.ActorId,
@@ -412,9 +417,9 @@ public partial class CombatSimulation : Node
             Direction = forward,
             Speed = Mathf.Max(Config.MissileSpeed, shooter.CombatVelocity.Length() + 140.0f),
             TurnRateRad = Mathf.DegToRad(Config.MissileTurnRateDegrees),
-            Damage = Config.MissileDamage,
+            Damage = st.AircraftClass == AircraftClassId.Colossus ? 2200 : Config.MissileDamage,
             ProximityRadius = Config.MissileProximityRadius,
-            MaxLifetime = Config.MissileMaxLifetime
+            MaxLifetime = st.AircraftClass == AircraftClassId.Colossus ? 30 : Config.MissileMaxLifetime
         };
 
         _missiles.Add(missile);
@@ -424,6 +429,7 @@ public partial class CombatSimulation : Node
 
     public bool ResolveFlightCollision(CharacterBody3D aircraft, bool hitWater)
     {
+        if (aircraft is ICombatActor carrier && carrier.CombatState.AircraftClass == AircraftClassId.Colossus) return false;
         if (!AuthoritativeSimulation || aircraft is not ICombatActor actor || !actor.CombatState.IsAlive)
         {
             return false;
@@ -438,7 +444,7 @@ public partial class CombatSimulation : Node
                 {
                     continue;
                 }
-                DestroyInCrash(other, collision.GetPosition());
+                if (other.CombatState.AircraftClass != AircraftClassId.Colossus) DestroyInCrash(other, collision.GetPosition());
             }
 
             DestroyInCrash(actor, collision.GetPosition());
@@ -576,9 +582,12 @@ public partial class CombatSimulation : Node
                     continue;
                 }
 
+                if (st.AircraftClass == AircraftClassId.Colossus && other.CombatState.AircraftClass != AircraftClassId.Colossus)
+                    continue;
                 Vector3 toEnemy = other.CombatPosition - actor.CombatPosition;
                 float dist = toEnemy.Length();
-                float maxDetectRange = other.CombatState.IsStealthCloaked
+                float maxDetectRange = st.AircraftClass == AircraftClassId.Colossus ? 5500 :
+                    other.CombatState.IsStealthCloaked
                     ? StealthDetectionRangeMeters
                     : Config.MissileLockRange;
                 if (dist < 8.0f || dist > maxDetectRange)
@@ -658,9 +667,10 @@ public partial class CombatSimulation : Node
                     continue;
                 }
 
-                float hitRadius = b.HitRadiusOverride > 0.01f ? b.HitRadiusOverride : Config.AircraftHitRadius;
+                float hitRadius = target.CombatState.AircraftClass == AircraftClassId.Colossus ? 85 : b.HitRadiusOverride > 0.01f ? b.HitRadiusOverride : Config.AircraftHitRadius;
                 float hitDist = SegmentToPointDistance(b.PreviousPosition, b.Position, target.CombatPosition);
-                if (hitDist <= hitRadius)
+                if (target.CombatState.AircraftClass == AircraftClassId.Colossus
+                    ? HitsCarrier(b.PreviousPosition, b.Position, target) : hitDist <= hitRadius)
                 {
                     ApplyDamageToActor(b.OwnerId, target, b.Damage, WeaponKind.Autocannon, target.CombatPosition);
                     hitEnemy = true;
@@ -728,7 +738,8 @@ public partial class CombatSimulation : Node
                 }
 
                 float dist = SegmentToPointDistance(m.PreviousPosition, m.Position, actor.CombatPosition);
-                if (dist <= m.ProximityRadius)
+                if (actor.CombatState.AircraftClass == AircraftClassId.Colossus
+                    ? HitsCarrier(m.PreviousPosition, m.Position, actor) : dist <= m.ProximityRadius)
                 {
                     ApplyDamageToActor(m.OwnerId, actor, m.Damage, WeaponKind.HomingMissile, actor.CombatPosition);
                     MissileDetonated?.Invoke(actor.CombatPosition, true);
@@ -863,5 +874,28 @@ public partial class CombatSimulation : Node
         float t = Mathf.Clamp((p - a).Dot(ab) / lenSq, 0.0f, 1.0f);
         Vector3 closest = a + ab * t;
         return closest.DistanceTo(p);
+    }
+
+    private static bool HitsCarrier(Vector3 from, Vector3 to, ICombatActor carrier)
+    {
+        Basis inverse = carrier.CombatBasis.Inverse();
+        Vector3 origin = inverse * (from - carrier.CombatPosition);
+        Vector3 direction = inverse * (to - from);
+        Vector3 minimum = new(-74, -20, -320), maximum = new(95, 120, 320);
+        float near = 0, far = 1;
+        for (int axis = 0; axis < 3; axis++)
+        {
+            if (Mathf.Abs(direction[axis]) < .00001f)
+            {
+                if (origin[axis] < minimum[axis] || origin[axis] > maximum[axis]) return false;
+                continue;
+            }
+            float first = (minimum[axis] - origin[axis]) / direction[axis];
+            float second = (maximum[axis] - origin[axis]) / direction[axis];
+            near = Mathf.Max(near, Mathf.Min(first, second));
+            far = Mathf.Min(far, Mathf.Max(first, second));
+            if (near > far) return false;
+        }
+        return true;
     }
 }

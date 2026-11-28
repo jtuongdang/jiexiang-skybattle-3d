@@ -268,11 +268,11 @@ export function StatsVersionsTab({ active = true }: { active?: boolean }) {
               <div className="field-grid">
                 <div className="field">
                   <label htmlFor="st-hp">Máu tối đa — MaxHealth</label>
-                  <input type="number" id="st-hp" name="maxHealth" step="10" min={200} max={currentAircraft.aircraftCode === 'titanclaw_magma_crown' ? 50000 : 5000} required value={currentAircraft.maxHealth} onChange={(e) => updateField('maxHealth', Number(e.target.value))} />
+                  <input type="number" id="st-hp" name="maxHealth" step="10" min={200} max={['titanclaw_magma_crown', 'cvn01_colossus'].includes(currentAircraft.aircraftCode) ? 50000 : 5000} required value={currentAircraft.maxHealth} onChange={(e) => updateField('maxHealth', Number(e.target.value))} />
                 </div>
                 <div className="field">
                   <label htmlFor="st-sh">Khiên tối đa — MaxShield</label>
-                  <input type="number" id="st-sh" name="maxShield" step="10" min={0} max={currentAircraft.aircraftCode === 'titanclaw_magma_crown' ? 30000 : 3000} required value={currentAircraft.maxShield} onChange={(e) => updateField('maxShield', Number(e.target.value))} />
+                  <input type="number" id="st-sh" name="maxShield" step="10" min={0} max={['titanclaw_magma_crown', 'cvn01_colossus'].includes(currentAircraft.aircraftCode) ? 30000 : 3000} required value={currentAircraft.maxShield} onChange={(e) => updateField('maxShield', Number(e.target.value))} />
                 </div>
                 <div className="field">
                   <label htmlFor="st-gun">Sát thương pháo — GunDamage (5–500)</label>
@@ -322,16 +322,16 @@ export function StatsVersionsTab({ active = true }: { active?: boolean }) {
               <legend>Tham số Vật lý Bay &amp; Độ cơ động ({currentAircraft.aircraftCode})</legend>
               <div className="field-grid">
                 <div className="field">
-                  <label htmlFor="st-minspd">Tốc độ tối thiểu — MinSpeed (20–120)</label>
-                  <input type="number" id="st-minspd" name="minSpeed" step="1" min={20} max={120} required value={currentAircraft.minSpeed} onChange={(e) => updateField('minSpeed', Number(e.target.value))} />
+                  <label htmlFor="st-minspd">Tốc độ tối thiểu — MinSpeed</label>
+                  <input type="number" id="st-minspd" name="minSpeed" step="1" min={currentAircraft.aircraftCode === 'cvn01_colossus' ? 0 : 20} max={120} required value={currentAircraft.minSpeed} onChange={(e) => updateField('minSpeed', Number(e.target.value))} />
                 </div>
                 <div className="field">
                   <label htmlFor="st-maxspd">Tốc độ hành trình — MaxThrottleSpeed (m/s)</label>
-                  <input type="number" id="st-maxspd" name="maxThrottleSpeed" step="any" min={80} max={currentAircraft.aircraftCode === 'titanclaw_magma_crown' ? 500 : 320} required value={currentAircraft.maxThrottleSpeed} onChange={(e) => updateField('maxThrottleSpeed', Number(e.target.value))} />
+                  <input type="number" id="st-maxspd" name="maxThrottleSpeed" step="any" min={80} max={['titanclaw_magma_crown', 'cvn01_colossus'].includes(currentAircraft.aircraftCode) ? 500 : 320} required value={currentAircraft.maxThrottleSpeed} onChange={(e) => updateField('maxThrottleSpeed', Number(e.target.value))} />
                 </div>
                 <div className="field">
                   <label htmlFor="st-bstspd">Tốc độ Boost — BoostMaxSpeed (m/s)</label>
-                  <input type="number" id="st-bstspd" name="boostMaxSpeed" step="any" min={110} max={currentAircraft.aircraftCode === 'titanclaw_magma_crown' ? 800 : 420} required value={currentAircraft.boostMaxSpeed} onChange={(e) => updateField('boostMaxSpeed', Number(e.target.value))} />
+                  <input type="number" id="st-bstspd" name="boostMaxSpeed" step="any" min={110} max={['titanclaw_magma_crown', 'cvn01_colossus'].includes(currentAircraft.aircraftCode) ? 800 : 420} required value={currentAircraft.boostMaxSpeed} onChange={(e) => updateField('boostMaxSpeed', Number(e.target.value))} />
                 </div>
                 <div className="field">
                   <label htmlFor="st-acc">Gia tốc — Acceleration (10–260)</label>
@@ -343,7 +343,7 @@ export function StatsVersionsTab({ active = true }: { active?: boolean }) {
                 </div>
                 <div className="field">
                   <label htmlFor="st-yaw">Tốc độ liệng YawDeg (15–140)</label>
-                  <input type="number" id="st-yaw" name="yawSpeedDeg" step="1" min={15} max={140} required value={currentAircraft.yawSpeedDeg} onChange={(e) => updateField('yawSpeedDeg', Number(e.target.value))} />
+                  <input type="number" id="st-yaw" name="yawSpeedDeg" step="1" min={currentAircraft.aircraftCode === 'cvn01_colossus' ? 2 : 15} max={140} required value={currentAircraft.yawSpeedDeg} onChange={(e) => updateField('yawSpeedDeg', Number(e.target.value))} />
                 </div>
                 <div className="field">
                   <label htmlFor="st-roll">Tốc độ lật cánh RollDeg (40–300)</label>

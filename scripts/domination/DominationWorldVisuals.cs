@@ -39,7 +39,7 @@ public partial class DominationWorldVisuals : Node3D
         }
 
         // Show 3D capture airspace rings & sky beams only while a Domination match is active or completed
-        bool show = _domSim.IsMatchActive || _domSim.Outcome != MatchOutcome.InProgress;
+        bool show = !_domSim.CarrierBattleEnabled && (_domSim.IsMatchActive || _domSim.Outcome != MatchOutcome.InProgress);
         _beaconsContainer.Visible = show;
         if (!show)
         {

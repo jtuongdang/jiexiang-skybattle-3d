@@ -141,6 +141,14 @@ public partial class AircraftVisuals : Node3D
             _titanclawEffects.Configure(importedModel, UseHangarMaterials);
         }
         PlaceEngineEffects(pivot, importedModel);
+        if (classId == AircraftClassId.Colossus)
+        {
+            if (_thrusterLeft != null) _thrusterLeft.Hide();
+            if (_thrusterRight != null) _thrusterRight.Hide();
+            if (_trailLeft != null) _trailLeft.Emitting = false;
+            if (_trailRight != null) _trailRight.Emitting = false;
+            if (_engineGlowLight != null) _engineGlowLight.Hide();
+        }
         if ((classId == AircraftClassId.VelyxApex || classId == AircraftClassId.KittyNeon) && importedModel != null)
         {
             _apexEffects = new ApexAircraftEffects { Name = "ApexEnergyEffects" };

@@ -1,0 +1,425 @@
+[
+  {
+    "name": "Aircraft_01",
+    "position_m": [
+      -92.5,
+      54.0,
+      -430.0
+    ],
+    "yaw_rad": 0
+  },
+  {
+    "name": "Aircraft_02",
+    "position_m": [
+      -92.5,
+      54.0,
+      -374.0
+    ],
+    "yaw_rad": 0
+  },
+  {
+    "name": "Aircraft_03",
+    "position_m": [
+      -92.5,
+      54.0,
+      -318.0
+    ],
+    "yaw_rad": 0
+  },
+  {
+    "name": "Aircraft_04",
+    "position_m": [
+      -92.5,
+      54.0,
+      -261.99999999999994
+    ],
+    "yaw_rad": 0
+  },
+  {
+    "name": "Aircraft_05",
+    "position_m": [
+      -92.5,
+      54.0,
+      -205.99999999999994
+    ],
+    "yaw_rad": 0
+  },
+  {
+    "name": "Aircraft_06",
+    "position_m": [
+      -92.5,
+      54.0,
+      -149.99999999999994
+    ],
+    "yaw_rad": 0
+  },
+  {
+    "name": "Aircraft_07",
+    "position_m": [
+      -92.5,
+      54.0,
+      -93.99999999999991
+    ],
+    "yaw_rad": 0
+  },
+  {
+    "name": "Aircraft_08",
+    "position_m": [
+      -92.5,
+      54.0,
+      -37.9999999999999
+    ],
+    "yaw_rad": 0
+  },
+  {
+    "name": "Aircraft_09",
+    "position_m": [
+      -92.5,
+      54.0,
+      18.000000000000114
+    ],
+    "yaw_rad": 0
+  },
+  {
+    "name": "Aircraft_10",
+    "position_m": [
+      -92.5,
+      54.0,
+      74.00000000000013
+    ],
+    "yaw_rad": 0
+  },
+  {
+    "name": "Aircraft_11",
+    "position_m": [
+      -92.5,
+      54.0,
+      410.0000000000003
+    ],
+    "yaw_rad": 0
+  },
+  {
+    "name": "Aircraft_12",
+    "position_m": [
+      -92.5,
+      54.0,
+      466.0000000000002
+    ],
+    "yaw_rad": 0
+  },
+  {
+    "name": "Aircraft_13",
+    "position_m": [
+      92.5,
+      54.0,
+      -430.0
+    ],
+    "yaw_rad": 0
+  },
+  {
+    "name": "Aircraft_14",
+    "position_m": [
+      92.5,
+      54.0,
+      -374.0
+    ],
+    "yaw_rad": 0
+  },
+  {
+    "name": "Aircraft_15",
+    "position_m": [
+      92.5,
+      54.0,
+      -318.0
+    ],
+    "yaw_rad": 0
+  },
+  {
+    "name": "Aircraft_16",
+    "position_m": [
+      92.5,
+      54.0,
+      -261.99999999999994
+    ],
+    "yaw_rad": 0
+  },
+  {
+    "name": "Aircraft_17",
+    "position_m": [
+      92.5,
+      54.0,
+      -205.99999999999994
+    ],
+    "yaw_rad": 0
+  },
+  {
+    "name": "Aircraft_18",
+    "position_m": [
+      92.5,
+      54.0,
+      -149.99999999999994
+    ],
+    "yaw_rad": 0
+  },
+  {
+    "name": "Aircraft_19",
+    "position_m": [
+      92.5,
+      54.0,
+      -93.99999999999991
+    ],
+    "yaw_rad": 0
+  },
+  {
+    "name": "Aircraft_20",
+    "position_m": [
+      92.5,
+      54.0,
+      -37.9999999999999
+    ],
+    "yaw_rad": 0
+  },
+  {
+    "name": "Aircraft_21",
+    "position_m": [
+      92.5,
+      54.0,
+      18.000000000000114
+    ],
+    "yaw_rad": 0
+  },
+  {
+    "name": "Aircraft_22",
+    "position_m": [
+      92.5,
+      54.0,
+      74.00000000000013
+    ],
+    "yaw_rad": 0
+  },
+  {
+    "name": "Aircraft_23",
+    "position_m": [
+      92.5,
+      54.0,
+      130.00000000000014
+    ],
+    "yaw_rad": 0
+  },
+  {
+    "name": "Aircraft_24",
+    "position_m": [
+      92.5,
+      54.0,
+      186.00000000000017
+    ],
+    "yaw_rad": 0
+  },
+  {
+    "name": "Aircraft_25",
+    "position_m": [
+      92.5,
+      54.0,
+      242.00000000000017
+    ],
+    "yaw_rad": 0
+  },
+  {
+    "name": "Aircraft_26",
+    "position_m": [
+      92.5,
+      54.0,
+      298.0000000000001
+    ],
+    "yaw_rad": 0
+  },
+  {
+    "name": "Aircraft_27",
+    "position_m": [
+      92.5,
+      54.0,
+      354.0000000000002
+    ],
+    "yaw_rad": 0
+  },
+  {
+    "name": "Aircraft_28",
+    "position_m": [
+      92.5,
+      54.0,
+      410.0000000000003
+    ],
+    "yaw_rad": 0
+  },
+  {
+    "name": "Aircraft_29",
+    "position_m": [
+      92.5,
+      54.0,
+      466.0000000000002
+    ],
+    "yaw_rad": 0
+  },
+  {
+    "name": "Aircraft_30",
+    "position_m": [
+      -141.0,
+      -38.0,
+      -347.0
+    ],
+    "yaw_rad": 1.5707963267948966
+  },
+  {
+    "name": "Aircraft_31",
+    "position_m": [
+      -141.0,
+      -38.0,
+      -283.0
+    ],
+    "yaw_rad": 1.5707963267948966
+  },
+  {
+    "name": "Aircraft_32",
+    "position_m": [
+      -113.5,
+      -38.0,
+      -315.0
+    ],
+    "yaw_rad": 1.5707963267948966
+  },
+  {
+    "name": "Aircraft_33",
+    "position_m": [
+      -141.0,
+      -38.0,
+      -87.0
+    ],
+    "yaw_rad": 1.5707963267948966
+  },
+  {
+    "name": "Aircraft_34",
+    "position_m": [
+      -141.0,
+      -38.0,
+      17.0
+    ],
+    "yaw_rad": 1.5707963267948966
+  },
+  {
+    "name": "Aircraft_35",
+    "position_m": [
+      -113.5,
+      -38.0,
+      -35.0
+    ],
+    "yaw_rad": 1.5707963267948966
+  },
+  {
+    "name": "Aircraft_36",
+    "position_m": [
+      -141.0,
+      -38.0,
+      223.0
+    ],
+    "yaw_rad": 1.5707963267948966
+  },
+  {
+    "name": "Aircraft_37",
+    "position_m": [
+      -141.0,
+      -38.0,
+      327.0
+    ],
+    "yaw_rad": 1.5707963267948966
+  },
+  {
+    "name": "Aircraft_38",
+    "position_m": [
+      -113.5,
+      -38.0,
+      275.0
+    ],
+    "yaw_rad": 1.5707963267948966
+  },
+  {
+    "name": "Aircraft_39",
+    "position_m": [
+      141.0,
+      -38.0,
+      -347.0
+    ],
+    "yaw_rad": -1.5707963267948966
+  },
+  {
+    "name": "Aircraft_40",
+    "position_m": [
+      141.0,
+      -38.0,
+      -283.0
+    ],
+    "yaw_rad": -1.5707963267948966
+  },
+  {
+    "name": "Aircraft_41",
+    "position_m": [
+      113.5,
+      -38.0,
+      -315.0
+    ],
+    "yaw_rad": -1.5707963267948966
+  },
+  {
+    "name": "Aircraft_42",
+    "position_m": [
+      141.0,
+      -38.0,
+      -87.0
+    ],
+    "yaw_rad": -1.5707963267948966
+  },
+  {
+    "name": "Aircraft_43",
+    "position_m": [
+      141.0,
+      -38.0,
+      17.0
+    ],
+    "yaw_rad": -1.5707963267948966
+  },
+  {
+    "name": "Aircraft_44",
+    "position_m": [
+      113.5,
+      -38.0,
+      -35.0
+    ],
+    "yaw_rad": -1.5707963267948966
+  },
+  {
+    "name": "Aircraft_45",
+    "position_m": [
+      141.0,
+      -38.0,
+      223.0
+    ],
+    "yaw_rad": -1.5707963267948966
+  },
+  {
+    "name": "Aircraft_46",
+    "position_m": [
+      141.0,
+      -38.0,
+      327.0
+    ],
+    "yaw_rad": -1.5707963267948966
+  },
+  {
+    "name": "Aircraft_47",
+    "position_m": [
+      113.5,
+      -38.0,
+      275.0
+    ],
+    "yaw_rad": -1.5707963267948966
+  }
+]

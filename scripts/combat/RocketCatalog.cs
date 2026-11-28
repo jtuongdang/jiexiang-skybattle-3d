@@ -1,0 +1,36 @@
+using System;
+using System.Linq;
+using System.Text.Json;
+
+namespace SkyBattle3D.Rockets;
+
+public sealed record RocketVector(float X, float Y, float Z);
+public sealed record RocketEffects(string Color, float Glow, bool Smoke);
+public sealed record RocketModel(string Id, string Name, string AssetHash, string? BuiltInFile, bool Enabled,
+    float Scale, RocketVector Rotation, RocketVector Offset, RocketEffects Effects);
+public sealed record AircraftWeapon(int ClassId, string DefaultRocketId, string[] AllowedRocketIds,
+    RocketVector Mount, float Scale, RocketEffects? Effects);
+public sealed record RocketCatalog(int Version, RocketModel[] Rockets, AircraftWeapon[] Weapons)
+{
+    public const string CatalogPath = "/api/rockets/catalog";
+    public const string AssetsPath = "/api/rockets/assets";
+    public const int MaxModelBytes = 4 * 1024 * 1024;
+    public const int MaxCatalogBytes = 128 * 1024;
+    public const int MaxModels = 24;
+
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public static RocketCatalog Empty { get; } = new(0, [], []);
+
+    public static RocketCatalog? Parse(string json) => JsonSerializer.Deserialize<RocketCatalog>(json, Json);
+
+    public string Serialize() => JsonSerializer.Serialize(this, Json);
+
+    public (RocketModel Model, AircraftWeapon Weapon)? Resolve(int classId)
+    {
+        var weapon = Weapons.FirstOrDefault(item => item.ClassId == classId);
+        if (weapon == null) return null;
+        var model = Rockets.FirstOrDefault(item => item.Enabled && item.Id == weapon.DefaultRocketId);
+        return model == null ? null : (model, weapon);
+    }
+}

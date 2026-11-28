@@ -151,6 +151,12 @@ case ${1:-} in
             -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
             -L 127.0.0.1:5181:127.0.0.1:5180 "$remote"
         ;;
+    room)
+        shift
+        require_ssh
+        printf -v room_command '%q ' sudo -n /usr/local/bin/skybattle room "$@"
+        exec ssh "${ssh_options[@]}" -T -- "$remote" "$room_command"
+        ;;
     enable-idle-stop)
         enable_idle_stop
         ;;
@@ -159,6 +165,7 @@ case ${1:-} in
         ;;
     *)
         printf 'Usage: %s {start|stop|restart|status|health|admin-tunnel|enable-idle-stop|deploy [linux-build-directory]}\n' "$0" >&2
+        printf '       %s room {create [--max-players N]|status CODE|start CODE|close CODE}\n' "$0" >&2
         exit 2
         ;;
 esac

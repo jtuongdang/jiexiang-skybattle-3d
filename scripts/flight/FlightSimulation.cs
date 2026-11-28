@@ -36,6 +36,11 @@ public sealed class FlightState
         SmoothedPitchRateRad = 0.0f;
         SmoothedYawRateRad = 0.0f;
         SmoothedRollRateRad = 0.0f;
+        if (config.AircraftId == CarrierDefinition.Code)
+        {
+            Throttle = 0;
+            CurrentSpeed = 0;
+        }
         Vector3 forward = (-spawnBasis.Z).Normalized();
         Velocity = forward * CurrentSpeed;
         AltitudeMeters = spawnY - config.SeaLevelY;
@@ -59,6 +64,9 @@ public static class FlightSimulation
         {
             return currentBasis;
         }
+
+        if (config.AircraftId == CarrierDefinition.Code)
+            return CarrierDefinition.Step(currentBasis, currentY, input, config, state, dt);
 
         // 1. Update throttle (0..1)
         state.Throttle = Mathf.Clamp(

@@ -16,7 +16,8 @@ public enum PendingLaunchMode
     TeamDeathmatch = 6,
     Survival = 7,
     EndlessOnline = 8,
-    EliminationOnline = 9
+    EliminationOnline = 9,
+    CarrierOnline = 10
 }
 
 /// <summary>
@@ -69,6 +70,7 @@ public static class LaunchContext
     public static string OnlineCallsign { get; private set; } = "FalconVN";
     public static string OnlineSessionToken { get; private set; } = Guid.NewGuid().ToString("N")[..12];
     public static string? OnlineVersionOverride { get; private set; }
+    public static bool CarrierCaptainRequested { get; set; }
     public static string RoomCode { get; private set; } = string.Empty;
     public static string RoomHost { get; private set; } = NetProtocol.DefaultHost;
     public static int RoomPort { get; private set; } = NetProtocol.DefaultEliminationPort;

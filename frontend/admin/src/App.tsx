@@ -10,13 +10,16 @@ import { PlayersTab } from './tabs/PlayersTab';
 import { StatsVersionsTab } from './tabs/StatsVersionsTab';
 import { HistoryAuditTab } from './tabs/HistoryAuditTab';
 
-type TabKey = 'ops' | 'economy' | 'players' | 'stats' | 'history';
+import { RocketManagementTab } from './tabs/RocketManagementTab';
+
+type TabKey = 'ops' | 'economy' | 'players' | 'stats' | 'rockets' | 'history';
 
 const TABS: { key: TabKey; label: string; icon: CommandIconName }[] = [
   { key: 'ops', label: 'Vận hành & Phòng riêng', icon: 'pulse' },
   { key: 'economy', label: 'Giá Xu & Máy bay', icon: 'coins' },
   { key: 'players', label: 'Tài khoản & Kho', icon: 'users' },
   { key: 'stats', label: 'Thông số Mô phỏng (Version)', icon: 'sliders' },
+  { key: 'rockets', label: 'Rocket Management', icon: 'plane' },
   { key: 'history', label: 'Xếp hạng, Lịch sử & Audit', icon: 'history' }
 ];
 
@@ -66,6 +69,7 @@ export function App() {
     economy: null,
     players: null,
     stats: null,
+    rockets: null,
     history: null
   });
   const panelRefs = useRef<Record<TabKey, HTMLDivElement | null>>({
@@ -73,6 +77,7 @@ export function App() {
     economy: null,
     players: null,
     stats: null,
+    rockets: null,
     history: null
   });
 
@@ -298,6 +303,7 @@ export function App() {
                 economy: command.counts.aircraft,
                 players: command.data?.databaseSummary.totalPlayers,
                 stats: command.counts.versions,
+                rockets: undefined,
                 history: command.data?.databaseSummary.totalMatches
               })[t.key] ?? '—'}</span>
             </button>
@@ -361,6 +367,11 @@ export function App() {
           hidden={activeTab !== 'stats'}
         >
           <StatsVersionsTab active={activeTab === 'stats'} />
+        </div>
+
+        <div ref={el => { panelRefs.current.rockets = el; }} role="tabpanel"
+          id="panel-rockets" aria-labelledby="tab-rockets" hidden={activeTab !== 'rockets'}>
+          <RocketManagementTab active={activeTab === 'rockets'} />
         </div>
 
         <div

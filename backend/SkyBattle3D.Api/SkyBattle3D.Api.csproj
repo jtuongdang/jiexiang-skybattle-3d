@@ -10,6 +10,8 @@
     <None Remove="game-db.local.txt" />
     <Content Remove="game-db.local.txt" />
     <Content Include="Migrations\*.sql" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="../../scripts/combat/RocketCatalog.cs" Link="Models/RocketCatalog.cs" />
+    <EmbeddedResource Include="../../assets/rockets/*.glb;../../assets/rockets/catalog.json" LogicalName="RocketAssets.%(Filename)%(Extension)" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="6.1.8" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.11" />
   </ItemGroup>

@@ -78,6 +78,9 @@ sed -E \
     "$project_dir/export_presets.cfg" > "$source_dir/export_presets.cfg"
 
 mkdir -p -- "$work/web/frontend" "$work/web/backend/SkyBattle3D.Api"
+mkdir -p -- "$work/web/assets/rockets" "$work/web/scripts/combat"
+cp -- "$project_dir"/assets/rockets/*.glb "$project_dir/assets/rockets/catalog.json" "$work/web/assets/rockets/"
+cp -- "$project_dir/scripts/combat/RocketCatalog.cs" "$work/web/scripts/combat/"
 rsync -rlt --safe-links "${exclude[@]}" "$project_dir/frontend/admin" "$work/web/frontend/"
 # Keep shipped SQLite migration scripts even though local SQLite database files are excluded.
 rsync -rlt --safe-links --include='/Migrations/*.sqlite.sql' "${exclude[@]}" --exclude='/wwwroot/admin/' \
@@ -115,14 +118,17 @@ test -s "$game/data_SkyBattle3D_linuxbsd_x86_64/SkyBattle3D.dll"
     npm run build
 )
 dotnet publish "$work/web/backend/SkyBattle3D.Api" -c Release -r linux-x64 \
-    --no-self-contained -p:DebugSymbols=false -p:DebugType=none \
+    --self-contained -p:DebugSymbols=false -p:DebugType=none \
     -warnaserror:NU1903,NU1904 -o "$api"
 test -x "$api/SkyBattle3D.Api"
+test -s "$api/libhostfxr.so"
 test -s "$api/wwwroot/admin/index.html"
 test -s "$api/Migrations/003_PlayerDevices.sqlserver.sql"
 for provider in sqlserver sqlite; do
     test -s "$api/Migrations/004_TrainingLaserStats.$provider.sql" ||
         fail "Missing training laser migration for $provider."
+    test -s "$api/Migrations/005_RocketCatalog.$provider.sql" ||
+        fail "Missing rocket catalog migration for $provider."
 done
 
 forbidden=$(find "$mac" "$windows" "$game" "$api" -type f \( \

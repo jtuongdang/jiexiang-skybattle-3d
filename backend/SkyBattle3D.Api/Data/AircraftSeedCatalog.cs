@@ -16,7 +16,8 @@ public static class AircraftSeedCatalog
 
     public static bool SupportsTrainingLaser(string aircraftCode) => aircraftCode is
         "raven_x9_mk2" or "raven_x9_mk3" or "obsidian_leviathan" or "velyx_infinity"
-        or "velyx_apex" or "kitty_neon" or "titanclaw_magma_crown";
+        or "velyx_apex" or "kitty_neon" or "titanclaw_magma_crown"
+        or "cvn01_colossus" or "astra_s7" or "ravager_midnight" or "vx97_lancer" or "xerathon_mk2";
 
     public static IReadOnlyList<SeedAircraftDefinition> BuildAll(string nowUtc)
     {
@@ -231,7 +232,45 @@ public static class AircraftSeedCatalog
                     Acceleration = 95f, Deceleration = 75f, BoostAcceleration = 220f,
                     PitchSpeedDeg = 68f, YawSpeedDeg = 48f, RollSpeedDeg = 110f,
                     AngularResponsiveness = 3.7f, RollResponsiveness = 4.2f, MouseTurnBankAngleDeg = 26f
-                })
+                }),
+            new SeedAircraftDefinition(
+                new AircraftCatalogRow("astra_s7", 11, "Astra S-7", "Tiêm kích ion đa năng", "#74DFFF",
+                    false, "", "res://assets/aircraft/astra_s7/Astra_S7_Game.glb",
+                    "res://assets/aircraft/astra_s7/Astra_S7_Master.glb", 0.28f,
+                    AcquisitionModes.Free, 0, 78, 75, 76, 77, nowUtc),
+                falconStats with { AircraftCode = "astra_s7", ClassId = 11 }),
+            new SeedAircraftDefinition(
+                new AircraftCatalogRow("ravager_midnight", 12, "Ravager Midnight", "Cường kích Midnight", "#EF344A",
+                    false, "", "res://assets/aircraft/ravager_midnight/Ravager_Midnight_Game.glb",
+                    "res://assets/aircraft/ravager_midnight/Ravager_Midnight.glb", 0.2f,
+                    AcquisitionModes.Free, 0, 60, 95, 96, 54, nowUtc),
+                titanStats with { AircraftCode = "ravager_midnight", ClassId = 12 }),
+            new SeedAircraftDefinition(
+                new AircraftCatalogRow("vx97_lancer", 13, "VX-97 Lancer", "Tiêm kích đánh chặn Auric Storm", "#FFD46A",
+                    false, "", "res://assets/aircraft/vx97_lancer/VX97_Lancer_Game.glb",
+                    "res://assets/aircraft/vx97_lancer/VX97_Lancer_Master.glb", 0.42f,
+                    AcquisitionModes.Free, 0, 95, 79, 62, 84, nowUtc),
+                viperStats with { AircraftCode = "vx97_lancer", ClassId = 13 }),
+            new SeedAircraftDefinition(
+                new AircraftCatalogRow("xerathon_mk2", 14, "Xerathon H-9 Mk II", "Cường kích Abyssal Forge", "#6EC7FF",
+                    false, "", "res://assets/aircraft/xerathon_mk2/Xerathon_MkII_Game.glb",
+                    "res://assets/aircraft/xerathon_mk2/Xerathon_MkII_Master.glb", 0.19f,
+                    AcquisitionModes.Free, 0, 60, 95, 96, 54, nowUtc),
+                titanStats with { AircraftCode = "xerathon_mk2", ClassId = 14 }),
+            new SeedAircraftDefinition(
+                new AircraftCatalogRow("cvn01_colossus", 15, "CVN-01 Colossus", "CHỈ HUY CHIẾN HẠM · 4v4", "#69DFFF",
+                    false, "", "res://assets/ships/colossus/CVN01_Gameplay.glb",
+                    "res://assets/ships/colossus/CVN01_Gameplay.glb", .6f,
+                    AcquisitionModes.Free, 0, 25, 95, 100, 12, nowUtc),
+                falconStats with { AircraftCode = "cvn01_colossus", ClassId = 15,
+                    MinSpeed = 0, MaxThrottleSpeed = 80, BoostMaxSpeed = 110,
+                    Acceleration = 10, Deceleration = 10, BoostAcceleration = 12,
+                    PitchSpeedDeg = 20, YawSpeedDeg = 6, RollSpeedDeg = 45,
+                    AngularResponsiveness = 2, RollResponsiveness = 2,
+                    MaxHealth = 40000, MaxShield = 12000, MaxMissileCharges = 4,
+                    GunDamage = 100, GunFireInterval = .12f,
+                    Laser = new AircraftLaserStatsDto(.25f, 5, 180, 1600) })
+
         ];
     }
 
@@ -250,9 +289,10 @@ public static class AircraftSeedCatalog
                 return $"[{s.AircraftCode}] Tầm laser phải nằm trong khoảng 1–5.000 m.";
         }
 
+        bool carrier = s.AircraftCode == "cvn01_colossus" && s.ClassId == 15;
         bool flagship = s.AircraftCode == "titanclaw_magma_crown" && s.ClassId == 10;
-        float healthLimit = flagship ? 50000f : 5000f;
-        float shieldLimit = flagship ? 30000f : 3000f;
+        float healthLimit = flagship || carrier ? 50000f : 5000f;
+        float shieldLimit = flagship || carrier ? 30000f : 3000f;
         float cruiseLimit = flagship ? 500f : 320f;
         float boostLimit = flagship ? 800f : 420f;
         if (!float.IsFinite(s.MaxHealth) || s.MaxHealth < 200f || s.MaxHealth > healthLimit)
@@ -265,7 +305,7 @@ public static class AircraftSeedCatalog
         if (s.MissileLockAcquireSeconds is < 0.25f or > 5.0f) return $"[{s.AircraftCode}] MissileLockAcquireSeconds phải nằm trong khoảng 0.25..5.0s.";
         if (s.AbilityDurationSeconds is < 0.2f or > 15.0f) return $"[{s.AircraftCode}] AbilityDurationSeconds phải nằm trong khoảng 0.2..15.0s.";
         if (s.AbilityCooldownSeconds is < 2.0f or > 60.0f) return $"[{s.AircraftCode}] AbilityCooldownSeconds phải nằm trong khoảng 2.0..60.0s.";
-        if (s.MinSpeed is < 20f or > 120f) return $"[{s.AircraftCode}] MinSpeed phải nằm trong khoảng 20..120.";
+        if (!float.IsFinite(s.MinSpeed) || s.MinSpeed < (carrier ? 0 : 20) || s.MinSpeed > 120) return $"[{s.AircraftCode}] MinSpeed phải nằm trong khoảng 20..120.";
         if (!float.IsFinite(s.MaxThrottleSpeed) || s.MaxThrottleSpeed < 80f || s.MaxThrottleSpeed > cruiseLimit || s.MaxThrottleSpeed <= s.MinSpeed)
             return $"[{s.AircraftCode}] MaxThrottleSpeed phải trong 80..{cruiseLimit} và lớn hơn MinSpeed.";
         if (!float.IsFinite(s.BoostMaxSpeed) || s.BoostMaxSpeed < 110f || s.BoostMaxSpeed > boostLimit || s.BoostMaxSpeed < s.MaxThrottleSpeed)
@@ -273,7 +313,7 @@ public static class AircraftSeedCatalog
         if (s.Acceleration is < 10f or > 260f || s.Deceleration is < 10f or > 260f || s.BoostAcceleration is < 10f or > 260f)
             return $"[{s.AircraftCode}] Gia tốc bay phải nằm trong khoảng 10..260.";
         if (s.PitchSpeedDeg is < 20f or > 180f) return $"[{s.AircraftCode}] PitchSpeedDeg phải nằm trong khoảng 20..180.";
-        if (s.YawSpeedDeg is < 15f or > 140f) return $"[{s.AircraftCode}] YawSpeedDeg phải nằm trong khoảng 15..140.";
+        if (!float.IsFinite(s.YawSpeedDeg) || s.YawSpeedDeg < (carrier ? 2 : 15) || s.YawSpeedDeg > 140) return $"[{s.AircraftCode}] YawSpeedDeg phải nằm trong khoảng 15..140.";
         if (s.RollSpeedDeg is < 40f or > 300f) return $"[{s.AircraftCode}] RollSpeedDeg phải nằm trong khoảng 40..300.";
         if (s.AngularResponsiveness is < 2f or > 25f || s.RollResponsiveness is < 2f or > 25f)
             return $"[{s.AircraftCode}] Độ nhạy góc (Responsiveness) phải nằm trong khoảng 2..25.";

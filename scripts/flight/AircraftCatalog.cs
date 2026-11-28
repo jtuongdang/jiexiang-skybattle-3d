@@ -17,7 +17,12 @@ public enum AircraftClassId
     VelyxInfinity = 7,
     VelyxApex = 8,
     KittyNeon = 9,
-    Titanclaw = 10
+    Titanclaw = 10,
+    AstraS7 = 11,
+    RavagerMidnight = 12,
+    Vx97Lancer = 13,
+    XerathonMkII = 14,
+    Colossus = 15
 }
 
 public enum AircraftAbilityKind
@@ -449,7 +454,52 @@ public static class AircraftCatalog
             ImportedModelScale = 0.24f,
             TrainingLaser = new(new Vector3(0.005f, -0.028f, -3.78f), new Color(1.0f, 0.18f, 0.55f))
         },
-        TitanclawDefinition.CreateSpec()
+        TitanclawDefinition.CreateSpec(),
+        OriginalSpecs[(int)AircraftClassId.FalconX] with
+        {
+            ClassId = AircraftClassId.AstraS7,
+            CodeId = "astra_s7", DisplayName = "Astra S-7",
+            RoleSubtitle = "Tiêm kích ion đa năng", AccentColor = new Color("74DFFF"),
+            UsesTemporaryProceduralModel = false, AssetReplacementNote = string.Empty,
+            ImportedModelPath = "res://assets/aircraft/astra_s7/Astra_S7_Game.glb",
+            HangarModelPath = "res://assets/aircraft/astra_s7/Astra_S7_Master.glb",
+            ImportedModelScale = 0.28f,
+            TrainingLaser = new(new Vector3(0, 0, -3.8f), new Color("74DFFF"))
+        },
+        OriginalSpecs[(int)AircraftClassId.TitanG] with
+        {
+            ClassId = AircraftClassId.RavagerMidnight,
+            CodeId = "ravager_midnight", DisplayName = "Ravager Midnight",
+            RoleSubtitle = "Cường kích Midnight", AccentColor = new Color("EF344A"),
+            UsesTemporaryProceduralModel = false, AssetReplacementNote = string.Empty,
+            ImportedModelPath = "res://assets/aircraft/ravager_midnight/Ravager_Midnight_Game.glb",
+            HangarModelPath = "res://assets/aircraft/ravager_midnight/Ravager_Midnight.glb",
+            ImportedModelScale = 0.2f,
+            TrainingLaser = new(new Vector3(0, 0, -3.8f), new Color("EF344A"))
+        },
+        OriginalSpecs[(int)AircraftClassId.ViperR] with
+        {
+            ClassId = AircraftClassId.Vx97Lancer,
+            CodeId = "vx97_lancer", DisplayName = "VX-97 Lancer",
+            RoleSubtitle = "Tiêm kích đánh chặn Auric Storm", AccentColor = new Color("FFD46A"),
+            UsesTemporaryProceduralModel = false, AssetReplacementNote = string.Empty,
+            ImportedModelPath = "res://assets/aircraft/vx97_lancer/VX97_Lancer_Game.glb",
+            HangarModelPath = "res://assets/aircraft/vx97_lancer/VX97_Lancer_Master.glb",
+            ImportedModelScale = 0.42f,
+            TrainingLaser = new(new Vector3(0, 0, -3.8f), new Color("FFD46A"))
+        },
+        OriginalSpecs[(int)AircraftClassId.TitanG] with
+        {
+            ClassId = AircraftClassId.XerathonMkII,
+            CodeId = "xerathon_mk2", DisplayName = "Xerathon H-9 Mk II",
+            RoleSubtitle = "Cường kích Abyssal Forge", AccentColor = new Color("6EC7FF"),
+            UsesTemporaryProceduralModel = false, AssetReplacementNote = string.Empty,
+            ImportedModelPath = "res://assets/aircraft/xerathon_mk2/Xerathon_MkII_Game.glb",
+            HangarModelPath = "res://assets/aircraft/xerathon_mk2/Xerathon_MkII_Master.glb",
+            ImportedModelScale = 0.19f,
+            TrainingLaser = new(new Vector3(0, 0, -3.8f), new Color("6EC7FF"))
+        },
+        CarrierDefinition.CreateSpec(OriginalSpecs[0])
     ];
 
     public static IReadOnlyList<AircraftClassSpec> All => AllSpecs;

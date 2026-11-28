@@ -22,6 +22,7 @@ namespace SkyBattle3D.Network;
 /// </summary>
 public partial class DedicatedServerNode : Node
 {
+    private int _rocketCatalogVersion;
     private sealed class RoomSlot
     {
         public int SlotIndex { get; init; }
@@ -151,7 +152,7 @@ public partial class DedicatedServerNode : Node
         {
             StartEndlessAuthoritativeSession();
         }
-        else if (SessionMode == ServerSessionMode.Domination)
+        else if ((SessionMode is ServerSessionMode.Domination or ServerSessionMode.CarrierBattle))
         {
             StartNewAuthoritativeMatch();
         }
@@ -225,10 +226,20 @@ public partial class DedicatedServerNode : Node
             ServerSessionMode.Elimination => _elimination?.Phase == RoomPhase.Playing,
             _ => _domSim.IsMatchActive && _domSim.Outcome == MatchOutcome.InProgress
         };
+        if (SessionMode == ServerSessionMode.CarrierBattle && _domSim.IsMatchActive)
+        {
+            bool blue = _slots[0].HumanAircraft?.CombatState.IsAlive == true;
+            bool red = _slots[4].HumanAircraft?.CombatState.IsAlive == true;
+            if (!blue || !red)
+                _domSim.FinishCarrierBattle(blue == red ? MatchOutcome.Draw : blue ? MatchOutcome.BlueVictory : MatchOutcome.RedVictory);
+            weaponsAllowed = _domSim.IsMatchActive;
+        }
         _combatSim.WeaponsEnabled = weaponsAllowed;
 
         for (int i = 0; i < _slots.Length; i++)
         {
+            if (SessionMode == ServerSessionMode.CarrierBattle && i % 4 == 0 && !_slots[i].HasHuman)
+                _slots[i].HumanAircraft?.ResetInputSequence();
             if (_elimination == null || weaponsAllowed)
                 _slots[i].HumanAircraft?.StepServerTick(dt, weaponsAllowed);
             else
@@ -345,6 +356,7 @@ public partial class DedicatedServerNode : Node
                 string modeArg = args[++i].Trim().ToLowerInvariant();
                 SessionMode = modeArg switch
                 {
+                    "carrier" => ServerSessionMode.CarrierBattle,
                     "endless" or "endless_airspace" => ServerSessionMode.EndlessAirspace,
                     "elimination" => ServerSessionMode.Elimination,
                     _ => ServerSessionMode.Domination
@@ -424,6 +436,7 @@ public partial class DedicatedServerNode : Node
             if (!portExplicitlySet) Port = NetProtocol.DefaultEndlessPort;
             if (!maxPlayersExplicitlySet) MaxHumanSlots = NetProtocol.DefaultEndlessMaxPlayers;
         }
+        else if (SessionMode == ServerSessionMode.CarrierBattle && !portExplicitlySet) Port = NetProtocol.CarrierPort;
         else if (SessionMode == ServerSessionMode.Elimination && !portExplicitlySet)
         {
             Port = NetProtocol.DefaultEliminationPort;
@@ -455,7 +468,7 @@ public partial class DedicatedServerNode : Node
         }
         else
         {
-            GD.Print($"[SERVER READY] Mode=Domination | Listening on UDP {BindAddress}:{Port} | protocol={NetProtocol.CurrentVersion} | botFill={BotFillEnabled} | duration={CustomMatchDurationSeconds:F0}s");
+            GD.Print($"[SERVER READY] Mode={SessionMode} | Listening on UDP {BindAddress}:{Port} | protocol={(SessionMode == ServerSessionMode.CarrierBattle ? NetProtocol.CarrierVersion : NetProtocol.CurrentVersion)} | botFill={BotFillEnabled} | duration={CustomMatchDurationSeconds:F0}s");
         }
     }
 
@@ -484,7 +497,7 @@ public partial class DedicatedServerNode : Node
         {
             _domSim.MatchEnded += outcome =>
             {
-                if (SessionMode != ServerSessionMode.Domination) return;
+                if ((SessionMode is not (ServerSessionMode.Domination or ServerSessionMode.CarrierBattle))) return;
                 GD.Print($"[SERVER MATCH ENDED] matchId={_currentMatchId} config=v{_lockedMatchConfig.VersionNumber} outcome={outcome} | Blue={_domSim.BlueScore} | Red={_domSim.RedScore}");
                 BroadcastReliable(NetProtocol.WriteMatchEndedEvent(outcome, _domSim.BlueScore, _domSim.RedScore));
                 CaptureConnectedMatchParticipants();
@@ -542,6 +555,7 @@ public partial class DedicatedServerNode : Node
 
     private void RefreshLockedMatchConfig()
     {
+        _rocketCatalogVersion = SkyBattle3D.Rockets.RocketSources.FetchCatalogAsync(null).GetAwaiter().GetResult()?.Version ?? _rocketCatalogVersion;
         AircraftConfigSnapshot? fetched = BackendEconomyClient.FetchPublishedConfigSync(1200);
         if (fetched != null)
         {
@@ -585,7 +599,7 @@ public partial class DedicatedServerNode : Node
         List<(byte, byte)> list = new(_peerToSlot.Count);
         for (int i = 0; i < _slots.Length; i++)
         {
-            if (_slots[i].HasHuman)
+            if (_slots[i].HumanAircraft != null)
             {
                 list.Add(((byte)_slots[i].SlotIndex, (byte)_slots[i].ApprovedClass));
             }
@@ -647,6 +661,8 @@ public partial class DedicatedServerNode : Node
         _combatSim.ResetArena(clearActorStats: true);
         _combatSim.WeaponsEnabled = true;
         _domSim.StartNewMatch(CustomMatchDurationSeconds);
+        _domSim.CarrierBattleEnabled = SessionMode == ServerSessionMode.CarrierBattle;
+        if (_domSim.CarrierBattleEnabled) ResetCarriers();
 
         for (int i = 0; i < _slots.Length; i++)
         {
@@ -656,11 +672,12 @@ public partial class DedicatedServerNode : Node
                 slot.HumanAircraft.ApplyAircraftSpec(_lockedMatchConfig.Get(slot.ApprovedClass));
                 slot.HumanAircraft.CombatState.ResetFull(_combatSim.Config, clearStats: true);
                 slot.HumanAircraft.ResetToTeamSpawn();
-                slot.HumanAircraft.BeginRunwayDeparture(LaunchAirfields.ForTeam(slot.TeamId, slot.SlotIndex % 4));
+                if (SessionMode == ServerSessionMode.CarrierBattle) BoardCarrierPilot(slot.HumanAircraft);
+                else slot.HumanAircraft.BeginRunwayDeparture(LaunchAirfields.ForTeam(slot.TeamId, slot.SlotIndex % 4));
             }
         }
 
-        RefreshBotFill();
+        if (SessionMode != ServerSessionMode.CarrierBattle) RefreshBotFill();
         foreach (RoomSlot slot in _slots)
         {
             slot.BotAircraft?.BeginRunwayDeparture(LaunchAirfields.ForTeam(slot.TeamId, slot.SlotIndex % 4));
@@ -672,7 +689,7 @@ public partial class DedicatedServerNode : Node
 
     private void RefreshBotFill()
     {
-        if (SessionMode != ServerSessionMode.Domination || _combatSim == null || _domSim == null)
+        if ((SessionMode is not (ServerSessionMode.Domination or ServerSessionMode.CarrierBattle)) || _combatSim == null || _domSim == null)
         {
             return;
         }
@@ -680,6 +697,7 @@ public partial class DedicatedServerNode : Node
         for (int i = 0; i < _slots.Length; i++)
         {
             RoomSlot slot = _slots[i];
+            if (SessionMode == ServerSessionMode.CarrierBattle && i % 4 == 0) continue;
             if (slot.HasHuman)
             {
                 RemoveBotFromSlot(slot);
@@ -863,6 +881,9 @@ public partial class DedicatedServerNode : Node
                     HandleClientHello(peer, br);
                     break;
 
+                case NetMsgType.C2S_RequestCarrierControl:
+                    if (SessionMode == ServerSessionMode.CarrierBattle) TryTransferCarrierControl(peer);
+                    break;
                 case NetMsgType.C2S_Input:
                     if ((_elimination == null || _elimination.Phase == RoomPhase.Playing) &&
                         _peerToSlot.TryGetValue(peer, out int slotIdx))
@@ -872,7 +893,7 @@ public partial class DedicatedServerNode : Node
                     }
                     break;
 
-                case NetMsgType.C2S_AircraftAppearance:
+                case NetMsgType.C2S_AircraftAppearance when SessionMode != ServerSessionMode.CarrierBattle:
                     _ = br.ReadInt32(); // The authenticated peer determines its own slot.
                     bool apex = br.ReadBoolean();
                     if (_peerToSlot.TryGetValue(peer, out int appearanceSlot) &&
@@ -887,7 +908,7 @@ public partial class DedicatedServerNode : Node
                     }
                     break;
 
-                case NetMsgType.C2S_ExclusiveAppearance:
+                case NetMsgType.C2S_ExclusiveAppearance when SessionMode != ServerSessionMode.CarrierBattle:
                     _ = br.ReadInt32();
                     byte exclusive = br.ReadByte();
                     if (exclusive == (byte)AircraftClassId.KittyNeon &&
@@ -903,7 +924,7 @@ public partial class DedicatedServerNode : Node
                     break;
 
                 case NetMsgType.C2S_RequestReplay:
-                    if (SessionMode == ServerSessionMode.Domination &&
+                    if ((SessionMode is ServerSessionMode.Domination or ServerSessionMode.CarrierBattle) &&
                         _peerToSlot.ContainsKey(peer) && _domSim != null && !_domSim.IsMatchActive)
                     {
                         GD.Print("[SERVER] Replay requested by authenticated client. Restarting match!");
@@ -936,7 +957,8 @@ public partial class DedicatedServerNode : Node
             return;
         }
 
-        string expectedVersion = _elimination == null ? NetProtocol.CurrentVersion : NetProtocol.EliminationVersion;
+        string expectedVersion = SessionMode == ServerSessionMode.CarrierBattle ? NetProtocol.CarrierVersion
+            : _elimination == null ? NetProtocol.CurrentVersion : NetProtocol.EliminationVersion;
         if (version != expectedVersion)
         {
             GD.Print("[SERVER] Rejected incompatible client version.");
@@ -1013,6 +1035,21 @@ public partial class DedicatedServerNode : Node
         if (!flagshipRoom && verified.ApprovedClassId == AircraftClassId.Titanclaw)
             verified = verified with { ApprovedClassId = AircraftClassId.FalconX, ApprovedAircraftCode = "falcon_x", FallbackApplied = true };
 
+        if (SessionMode != ServerSessionMode.CarrierBattle && verified.ApprovedClassId == AircraftClassId.Colossus)
+        {
+            peer.Send(0, NetProtocol.WriteJoinRejected("Colossus dùng trong chế độ Chiến hạm 4v4."), (int)ENetPacketPeer.FlagReliable);
+            peer.PeerDisconnectLater(1);
+            return;
+        }
+
+        if (SessionMode == ServerSessionMode.CarrierBattle && !string.IsNullOrEmpty(verified.PlayerId) &&
+            _slots.Any(slot => slot.HasHuman && slot.VerifiedPlayerId == verified.PlayerId && slot.SessionToken != sessionToken))
+        {
+            peer.Send(0, NetProtocol.WriteJoinRejected("Tài khoản này đã có người chơi trong trận."), (int)ENetPacketPeer.FlagReliable);
+            peer.PeerDisconnectLater(1);
+            return;
+        }
+
         // Clean up any zombie connection sharing the same SessionToken before reclaiming slot
         if (!string.IsNullOrWhiteSpace(sessionToken))
         {
@@ -1035,7 +1072,8 @@ public partial class DedicatedServerNode : Node
             }
         }
 
-        int chosenSlot = ChooseSlotForJoin(sessionToken);
+        int chosenSlot = SessionMode == ServerSessionMode.CarrierBattle
+            ? ChooseCarrierSlot(verified.ApprovedClassId == AircraftClassId.Colossus) : ChooseSlotForJoin(sessionToken);
         if (chosenSlot < 0)
         {
             int capacity = _elimination?.Capacity ?? MaxHumanSlots;
@@ -1047,6 +1085,11 @@ public partial class DedicatedServerNode : Node
 
         RoomSlot slot = _slots[chosenSlot];
         RemoveBotFromSlot(slot);
+        if (SessionMode == ServerSessionMode.CarrierBattle && chosenSlot % 4 == 0 && slot.HumanAircraft != null)
+        {
+            AttachCarrierCaptain(slot, peer, safeCallsign, sessionToken, playerAccountToken, verified);
+            return;
+        }
 
         ServerPlayerAircraft playerBody = new()
         {
@@ -1071,6 +1114,7 @@ public partial class DedicatedServerNode : Node
             };
             playerBody.IsPositionWeaponsSuppressed = EndlessAirspaceSimulation.IsInSafeLaunchZone;
         }
+        if (SessionMode == ServerSessionMode.CarrierBattle) ConfigureCarrierPilot(playerBody);
         AddChild(playerBody);
         playerBody.Initialize(_combatSim!, chosenSlot, slot.ActorId, slot.TeamId, safeCallsign, sessionToken, verified.ApprovedClassId);
         AircraftClassSpec joinSpec = _lockedMatchConfig.Get(verified.ApprovedClassId);
@@ -1083,6 +1127,10 @@ public partial class DedicatedServerNode : Node
         else if (SessionMode == ServerSessionMode.EndlessAirspace)
         {
             playerBody.BeginRunwayDeparture(LaunchAirfields.ForPlayer(chosenSlot));
+        }
+        else if (SessionMode == ServerSessionMode.CarrierBattle)
+        {
+            BoardCarrierPilot(playerBody);
         }
         else if (_domSim?.IsMatchActive == true)
         {
@@ -1179,13 +1227,18 @@ public partial class DedicatedServerNode : Node
         _peerToSlot.Remove(peer);
         RoomSlot slot = _slots[slotIdx];
         string oldCallsign = slot.Callsign;
+        if (SessionMode == ServerSessionMode.CarrierBattle && slotIdx % 4 == 0)
+        {
+            ReleaseCarrierCaptain(slot);
+            return;
+        }
         _humanActorIds.Remove(slot.ActorId);
         RecordRoomElimination(slot.ActorId, -1, "do rời phòng");
         if (_elimination != null && !_elimination.ContainsPilot(slot.ActorId)) _tokenLastSlot.Remove(slot.SessionToken);
 
         if (slot.HumanAircraft != null)
         {
-            if (SessionMode == ServerSessionMode.Domination && _domSim?.IsMatchActive == true)
+            if ((SessionMode is ServerSessionMode.Domination or ServerSessionMode.CarrierBattle) && _domSim?.IsMatchActive == true)
             {
                 CaptureSlotMatchParticipant(slot);
             }
@@ -1208,7 +1261,7 @@ public partial class DedicatedServerNode : Node
         slot.Callsign = string.Empty;
         slot.SessionToken = string.Empty;
 
-        RefreshBotFill();
+        if (SessionMode != ServerSessionMode.CarrierBattle) RefreshBotFill();
         BroadcastRoster();
         BroadcastRoomState();
         if (SessionMode == ServerSessionMode.EndlessAirspace && _endlessSim != null && _peerToSlot.Count > 0)
@@ -1392,7 +1445,8 @@ public partial class DedicatedServerNode : Node
             RedScore = fullSnap.RedScore,
             Outcome = fullSnap.Outcome,
             Zones = fullSnap.Zones,
-            Missiles = fullSnap.Missiles
+            Missiles = fullSnap.Missiles,
+            RocketCatalogVersion = fullSnap.RocketCatalogVersion
         };
 
         foreach (var kv in _peerToSlot)
@@ -1508,7 +1562,7 @@ public partial class DedicatedServerNode : Node
             for (int i = 0; i < _slots.Length; i++)
             {
                 RoomSlot s = _slots[i];
-                bool occupied = s.HasHuman || s.HasBot;
+                bool occupied = s.HumanAircraft != null || s.HasBot;
                 if (!occupied) continue;
                 active.Add(new SlotRosterEntry(
                     (byte)s.SlotIndex,
@@ -1525,7 +1579,7 @@ public partial class DedicatedServerNode : Node
         for (int i = 0; i < _slots.Length; i++)
         {
             RoomSlot s = _slots[i];
-            bool occupied = s.HasHuman || s.HasBot;
+            bool occupied = s.HumanAircraft != null || s.HasBot;
             arr[i] = new SlotRosterEntry(
                 (byte)s.SlotIndex,
                 (byte)s.TeamId,
@@ -1552,7 +1606,7 @@ public partial class DedicatedServerNode : Node
                 : (_domSim?.Outcome ?? MatchOutcome.InProgress)
         };
 
-        if (SessionMode == ServerSessionMode.Domination && _domSim != null)
+        if ((SessionMode is ServerSessionMode.Domination or ServerSessionMode.CarrierBattle) && _domSim != null)
         {
             snap.Zones = new ZoneNetState[_domSim.Zones.Count];
             for (int i = 0; i < _domSim.Zones.Count; i++)
@@ -1572,7 +1626,7 @@ public partial class DedicatedServerNode : Node
         for (int i = 0; i < _slots.Length; i++)
         {
             RoomSlot s = _slots[i];
-            if (s.HasHuman && s.HumanAircraft != null)
+            if (s.HumanAircraft != null)
             {
                 ServerPlayerAircraft p = s.HumanAircraft;
                 CombatantState cs = p.CombatState;
@@ -1594,6 +1648,7 @@ public partial class DedicatedServerNode : Node
                     BoostEnergy = p.Flight.BoostEnergy,
                     IsBoosting = p.Flight.IsBoosting,
                     Departure = p.Flight.Departure,
+                    CarrierBoarding = p.CarrierBoarding,
                     Titanclaw = cs.Titanclaw?.Timers,
                     Health = cs.Health,
                     Shield = cs.Shield,
@@ -1651,11 +1706,13 @@ public partial class DedicatedServerNode : Node
             {
                 if (m.Active)
                 {
-                    snap.Missiles.Add(new MissileNetState(m.Id, m.Position, m.Direction));
+                    if (snap.Missiles.Count == byte.MaxValue) break;
+                    snap.Missiles.Add(new MissileNetState(m.Id, m.Position, m.Direction, m.VisualAircraftClass, m.Age, m.VisualLaunchUp));
                 }
             }
         }
 
+        snap.RocketCatalogVersion = _rocketCatalogVersion;
         return snap;
     }
 }

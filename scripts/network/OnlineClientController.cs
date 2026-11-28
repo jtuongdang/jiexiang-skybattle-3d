@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Godot;
+using SkyBattle3D.Modes;
 using SkyBattle3D.Camera;
 using SkyBattle3D.Combat;
 using SkyBattle3D.Domination;
@@ -107,6 +108,7 @@ public partial class OnlineClientController : Node
     private bool _pendingResetPress;
     private bool _wasAliveLastSnap = true;
     private bool _serverDepartureActive;
+    public bool CarrierBoarding { get; private set; }
     private bool _forceSnapNextSnapshot;
     private string _roomCode = string.Empty;
     private int _spectatedSlot = -1;
@@ -161,6 +163,11 @@ public partial class OnlineClientController : Node
             }
         }
 
+        if (ActiveSessionMode == ServerSessionMode.CarrierBattle && @event.IsActionPressed("reset_flight"))
+        {
+            SendPacketToServer(0, [(byte)NetMsgType.C2S_RequestCarrierControl], (int)ENetPacketPeer.FlagReliable);
+            return;
+        }
         if (@event.IsActionPressed("fire_missile") &&
             (Input.MouseMode == Input.MouseModeEnum.Captured || DisplayServer.GetName() == "headless"))
         {
@@ -270,6 +277,7 @@ public partial class OnlineClientController : Node
         State = OnlineConnectionState.Disconnected;
         ServerSupportsLaser = false;
         ActiveSessionMode = ServerSessionMode.Domination;
+        CarrierBoarding = false;
         AssignedSlot = -1;
         AssignedActorId = -1;
         LatestServerTick = 0;
@@ -282,6 +290,7 @@ public partial class OnlineClientController : Node
         if (_domSim != null)
         {
             _domSim.AuthoritativeSimulation = true;
+            _domSim.CarrierBattleEnabled = false;
             _domSim.StopMatch();
         }
         if (_endlessSim != null)
@@ -394,6 +403,8 @@ public partial class OnlineClientController : Node
 
         SendPacketToServer(1, NetProtocol.WriteInput(pkt), (int)ENetPacketPeer.FlagUnsequenced);
 
+        if (CarrierBoarding) { _localPlayer.UpdateThrusterVisualsOnly(dt); return; }
+
         if (_serverDepartureActive)
         {
             if (_localPlayer.Config is { } config)
@@ -497,7 +508,8 @@ public partial class OnlineClientController : Node
                             PlayerCallsign,
                             _roomCode,
                             BackendEconomyClient.RequiresGoogleSignIn ? _joinTicket : BackendEconomyClient.PlayerToken,
-                            AircraftCatalog.Get(UserSettings.SelectedAircraft).CodeId,
+                            _customProtocolVersion == NetProtocol.CarrierVersion && LaunchContext.CarrierCaptainRequested
+                                ? CarrierDefinition.Code : AircraftCatalog.Get(UserSettings.SelectedAircraft).CodeId,
                             supportsTitanclaw: true,
                             supportsLaser: true);
                     peer?.Send(0, helloBytes, (int)ENetPacketPeer.FlagReliable);
@@ -657,7 +669,7 @@ public partial class OnlineClientController : Node
         if (_domSim != null)
         {
             _domSim.AuthoritativeSimulation = false;
-            if (ActiveSessionMode == ServerSessionMode.Domination)
+            if (ActiveSessionMode is ServerSessionMode.Domination or ServerSessionMode.CarrierBattle)
             {
                 _domSim.EnsureZonesInitialized();
             }
@@ -690,7 +702,7 @@ public partial class OnlineClientController : Node
 
         ApplyRosterUpdate(roster);
         ApplyWorldSnapshot(initialSnapshot, forceSnapLocal: true);
-        if (_localPlayer != null && string.IsNullOrEmpty(BackendEconomyClient.PlayerToken) && _localPlayer.SelectedClassId != AircraftClassId.Titanclaw)
+        if (_customProtocolVersion != NetProtocol.CarrierVersion && _localPlayer != null && string.IsNullOrEmpty(BackendEconomyClient.PlayerToken) && _localPlayer.SelectedClassId != AircraftClassId.Titanclaw)
         {
             byte[] appearance = UserSettings.SelectedAircraft == AircraftClassId.KittyNeon
                 ? NetProtocol.WriteExclusiveAppearance(true, AssignedSlot, (byte)AircraftClassId.KittyNeon)
@@ -836,8 +848,9 @@ public partial class OnlineClientController : Node
         }
 
         LatestServerTick = snap.ServerTick;
-        if (ActiveSessionMode == ServerSessionMode.Domination)
+        if (ActiveSessionMode is ServerSessionMode.Domination or ServerSessionMode.CarrierBattle)
         {
+            if (_domSim != null) _domSim.CarrierBattleEnabled = ActiveSessionMode == ServerSessionMode.CarrierBattle;
             _domSim?.ApplyNetworkState(snap.RemainingSeconds, snap.BlueScore, snap.RedScore, snap.Outcome, snap.Zones);
         }
 
@@ -859,13 +872,9 @@ public partial class OnlineClientController : Node
 
         if (_combatSim != null)
         {
-            var mList = new List<(int Id, Vector3 Pos, Vector3 Dir)>(snap.Missiles.Count);
-            foreach (MissileNetState m in snap.Missiles)
-            {
-                mList.Add((m.Id, m.Position, m.Direction));
-            }
-            _combatSim.SyncRemoteMissiles(mList);
+            _combatSim.SyncRemoteMissiles(snap.Missiles);
         }
+        _vfx?.ApplyOnlineRocketVersion(snap.RocketCatalogVersion);
         _vfx?.ApplyOnlineLaserSamples(snap.Lasers, ActiveConfigSnapshot);
     }
 
@@ -881,6 +890,7 @@ public partial class OnlineClientController : Node
         _wasAliveLastSnap = auth.IsAlive;
         bool wasDeparting = _serverDepartureActive;
         _serverDepartureActive = auth.IsAlive && auth.Departure.HasValue;
+        CarrierBoarding = auth.IsAlive && auth.CarrierBoarding;
 
         cs.IsAlive = auth.IsAlive;
         cs.Health = auth.Health;
@@ -925,7 +935,7 @@ public partial class OnlineClientController : Node
             return;
         }
 
-        if (!EnableClientPrediction || forceSnap || justRespawned || wasDeparting)
+        if (CarrierBoarding || !EnableClientPrediction || forceSnap || justRespawned || wasDeparting)
         {
             ApplyAuthoritativeFlight(auth, authBasis);
             _unackedInputs.Clear();

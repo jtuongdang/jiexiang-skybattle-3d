@@ -5,6 +5,7 @@ using Microsoft.Data.SqlClient;
 using SkyBattle3D.Api.Data;
 using SkyBattle3D.Api.Models;
 using SkyBattle3D.Api.Services;
+using SkyBattle3D.Rockets;
 
 const string checkDatabaseOption = "--check-db";
 const string migrateOnlyOption = "--migrate-only";
@@ -35,6 +36,7 @@ var dbOptions = DatabaseOptions.FromConfiguration(builder.Configuration, builder
 builder.Services.AddSingleton(dbOptions);
 builder.Services.AddSingleton<DbConnectionFactory>();
 builder.Services.AddSingleton<GameRepository>();
+builder.Services.AddSingleton<RocketRepository>();
 builder.Services.AddSingleton<AdminAuthService>();
 builder.Services.AddSingleton<ServerOperationsService>();
 builder.Services.AddSingleton<PlayerAuthSettings>();
@@ -81,6 +83,24 @@ app.UseForwardedHeaders();
 app.UseRateLimiter();
 app.UseDefaultFiles();
 app.UseStaticFiles();
+
+app.MapGet(RocketCatalog.CatalogPath, async (RocketRepository rockets, CancellationToken ct) =>
+    await rockets.GetCatalogAsync(null, ct) is { } catalog ? Results.Ok(catalog) : Results.NotFound());
+app.MapGet(RocketCatalog.CatalogPath + "/{version:int:min(1)}", async (int version, HttpContext ctx, RocketRepository rockets, CancellationToken ct) =>
+{
+    RocketCatalog? catalog = await rockets.GetCatalogAsync(version, ct);
+    if (catalog == null) return Results.NotFound();
+    ctx.Response.Headers.CacheControl = "public, max-age=86400, immutable";
+    return Results.Ok(catalog);
+});
+app.MapGet(RocketCatalog.AssetsPath + "/{hash}", async (string hash, HttpContext ctx, RocketRepository rockets, CancellationToken ct) =>
+{
+    byte[]? asset = await rockets.GetAssetAsync(hash, ct);
+    if (asset == null) return Results.NotFound();
+    ctx.Response.Headers.CacheControl = "public, max-age=31536000, immutable";
+    ctx.Response.Headers.XContentTypeOptions = "nosniff";
+    return Results.File(asset, "model/gltf-binary");
+});
 
 // Health check
 app.MapGet("/health", async (GameRepository repo, CancellationToken ct) =>
@@ -690,6 +710,45 @@ adminGroup.MapGet("/audit-logs", async (int? limit, GameRepository repo, Cancell
 {
     var logs = await repo.GetAuditLogsAsync(limit ?? 100, ct);
     return Results.Ok(new { items = logs });
+});
+
+adminGroup.MapPost("/rockets/assets", async (HttpContext ctx, RocketRepository rockets, CancellationToken ct) =>
+{
+    if (ctx.Request.ContentLength is not (>= 32 and <= RocketCatalog.MaxModelBytes) ||
+        !string.Equals(ctx.Request.ContentType, "application/octet-stream", StringComparison.OrdinalIgnoreCase))
+        return Results.BadRequest(new { message = "Gửi một file GLB dạng nhị phân, tối đa 4 MB." });
+    try
+    {
+        byte[] asset = new byte[(int)ctx.Request.ContentLength.Value];
+        await ctx.Request.Body.ReadExactlyAsync(asset, ct);
+        return Results.Ok(new { assetHash = await rockets.UploadAsync(asset, ct) });
+    }
+    catch (InvalidDataException error)
+    {
+        return Results.BadRequest(new { message = error.Message });
+    }
+    catch (EndOfStreamException)
+    {
+        return Results.BadRequest(new { message = "File GLB tải lên chưa đầy đủ." });
+    }
+});
+
+adminGroup.MapPut("/rockets/catalog", async (RocketCatalog input, HttpContext ctx, RocketRepository rockets,
+    GameRepository repo, CancellationToken ct) =>
+{
+    try
+    {
+        string admin = CurrentAdmin(ctx);
+        RocketCatalog? catalog = await rockets.PublishAsync(input, admin, ct);
+        if (catalog == null) return Results.Conflict(new { message = "Đã có bản cấu hình mới hơn. Tải lại trước khi lưu." });
+        await repo.RecordAuditAsync(admin, "PublishRocketCatalog", "RocketCatalog", catalog.Version.ToString(),
+            "Công bố cấu hình rocket", true, "Đã lưu cấu hình cho trận mới.", new { catalog.Version }, ClientIp(ctx), ct);
+        return Results.Ok(catalog);
+    }
+    catch (InvalidDataException error)
+    {
+        return Results.BadRequest(new { message = error.Message });
+    }
 });
 
 // Client routes fall back to the SPA. Requests for assets keep normal static-file handling and 404s.

@@ -572,6 +572,7 @@ public partial class HangarSceneController : Node3D
                 if (_camera != null) _camera.Fov = 48f;
             }
         }
+        if (_aircraftVisuals != null) _aircraftVisuals.Scale = Vector3.One * (spec.ClassId == AircraftClassId.Colossus ? .012f : 1f);
         UpdateFlagshipLaunchButton();
 
         if (_acTitleLabel != null)
@@ -801,7 +802,7 @@ public partial class HangarSceneController : Node3D
     internal void StartOnlineConnectionAttempt(string? customVersionOverride = null, (string Host, int Port)? testEndpoint = null)
     {
         if (!CanEnterGame || _accountBusy) return;
-        if (IsBackendSynced &&
+        if (!(_onlineTargetMode == ServerSessionMode.CarrierBattle && LaunchContext.CarrierCaptainRequested) && IsBackendSynced &&
             UserSettings.SelectedAircraft != AircraftClassId.Titanclaw &&
             !IsAircraftOwned(UserSettings.SelectedAircraft))
         {
@@ -812,6 +813,13 @@ public partial class HangarSceneController : Node3D
             return;
         }
         var (host, port) = testEndpoint ?? SkyBattleNetwork.Resolve(_onlineTargetMode);
+        if (_onlineTargetMode == ServerSessionMode.CarrierBattle)
+        {
+            LaunchContext.QueueOnlineMode(host, port, UserSettings.PilotCallsign, Guid.NewGuid().ToString("N"),
+                NetProtocol.CarrierVersion, PendingLaunchMode.CarrierOnline);
+            LaunchContext.TransitionViaLoading(GetTree(), LaunchContext.FlightScenePath, "ĐANG VÀO CHIẾN HẠM 4v4...");
+            return;
+        }
         string callsign = _pilotProfile?.Player.Callsign ?? _callsignInput?.Text ?? UserSettings.PilotCallsign;
         if (_onlineTargetMode == ServerSessionMode.Elimination)
         {
@@ -1682,6 +1690,10 @@ public partial class HangarSceneController : Node3D
             () => LaunchOfflineMode(PendingLaunchMode.FreeFlight));
 
         AddSectionTitle(_modePanel, "TRỰC TUYẾN");
+        AddModeButton(_modePanel, "BtnCarrierCaptain", "Chiến hạm 4v4 · Chỉ huy", "Lái Colossus · Laser · Ngư lôi",
+            () => { LaunchContext.CarrierCaptainRequested = true; OpenOnlineMode(ServerSessionMode.CarrierBattle); });
+        AddModeButton(_modePanel, "BtnCarrierPilot", "Chiến hạm 4v4 · Phi công", "Xuất kích từ tàu mẹ · SHIFT để cất cánh",
+            () => { LaunchContext.CarrierCaptainRequested = false; OpenOnlineMode(ServerSessionMode.CarrierBattle); });
         AddModeButton(_modePanel, "BtnDominationOnline", "Domination Online", "Chiếm cứ điểm 4v4",
             () => OpenOnlineMode(ServerSessionMode.Domination));
         AddModeButton(_modePanel, "BtnEndlessAirspace", "Endless Airspace", "Phiên mở · Tiếp tế và kiểm soát khu vực",
@@ -2057,11 +2069,12 @@ public partial class HangarSceneController : Node3D
         if (_roomCodeInput != null && isElimination) _roomCodeInput.Text = LaunchContext.RoomCode;
         if (_onlineTitleLabel != null)
         {
-            _onlineTitleLabel.Text = isElimination ? "Phòng riêng" : isEndless ? "Endless Airspace" : "Domination Online";
+            _onlineTitleLabel.Text = _onlineTargetMode == ServerSessionMode.CarrierBattle ? "Chiến hạm mẹ 4v4" : isElimination ? "Phòng riêng" : isEndless ? "Endless Airspace" : "Domination Online";
         }
         if (_onlineDescLabel != null)
         {
-            _onlineDescLabel.Text = isElimination ? "Nhập mã mời. Trận bắt đầu khi quản trị viên mở phòng." : isEndless
+            _onlineDescLabel.Text = _onlineTargetMode == ServerSessionMode.CarrierBattle
+                ? (LaunchContext.CarrierCaptainRequested ? "Chỉ huy Colossus · W/S lực đẩy · Chuột lái và lên/xuống · Chuột trái laser · Chuột phải ngư lôi" : "Phi công · SHIFT cất cánh từ tàu mẹ · Hồi sinh trong khoang") : isElimination ? "Nhập mã mời. Trận bắt đầu khi quản trị viên mở phòng." : isEndless
                 ? "Phiên mở liên tục trên Archipelago Frontier."
                 : "Không chiến trực tuyến theo đội.";
         }

@@ -40,6 +40,13 @@ public partial class DominationSimulation : Node
     private double _blueScoreExact;
     private double _redScoreExact;
 
+    public bool CarrierBattleEnabled { get; set; }
+    public void FinishCarrierBattle(MatchOutcome outcome)
+    {
+        if (!IsMatchActive || !CarrierBattleEnabled) return;
+        Outcome = outcome; IsMatchActive = false; MatchEnded?.Invoke(outcome);
+    }
+
     public bool IsMatchActive { get; private set; }
     public float RemainingSeconds { get; private set; } = 300.0f;
     public int BlueScore => (int)Math.Floor(_blueScoreExact);
@@ -165,7 +172,7 @@ public partial class DominationSimulation : Node
             return;
         }
 
-        StepZonesAndScoring(dt);
+        if (!CarrierBattleEnabled) StepZonesAndScoring(dt);
 
         RemainingSeconds = Mathf.Max(0.0f, RemainingSeconds - dt);
         if (RemainingSeconds <= 0.0f)

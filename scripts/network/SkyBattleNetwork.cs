@@ -12,6 +12,7 @@ internal static class SkyBattleNetwork
         {
             ServerSessionMode.EndlessAirspace => NetProtocol.DefaultEndlessPort,
             ServerSessionMode.Elimination => NetProtocol.DefaultEliminationPort,
+            ServerSessionMode.CarrierBattle => NetProtocol.CarrierPort,
             _ => NetProtocol.DefaultPort
         };
         string? overridePort = System.Environment.GetEnvironmentVariable("SKYBATTLE_GAME_PORT");

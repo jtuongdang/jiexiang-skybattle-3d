@@ -165,6 +165,8 @@ public sealed class BulletInstance
 public sealed class MissileInstance
 {
     public int Id { get; init; }
+    public int VisualAircraftClass { get; init; } = -1;
+    public Vector3 VisualLaunchUp { get; init; }
     public int OwnerId { get; init; }
     public int TeamId { get; init; }
     public int TargetActorId { get; set; }

@@ -90,6 +90,8 @@ public partial class FlightHud : CanvasLayer
     private ProgressBar? _objectiveProgressBar;
 
     // Domination Top-Center Scoreboard & A/B/C Strip
+    private Label? _teamModeTitle;
+    private Control? _captureZoneStrip;
     private Control? _dominationTopBar;
     private Label? _blueScoreLabel;
     private Label? _matchClockLabel;
@@ -369,7 +371,8 @@ public partial class FlightHud : CanvasLayer
                     : (isFfa
                         ? "ĐẤU TỰ DO"
                         : (_aircraft.TeamId == DominationSimulation.TeamRed ? "ĐỘI ĐỎ" : "ĐỘI XANH")));
-            _topLeftHeaderLabel.Text = _aircraft.DisplayName.ToUpperInvariant();
+            _topLeftHeaderLabel.Text = _onlineClient?.CarrierBoarding == true
+                ? "TRÊN TÀU MẸ · SHIFT CẤT CÁNH" : _aircraft.DisplayName.ToUpperInvariant();
             _pilotTeamLabel!.Text = teamLabel;
             _aircraftIcon!.Kind = _aircraft.SelectedClassId == AircraftClassId.Titanclaw
                 ? HudIconKind.Titanclaw : HudIconKind.Aircraft;
@@ -648,6 +651,7 @@ public partial class FlightHud : CanvasLayer
 
     private void UpdateDominationScoreboardAndRadar()
     {
+        bool inCarrier = _onlineClient?.ActiveSessionMode == ServerSessionMode.CarrierBattle;
         bool inDomination = _trainingDirector != null &&
             (_trainingDirector.SessionMode == GameSessionMode.DominationActive ||
              _trainingDirector.SessionMode == GameSessionMode.DominationCompleted ||
@@ -666,6 +670,8 @@ public partial class FlightHud : CanvasLayer
         bool inEndless = _trainingDirector != null &&
             _trainingDirector.SessionMode == GameSessionMode.OnlineEndlessActive;
 
+        if (_teamModeTitle != null) _teamModeTitle.Text = inCarrier ? "CHIẾN HẠM 4v4" : "CHIẾM CỨ ĐIỂM";
+        if (_captureZoneStrip != null) _captureZoneStrip.Visible = !inCarrier;
         bool showRadar = inDomination || inFfa || inTdm || inSurvival || inEndless || (_trainingDirector?.SessionMode == GameSessionMode.TrainingActive);
 
         if (_dominationTopBar != null)
@@ -789,7 +795,24 @@ public partial class FlightHud : CanvasLayer
             }
         }
 
-        if (inDomination && _domSim != null && _aircraft != null)
+        if (inCarrier && _combatSim != null)
+        {
+            foreach (var actor in _combatSim.Actors.Values)
+            {
+                if (actor.CombatState.AircraftClass != AircraftClassId.Colossus) continue;
+                var label = actor.TeamId == 1 ? _blueScoreLabel : _redScoreLabel;
+                if (label != null) label.Text = $"{actor.CombatState.Health / actor.CombatState.MaxHealth * 100:F0}%";
+            }
+            int seconds = Mathf.CeilToInt(_domSim?.RemainingSeconds ?? 0);
+            if (_matchClockLabel != null) _matchClockLabel.Text = $"{seconds / 60:00}:{seconds % 60:00}";
+            if (_localZoneHintLabel != null)
+            {
+                _localZoneHintLabel.Visible = true;
+                _localZoneHintLabel.Text = _onlineClient?.CarrierBoarding == true ? "SHIFT · XUẤT KÍCH"
+                    : "PHÁ HỦY TÀU MẸ ĐỐI PHƯƠNG · R TIẾP QUẢN TÀU MẸ KHI TRỐNG";
+            }
+        }
+        if (inDomination && !inCarrier && _domSim != null && _aircraft != null)
         {
             if (_blueScoreLabel != null) _blueScoreLabel.Text = $"{_domSim.BlueScore:000}";
             if (_redScoreLabel != null) _redScoreLabel.Text = $"{_domSim.RedScore:000}";
@@ -839,7 +862,7 @@ public partial class FlightHud : CanvasLayer
             _radarControl.PlayerPos = _aircraft.GlobalPosition;
             Vector3 fwd = (-_aircraft.GlobalBasis.Z).Normalized();
             _radarControl.PlayerHeadingRad = Mathf.Atan2(fwd.X, -fwd.Z);
-            _radarControl.Zones = inDomination && _domSim != null ? _domSim.Zones : null;
+            _radarControl.Zones = inDomination && !inCarrier && _domSim != null ? _domSim.Zones : null;
             _radarControl.EndlessSim = inEndless ? _endlessSim : null;
             _radarControl.Actors = _combatSim?.Actors;
             _radarControl.PlayerActorId = _aircraft.ActorId;
@@ -1048,7 +1071,7 @@ public partial class FlightHud : CanvasLayer
         Vector3 camForward = (-cam.GlobalBasis.Z).Normalized();
 
         // Project 3D Capture Zone Waypoint Icons when in Domination (Offline or Online)
-        if (_domSim != null &&
+        if (_domSim != null && _onlineClient?.ActiveSessionMode != ServerSessionMode.CarrierBattle &&
             (_trainingDirector?.SessionMode == GameSessionMode.DominationActive ||
              _trainingDirector?.SessionMode == GameSessionMode.OnlineDominationActive))
         {

@@ -247,6 +247,13 @@ public partial class ChaseCamera : Node3D
         Vector3 forward = (-followBasis.Z).Normalized();
         Vector3 up = followBasis.Y.Normalized();
 
+        bool carrier = target is PlayerAircraft pilotCarrier && pilotCarrier.SelectedClassId == AircraftClassId.Colossus
+            || target is SkyBattle3D.Network.RemoteAircraftProxy remoteCarrier && remoteCarrier.AppearanceClass == AircraftClassId.Colossus;
+        if (carrier)
+        {
+            Vector3 origin = aircraftOrigin - forward * 660 + Vector3.Up * 180;
+            return new Transform3D(Basis.LookingAt(aircraftOrigin + Vector3.Up * 25 - origin, Vector3.Up), origin);
+        }
         float totalDistance = (FollowDistance + extraPullback) * (flagship ? 3.0f : 1f);
         Vector3 camOrigin = aircraftOrigin - forward * totalDistance + up * FollowHeight * (flagship ? 3.2f : 1f);
         Vector3 lookTarget = aircraftOrigin + forward * LookAheadDistance + up * LookAboveNoseOffset;

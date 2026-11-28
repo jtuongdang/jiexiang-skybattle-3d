@@ -3,6 +3,7 @@ using Godot;
 using SkyBattle3D.Camera;
 using SkyBattle3D.Flight;
 using SkyBattle3D.Network;
+using SkyBattle3D.Rockets;
 
 namespace SkyBattle3D.Combat;
 
@@ -51,7 +52,6 @@ public partial class CombatVfxManager : Node3D
     private MultiMeshInstance3D? _playerTracerMm;
     private MultiMeshInstance3D? _enemyTracerMm;
     private MeshInstance3D? _playerShieldBubble;
-    private readonly Dictionary<int, Node3D> _missileNodes = new();
     private readonly List<TransientBurst> _bursts = new(64);
     private readonly List<SmokePuffItem> _smokePuffs = new(128);
     private readonly Dictionary<int, OnlineLaserVisual> _onlineLasers = new();
@@ -75,6 +75,7 @@ public partial class CombatVfxManager : Node3D
 
         SetupSharedMeshes();
         SetupPlayerShieldBubble();
+        PrepareRocketVisuals();
 
         if (_sim != null)
         {
@@ -109,11 +110,8 @@ public partial class CombatVfxManager : Node3D
             laser.Weapon.QueueFree();
         }
         _onlineLasers.Clear();
-        foreach (Node3D node in _missileNodes.Values)
-        {
-            if (IsInstanceValid(node)) node.QueueFree();
-        }
-        _missileNodes.Clear();
+        ResetMissileVisuals();
+        if (_sim?.AuthoritativeSimulation == true) _rocketCatalogRequest = RocketSources.FetchCatalogAsync(null);
 
         foreach (TransientBurst b in _bursts)
         {
@@ -382,88 +380,6 @@ public partial class CombatVfxManager : Node3D
 
         _playerTracerMm.Multimesh.VisibleInstanceCount = pCount;
         _enemyTracerMm.Multimesh.VisibleInstanceCount = eCount;
-    }
-
-    private void UpdateMissileVisualsAndTrails(float dt)
-    {
-        if (_sim == null)
-        {
-            return;
-        }
-
-        _missileSmokeTimer += dt;
-        bool emitSmokeNow = _missileSmokeTimer >= 0.035f;
-        if (emitSmokeNow)
-        {
-            _missileSmokeTimer = 0.0f;
-        }
-
-        HashSet<int> aliveIds = new();
-        foreach (MissileInstance m in _sim.ActiveMissiles)
-        {
-            if (!m.Active)
-            {
-                continue;
-            }
-
-            aliveIds.Add(m.Id);
-            if (!_missileNodes.TryGetValue(m.Id, out Node3D? node))
-            {
-                node = CreateMissileVisualNode();
-                _missileNodes[m.Id] = node;
-                AddChild(node);
-            }
-
-            Vector3 up = Mathf.Abs(m.Direction.Dot(Vector3.Up)) > 0.96f ? Vector3.Right : Vector3.Up;
-            node.GlobalTransform = new Transform3D(Basis.LookingAt(m.Direction, up), m.Position);
-
-            if (emitSmokeNow && _smokePuffs.Count < 110)
-            {
-                SpawnSmokePuff(
-                    m.Position - m.Direction * 1.4f,
-                    Vector3.Up * 1.8f,
-                    startScale: 0.65f,
-                    endScale: 2.6f,
-                    lifetime: 0.72f,
-                    new Color(0.86f, 0.88f, 0.92f, 0.46f));
-            }
-        }
-
-        List<int>? staleIds = null;
-        foreach (int existingId in _missileNodes.Keys)
-        {
-            if (!aliveIds.Contains(existingId))
-            {
-                staleIds ??= new List<int>();
-                staleIds.Add(existingId);
-            }
-        }
-
-        if (staleIds != null)
-        {
-            foreach (int id in staleIds)
-            {
-                if (_missileNodes.TryGetValue(id, out Node3D? n) && IsInstanceValid(n))
-                {
-                    n.QueueFree();
-                }
-                _missileNodes.Remove(id);
-            }
-        }
-    }
-
-    private Node3D CreateMissileVisualNode()
-    {
-        Node3D root = new() { Name = "MissileVisual" };
-        MeshInstance3D body = new()
-        {
-            Mesh = _missileBodyMesh,
-            MaterialOverride = _missileMat,
-            RotationDegrees = new Vector3(-90.0f, 0.0f, 0.0f),
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-        };
-        root.AddChild(body);
-        return root;
     }
 
     private void OnGunShotFired(int shooterId, Vector3 _pos, Vector3 _vel)

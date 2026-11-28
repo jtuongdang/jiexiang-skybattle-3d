@@ -31,6 +31,8 @@ public partial class ServerPlayerAircraft : CharacterBody3D, ICombatActor
     public System.Func<ServerPlayerAircraft, Transform3D>? CustomSpawnLocator { get; set; }
     public System.Func<Vector3, bool>? IsPositionWeaponsSuppressed { get; set; }
     public bool AllowManualReset { get; set; } = true;
+    internal bool CarrierBoarding { get; set; }
+    internal System.Func<ServerPlayerAircraft, float, InputButtons, bool>? CarrierFlightStep { get; set; }
     public bool SupportsOnlineLaser { get; init; }
     internal TrainingLaserSpec? OnlineLaserSpec { get; private set; }
     internal LaserBeamSample? OnlineLaserSample { get; private set; }
@@ -62,7 +64,12 @@ public partial class ServerPlayerAircraft : CharacterBody3D, ICombatActor
         CollisionMask = CombatSimulation.FlightCollisionMask;
         MotionMode = MotionModeEnum.Floating;
 
-        if (classId == AircraftClassId.Titanclaw)
+        if (classId == AircraftClassId.Colossus)
+        {
+            CarrierDefinition.AddCollision(this);
+            AllowManualReset = false;
+        }
+        else if (classId == AircraftClassId.Titanclaw)
         {
             AircraftClassSpec spec = AircraftCatalog.Get(classId);
             Config = spec.BuildFlightConfig();
@@ -114,6 +121,14 @@ public partial class ServerPlayerAircraft : CharacterBody3D, ICombatActor
         Velocity = Flight.Velocity;
     }
 
+    internal void ResetInputSequence()
+    {
+        if (ApprovedClassId == AircraftClassId.Colossus) Flight.Throttle = 0;
+        LastAcceptedInputSeq = 0; _latestSample = default;
+        _latestButtons = _previousButtons = InputButtons.None;
+        ResetOnlineLaser();
+    }
+
     public bool AcceptClientInput(in ClientInputPacket pkt)
     {
         // Drop duplicate or out-of-order packets
@@ -156,6 +171,7 @@ public partial class ServerPlayerAircraft : CharacterBody3D, ICombatActor
     public void StepServerTick(float dt, bool weaponsAllowed)
     {
         _timeSinceInput += dt;
+        if (_timeSinceInput > .5f) { _latestSample = default; _latestButtons = InputButtons.None; }
         if (!CombatState.IsAlive)
         {
             _previousButtons = _latestButtons;
@@ -164,6 +180,8 @@ public partial class ServerPlayerAircraft : CharacterBody3D, ICombatActor
 
         InputButtons justPressed = _latestButtons & ~_previousButtons;
         _previousButtons = _latestButtons;
+
+        if (CarrierFlightStep?.Invoke(this, dt, _latestButtons) == true) return;
 
         if (Flight.Departure is { } departure)
         {
@@ -225,6 +243,13 @@ public partial class ServerPlayerAircraft : CharacterBody3D, ICombatActor
             bool gunHeld = (_latestButtons & InputButtons.FireGun) != 0;
             if (OnlineLaserSpec is { } laser && _laserRay != null)
             {
+                if (ApprovedClassId == AircraftClassId.Colossus)
+                {
+                    Vector3 aim = -GlobalBasis.Z + Vector3.Up * _latestSample.PitchInput * .8f;
+                    if (_combatSim.GetActor(CombatState.CandidateTargetId) is { } target)
+                        aim = (target.CombatPosition - _laserRay.GlobalPosition).Normalized();
+                    _laserRay.LookAt(_laserRay.GlobalPosition + aim, Vector3.Up);
+                }
                 StepOnlineLaser(laser, _laserRay, gunHeld && _timeSinceInput <= 0.25f, dt);
             }
             else if (gunHeld)
@@ -237,6 +262,8 @@ public partial class ServerPlayerAircraft : CharacterBody3D, ICombatActor
 
     private void StepOnlineLaser(TrainingLaserSpec spec, RayCast3D ray, bool held, float dt)
     {
+        if (ApprovedClassId == AircraftClassId.Colossus && held && _laserCycle.Phase == LaserFirePhase.Idle)
+            _laserCycle.Reset();
         LaserFirePhase previous = _laserCycle.Phase;
         float damageTime = _laserCycle.Step(held, dt, spec.ChargeSeconds, spec.MaxDurationSeconds);
         LaserFirePhase phase = _laserCycle.Phase;
@@ -253,7 +280,7 @@ public partial class ServerPlayerAircraft : CharacterBody3D, ICombatActor
         }
 
         Vector3 origin = ray.GlobalPosition;
-        Vector3 endpoint = origin - GlobalBasis.Z.Normalized() * spec.MaxRangeMeters;
+        Vector3 endpoint = origin - ray.GlobalBasis.Z.Normalized() * spec.MaxRangeMeters;
         Vector3 normal = Vector3.Zero;
         if (phase == LaserFirePhase.Firing || damageTime > 0f)
         {

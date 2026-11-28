@@ -142,10 +142,11 @@ public static class DatabaseMigrator
             await createMig.ExecuteNonQueryAsync(ct);
         }
 
-        foreach (string migrationId in new[] { "001_InitialSchema", "002_GooglePlayers", "003_PlayerDevices", "004_TrainingLaserStats" })
+        foreach (string migrationId in new[] { "001_InitialSchema", "002_GooglePlayers", "003_PlayerDevices", "004_TrainingLaserStats", "005_RocketCatalog" })
             await ApplyMigrationAsync(db, conn, migrationsTable, migrationId, logger, ct);
 
         await SeedDefaultsAsync(db, conn, logger, ct);
+        await RocketRepository.SeedAsync(db, conn, ct);
     }
 
     private static async Task ApplyMigrationAsync(

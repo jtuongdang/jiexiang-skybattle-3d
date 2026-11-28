@@ -13,7 +13,8 @@ public enum ServerSessionMode : byte
 {
     Domination = 0,
     EndlessAirspace = 1,
-    Elimination = 2
+    Elimination = 2,
+    CarrierBattle = 3
 }
 
 public enum NetMsgType : byte
@@ -24,6 +25,7 @@ public enum NetMsgType : byte
     C2S_LeaveRoom = 4,
     C2S_AircraftAppearance = 5,
     C2S_ExclusiveAppearance = 6,
+    C2S_RequestCarrierControl = 7,
 
     S2C_Welcome = 10,
     S2C_JoinRejected = 11,
@@ -124,12 +126,16 @@ public sealed class ActorNetState
     public ushort Deaths;
     public TitanclawReactorSnapshot? Titanclaw;
     public RunwayDeparture? Departure;
+    public bool CarrierBoarding;
 }
 
 public readonly record struct MissileNetState(
     int Id,
     Vector3 Position,
-    Vector3 Direction);
+    Vector3 Direction,
+    int VisualAircraftClass = -1,
+    float VisualAge = float.PositiveInfinity,
+    Vector3 VisualLaunchUp = default);
 
 public sealed class WorldSnapshotPacket
 {
@@ -142,6 +148,7 @@ public sealed class WorldSnapshotPacket
     public List<ActorNetState> Actors = new(8);
     public List<MissileNetState> Missiles = new(16);
     public List<LaserBeamSample> Lasers = new();
+    public int RocketCatalogVersion;
 }
 
 /// <summary>
@@ -151,6 +158,8 @@ public static class NetProtocol
 {
     public const string CurrentVersion = "SB3D-M05-V1";
     public const string EliminationVersion = "SB3D-ELIMINATION-V1";
+    public const string CarrierVersion = "SB3D-CARRIER-V1";
+    public const int CarrierPort = 7782;
     public const int DefaultPort = 7777;
     public const int DefaultEndlessPort = 7780;
     public const int DefaultEliminationPort = 7781;
@@ -754,7 +763,8 @@ public static class NetProtocol
             if (actor.Titanclaw.HasValue) flagships++;
             if (actor.Departure.HasValue) departures++;
         }
-        if (flagships == 0 && departures == 0 && s.Lasers.Count == 0) return;
+        bool rocketVisuals = s.RocketCatalogVersion > 0 || s.Missiles.Count > 0 || s.Actors.Exists(actor => actor.CarrierBoarding);
+        if (flagships == 0 && departures == 0 && s.Lasers.Count == 0 && !rocketVisuals) return;
         bw.Write((byte)flagships);
         for (int index = 0; index < s.Actors.Count; index++)
         {
@@ -768,7 +778,7 @@ public static class NetProtocol
             bw.Write(t.SingularityCooldown);
         }
 
-        if (departures == 0 && s.Lasers.Count == 0) return;
+        if (departures == 0 && s.Lasers.Count == 0 && !rocketVisuals) return;
         bw.Write((byte)departures);
         for (int index = 0; index < s.Actors.Count; index++)
         {
@@ -778,7 +788,7 @@ public static class NetProtocol
             bw.Write(departure.Lane);
             bw.Write(departure.ElapsedSeconds);
         }
-        if (s.Lasers.Count == 0) return;
+        if (s.Lasers.Count == 0 && !rocketVisuals) return;
         bw.Write((byte)s.Lasers.Count);
         foreach (LaserBeamSample beam in s.Lasers)
         {
@@ -788,6 +798,27 @@ public static class NetProtocol
             WriteVec3(bw, beam.Origin);
             WriteVec3(bw, beam.Endpoint);
             WriteVec3(bw, beam.Normal);
+        }
+        if (rocketVisuals)
+        {
+            bw.Write(s.RocketCatalogVersion);
+            foreach (MissileNetState missile in s.Missiles)
+            {
+                bool atLaunch = missile.VisualAge < 0.12f && missile.VisualLaunchUp.LengthSquared() > 0.5f;
+                bw.Write((byte)((missile.VisualAircraftClass + 1) | (atLaunch ? 0x80 : 0)));
+                if (atLaunch)
+                {
+                    bw.Write((byte)Mathf.RoundToInt(missile.VisualAge * 1000));
+                    WriteVec3(bw, missile.VisualLaunchUp);
+                }
+            }
+        }
+        // Optional carrier boarding bits follow the complete rocket extension.
+        if (s.Actors.Exists(actor => actor.CarrierBoarding))
+        {
+            bw.Write((byte)0xC4);
+            bw.Write((byte)s.Actors.Count);
+            foreach (var actor in s.Actors) bw.Write(actor.CarrierBoarding);
         }
     }
 
@@ -886,6 +917,23 @@ public static class NetProtocol
             for (int i = 0; i < lasers; i++)
                 s.Lasers.Add(new LaserBeamSample(br.ReadInt32(), (LaserFirePhase)br.ReadByte(), br.ReadSingle(),
                     ReadVec3(br), ReadVec3(br), ReadVec3(br)));
+        }
+        if (br.BaseStream.Position < br.BaseStream.Length)
+        {
+            s.RocketCatalogVersion = br.ReadInt32();
+            for (int i = 0; i < s.Missiles.Count; i++)
+            {
+                int visual = br.ReadByte();
+                s.Missiles[i] = s.Missiles[i] with { VisualAircraftClass = (visual & 0x7f) - 1 };
+                if ((visual & 0x80) != 0)
+                    s.Missiles[i] = s.Missiles[i] with { VisualAge = br.ReadByte() / 1000f, VisualLaunchUp = ReadVec3(br) };
+            }
+        }
+        if (br.BaseStream.Position < br.BaseStream.Length)
+        {
+            if (br.ReadByte() != 0xC4 || br.ReadByte() != s.Actors.Count)
+                throw new InvalidDataException("Invalid carrier boarding snapshot.");
+            foreach (var actor in s.Actors) actor.CarrierBoarding = br.ReadBoolean();
         }
         return s;
     }

@@ -1,0 +1,350 @@
+{
+  "version": 0,
+  "rockets": [
+    {
+      "id": "aether-viper",
+      "name": "Aether Viper",
+      "assetHash": "e00f05df17b73fa3831693511e6220549e3a40ef6cf818779a99814a8593e06c",
+      "builtInFile": "01_Aether_Viper.glb",
+      "enabled": true,
+      "scale": 0.66,
+      "rotation": {
+        "x": 0,
+        "y": 180,
+        "z": 0
+      },
+      "offset": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "effects": {
+        "color": "#56E6FF",
+        "glow": 1.4,
+        "smoke": true
+      }
+    },
+    {
+      "id": "iron-siege",
+      "name": "Iron Siege",
+      "assetHash": "eade35855caf1314f5235d497488a2853fee8952b1998a2d76b5c6fdfd1ee4ee",
+      "builtInFile": "02_Iron_Siege.glb",
+      "enabled": true,
+      "scale": 0.67,
+      "rotation": {
+        "x": 0,
+        "y": 180,
+        "z": 0
+      },
+      "offset": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "effects": {
+        "color": "#FF9A44",
+        "glow": 1.4,
+        "smoke": true
+      }
+    },
+    {
+      "id": "phantom-x",
+      "name": "Phantom X",
+      "assetHash": "780fe08485c1640ed39deae5e857503adbdfe43ec8a00d6207ca39dc5a0b879f",
+      "builtInFile": "03_Phantom_X.glb",
+      "enabled": true,
+      "scale": 0.65,
+      "rotation": {
+        "x": 0,
+        "y": 180,
+        "z": 0
+      },
+      "offset": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "effects": {
+        "color": "#B892FF",
+        "glow": 1.4,
+        "smoke": true
+      }
+    },
+    {
+      "id": "silver-lancer",
+      "name": "Silver Lancer",
+      "assetHash": "a550c9d87448fcf667f36df23fead8e672af38fe80e6e8a9ba01915707db7f9b",
+      "builtInFile": "04_Silver_Lancer.glb",
+      "enabled": true,
+      "scale": 0.65,
+      "rotation": {
+        "x": 0,
+        "y": 180,
+        "z": 0
+      },
+      "offset": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "effects": {
+        "color": "#82CBFF",
+        "glow": 1.4,
+        "smoke": true
+      }
+    },
+    {
+      "id": "titan-heavy",
+      "name": "Titan Heavy",
+      "assetHash": "7f73f499db63e6d672839cfb67338b3594b402c4f9ebb755ae2df4518c898fc8",
+      "builtInFile": "05_Titan_Heavy.glb",
+      "enabled": true,
+      "scale": 0.7,
+      "rotation": {
+        "x": 0,
+        "y": 180,
+        "z": 0
+      },
+      "offset": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "effects": {
+        "color": "#FF7941",
+        "glow": 1.4,
+        "smoke": true
+      }
+    }
+  ],
+  "weapons": [
+    {
+      "classId": 0,
+      "defaultRocketId": "silver-lancer",
+      "allowedRocketIds": [
+        "silver-lancer"
+      ],
+      "mount": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "scale": 1,
+      "effects": null
+    },
+    {
+      "classId": 1,
+      "defaultRocketId": "aether-viper",
+      "allowedRocketIds": [
+        "aether-viper"
+      ],
+      "mount": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "scale": 1,
+      "effects": null
+    },
+    {
+      "classId": 2,
+      "defaultRocketId": "iron-siege",
+      "allowedRocketIds": [
+        "iron-siege"
+      ],
+      "mount": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "scale": 1,
+      "effects": null
+    },
+    {
+      "classId": 3,
+      "defaultRocketId": "phantom-x",
+      "allowedRocketIds": [
+        "phantom-x"
+      ],
+      "mount": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "scale": 1,
+      "effects": null
+    },
+    {
+      "classId": 4,
+      "defaultRocketId": "silver-lancer",
+      "allowedRocketIds": [
+        "silver-lancer"
+      ],
+      "mount": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "scale": 1,
+      "effects": null
+    },
+    {
+      "classId": 5,
+      "defaultRocketId": "aether-viper",
+      "allowedRocketIds": [
+        "aether-viper"
+      ],
+      "mount": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "scale": 1,
+      "effects": null
+    },
+    {
+      "classId": 6,
+      "defaultRocketId": "iron-siege",
+      "allowedRocketIds": [
+        "iron-siege"
+      ],
+      "mount": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "scale": 1,
+      "effects": null
+    },
+    {
+      "classId": 7,
+      "defaultRocketId": "phantom-x",
+      "allowedRocketIds": [
+        "phantom-x"
+      ],
+      "mount": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "scale": 1,
+      "effects": null
+    },
+    {
+      "classId": 8,
+      "defaultRocketId": "aether-viper",
+      "allowedRocketIds": [
+        "aether-viper"
+      ],
+      "mount": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "scale": 1,
+      "effects": null
+    },
+    {
+      "classId": 9,
+      "defaultRocketId": "phantom-x",
+      "allowedRocketIds": [
+        "phantom-x"
+      ],
+      "mount": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "scale": 1,
+      "effects": null
+    },
+    {
+      "classId": 10,
+      "defaultRocketId": "titan-heavy",
+      "allowedRocketIds": [
+        "titan-heavy"
+      ],
+      "mount": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "scale": 1,
+      "effects": null
+    },
+    {
+      "classId": 11,
+      "defaultRocketId": "aether-viper",
+      "allowedRocketIds": [
+        "aether-viper"
+      ],
+      "mount": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "scale": 1,
+      "effects": null
+    },
+    {
+      "classId": 12,
+      "defaultRocketId": "titan-heavy",
+      "allowedRocketIds": [
+        "titan-heavy"
+      ],
+      "mount": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "scale": 1,
+      "effects": null
+    },
+    {
+      "classId": 13,
+      "defaultRocketId": "silver-lancer",
+      "allowedRocketIds": [
+        "silver-lancer"
+      ],
+      "mount": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "scale": 1,
+      "effects": null
+    },
+    {
+      "classId": 14,
+      "defaultRocketId": "iron-siege",
+      "allowedRocketIds": [
+        "iron-siege"
+      ],
+      "mount": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "scale": 1,
+      "effects": null
+    },
+    {
+      "classId": 15,
+      "defaultRocketId": "titan-heavy",
+      "allowedRocketIds": [
+        "titan-heavy"
+      ],
+      "mount": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "scale": 1.5,
+      "effects": {
+        "color": "#67E9FF",
+        "glow": 2.2,
+        "smoke": true
+      }
+    }
+  ]
+}

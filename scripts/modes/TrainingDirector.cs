@@ -207,6 +207,16 @@ public partial class TrainingDirector : Node
                 case PendingLaunchMode.Survival:
                     StartSurvivalMatch(captureMouse: true);
                     break;
+                case PendingLaunchMode.CarrierOnline:
+                    OpenOnlineLobby();
+                    if (_onlineClient != null)
+                    {
+                        _onlineClient.SessionToken = LaunchContext.OnlineSessionToken;
+                        _onlineClient.ConnectToRoom(LaunchContext.OnlineHost, LaunchContext.OnlinePort,
+                            LaunchContext.OnlineCallsign, NetProtocol.CarrierVersion);
+                    }
+                    break;
+
                 case PendingLaunchMode.DominationOnline:
                 case PendingLaunchMode.EndlessOnline:
                 case PendingLaunchMode.EliminationOnline:
@@ -551,6 +561,8 @@ public partial class TrainingDirector : Node
             _player.SuppressNextClickFire();
             _player.SetSpawnTransform(FreeFlightSpawnTransform);
             _player.ResetToSpawn("CHẾ ĐỘ BAY TỰ DO — SẴN SÀNG");
+            if (captureMouse && _player.SelectedClassId != AircraftClassId.Colossus)
+                _player.BeginRunwayDeparture(LaunchAirfields.ForPlayer(0));
         }
 
         if (captureMouse && DisplayServer.GetName() != "headless")
@@ -638,6 +650,8 @@ public partial class TrainingDirector : Node
             _player.SuppressNextClickFire();
             _player.SetSpawnTransform(TrainingSpawnTransform);
             _player.ResetToSpawn("BẮT ĐẦU TRAINING OFFLINE");
+            if (captureMouse && _player.SelectedClassId != AircraftClassId.Colossus)
+                _player.BeginRunwayDeparture(LaunchAirfields.ForPlayer(0));
         }
 
         if (captureMouse && DisplayServer.GetName() != "headless")

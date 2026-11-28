@@ -94,9 +94,22 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
     {
         SetTrainingLaser(spec.TrainingLaser);
         bool wasFlagship = SelectedClassId == AircraftClassId.Titanclaw;
+        CollisionMask = spec.ClassId == AircraftClassId.Colossus ? 9u : CombatSimulation.FlightCollisionMask;
         SelectedClassId = spec.ClassId;
         bool flagship = spec.ClassId == AircraftClassId.Titanclaw;
-        if (wasFlagship != flagship) ApplyFlagshipCollision(flagship);
+        if (GetNodeOrNull("CarrierHull") != null && spec.ClassId != AircraftClassId.Colossus)
+        {
+            foreach (Node child in GetChildren())
+                if (child.Name.ToString().StartsWith("Carrier")) { RemoveChild(child); child.QueueFree(); }
+        }
+        if (spec.ClassId == AircraftClassId.Colossus)
+        {
+            if (GetNodeOrNull("CarrierHull") == null) CarrierDefinition.AddCollision(this);
+            GetNode<CollisionShape3D>("FuselageCollision").Disabled = true;
+            GetNode<CollisionShape3D>("WingsCollision").Disabled = true;
+        }
+        else if (wasFlagship != flagship || GetNode<CollisionShape3D>("FuselageCollision").Disabled)
+            ApplyFlagshipCollision(flagship);
         Config = spec.BuildFlightConfig(InvertVerticalAxis);
         float invuln = _combatSim?.Config.SpawnInvulnerabilitySeconds ?? 1.8f;
         CombatState.ApplyAircraftSpec(spec, invuln, clearStats: false);

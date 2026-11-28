@@ -52,7 +52,7 @@ public partial class FlightHud
         _dominationTopBar = board;
 
         HudFrame title = PlaceHud(board, new HudFrame { Cut = 17, SlantedEnds = true }, new Rect2(134, 0, 290, 34));
-        PlaceHud(title, HudLabel("CHIẾM CỨ ĐIỂM", 22, alignment: HorizontalAlignment.Center),
+        _teamModeTitle = PlaceHud(title, HudLabel("CHIẾM CỨ ĐIỂM", 22, alignment: HorizontalAlignment.Center),
             new Rect2(18, 0, 254, 34));
 
         HudFrame scores = PlaceHud(board, new HudFrame { Cut = 24, SlantedEnds = true, RedSide = true },
@@ -68,6 +68,7 @@ public partial class FlightHud
             new Rect2(15, 0, 88, 47));
 
         HudFrame zones = PlaceHud(board, new HudFrame { Cut = 12 }, new Rect2(40, 90, 478, 34));
+        _captureZoneStrip = zones;
         for (int i = 0; i < _zoneChipLabels.Length; i++)
         {
             if (i > 0) AddHudRule(zones, new Rect2(18 + i * 147, 6, 1.5f, 22));

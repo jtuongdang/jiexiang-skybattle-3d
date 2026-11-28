@@ -68,6 +68,12 @@ public partial class RemoteAircraftProxy : Node3D, ICombatActor
     public void SetAppearance(AircraftClassId classId)
     {
         AppearanceClass = classId;
+        if (CombatState.AircraftClass != classId)
+        {
+            float health = CombatState.Health, shield = CombatState.Shield;
+            CombatState.ApplyAircraftSpec(AircraftCatalog.Get(classId), 0);
+            CombatState.Health = health; CombatState.Shield = shield;
+        }
         if (_visuals != null && _visuals.CurrentClassId != classId) _visuals.SetAircraftClass(classId);
     }
 
