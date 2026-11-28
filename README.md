@@ -28,6 +28,22 @@ SkyBattle 3D is an arcade aerial combat game for macOS and Windows developed by 
 | Right mouse button | Launch a missile after target lock |
 | Q | Use the aircraft’s primary ability |
 
+## Gameplay screenshots
+
+Three aircraft firing their lasers over Archipelago Frontier in offline Training.
+
+**TITANCLAW-X Ω** at sunset over the volcanic islands.
+
+![TITANCLAW-X Ω fires a laser over Archipelago Frontier at sunset](.github/readme/titanclaw-x-omega.webp)
+
+**VELYX Apex Chrome** on a daylight training run.
+
+![VELYX Apex Chrome fires a laser at a training target over the archipelago](.github/readme/velyx-apex-chrome.webp)
+
+**Pink Phantom** with its magenta engine trails.
+
+![Pink Phantom fires a laser while flying above the island chain](.github/readme/pink-phantom.webp)
+
 ## Run from source
 
 Use **Godot 4.7.2 .NET** and a .NET SDK that supports **net8.0** for the game. The ASP.NET Core API targets **.NET 10**. The React Admin app uses **Node.js**.
