@@ -10,11 +10,11 @@ SkyBattle 3D is an arcade aerial combat game for macOS and Windows. Learn to fly
 
 ## Download
 
-**1.1.0-rc.2 local playtest** · [macOS ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.2/SkyBattle3D-1.1.0-rc.2-macOS.zip) · [Windows x64 ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.2/SkyBattle3D-1.1.0-rc.2-windows-x64.zip) · [Release notes and checksums](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/tag/v1.1.0-rc.2)
+**1.1.0-rc.3 online playtest** · [macOS ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.3/SkyBattle3D-1.1.0-rc.3-macOS.zip) · [Windows x64 ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.3/SkyBattle3D-1.1.0-rc.3-windows-x64.zip) · [Release notes and checksums](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/tag/v1.1.0-rc.3)
 
 Extract the ZIP, then open **SkyBattle 3D.app** on macOS or **SkyBattle3D.exe** on Windows.
 
-These downloads use local server settings. Azure multiplayer requires a client configured for the hosted API and game server.
+Sign in with Google and select **Domination Online** to join the Azure playtest server while it is running. If your device shows as pending, an administrator must approve it before you can play online.
 
 ![In-game SkyBattle Nexus lobby showing TITANCLAW-X Ω, mode selection, and the VÀO TRẬN button](.github/readme/nexus-lobby.webp)
 
