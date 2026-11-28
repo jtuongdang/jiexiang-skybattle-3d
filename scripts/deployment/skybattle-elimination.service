@@ -13,7 +13,7 @@ StateDirectory=skybattle-elimination
 Environment=HOME=/var/lib/skybattle-elimination
 Environment=XDG_DATA_HOME=/var/lib/skybattle-elimination
 Environment=SKYBATTLE_ROOM_CONTROL_DIR=/run/skybattle-elimination
-ExecStart=/usr/bin/stdbuf -oL -eL /opt/skybattle-elimination/current/SkyBattle3DServer.x86_64 --headless -- --server --mode elimination --bind 0.0.0.0 --port 7781
+ExecStart=/usr/bin/stdbuf -oL -eL /opt/skybattle-elimination/current/SkyBattle3DServer.x86_64 --headless -- --server --mode elimination --bind 0.0.0.0 --port 7781 --enable-titanclaw
 Restart=on-failure
 RestartSec=3s
 TimeoutStopSec=15s

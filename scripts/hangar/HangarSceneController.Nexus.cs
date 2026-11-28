@@ -130,6 +130,10 @@ public partial class HangarSceneController
         home.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         _nexusHome = home;
 
+        var updateBanner = new SkyBattle3D.UI.ReleaseUpdateBanner();
+        home.AddChild(updateBanner);
+        PlaceNexus(updateBanner, 0.75f, 0.11f, 0.975f, 0.19f);
+
         PanelContainer plate = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
         plate.AddThemeStyleboxOverride("panel", NexusSurface(new Color("151C27"), new Color("B38137"), 14, 6));
         home.AddChild(plate);

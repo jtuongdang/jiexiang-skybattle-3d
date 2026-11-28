@@ -221,6 +221,8 @@ public partial class LoginSceneController : Control
         subtitle.AddThemeColorOverride("font_color", new Color(0.76f, 0.83f, 0.92f, 0.9f));
         vbox.AddChild(subtitle);
 
+        vbox.AddChild(new ReleaseUpdateBanner());
+
         vbox.AddChild(new Control { CustomMinimumSize = new Vector2(0, 4) });
 
         if (BackendEconomyClient.RequiresGoogleSignIn)

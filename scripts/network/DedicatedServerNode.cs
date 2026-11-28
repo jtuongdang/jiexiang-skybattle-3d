@@ -969,7 +969,7 @@ public partial class DedicatedServerNode : Node
         (string playerAccountToken, string requestedAircraftCode) = NetProtocol.ReadHelloTrailingM11(br);
         bool hasFlagshipExtension = br.BaseStream.Position < br.BaseStream.Length && br.ReadBoolean();
         bool hasLaserExtension = br.BaseStream.Position < br.BaseStream.Length && br.ReadBoolean();
-        bool flagshipRoom = SessionMode == ServerSessionMode.EndlessAirspace && _titanclawEnabled;
+        bool flagshipRoom = _titanclawEnabled;
         bool wantsFlagship = requestedAircraftCode == TitanclawDefinition.CodeId;
         if ((flagshipRoom && !hasFlagshipExtension) || (wantsFlagship && !flagshipRoom))
         {
@@ -993,7 +993,8 @@ public partial class DedicatedServerNode : Node
         if (safeCallsign.Length > 18) safeCallsign = safeCallsign[..18];
 
         bool allowGuest = BackendEconomyClient.IsBackendDisabledByCli();
-        ServerJoinVerification verified = allowGuest && flagshipRoom && wantsFlagship && string.IsNullOrEmpty(playerAccountToken)
+        ServerJoinVerification verified = allowGuest && SessionMode == ServerSessionMode.EndlessAirspace &&
+            flagshipRoom && wantsFlagship && string.IsNullOrEmpty(playerAccountToken)
             ? new ServerJoinVerification(null, AircraftClassId.Titanclaw, TitanclawDefinition.CodeId, false,
                 "Operator-enabled Endless flagship trial", _lockedMatchConfig.VersionNumber)
             : BackendEconomyClient.VerifyServerJoinSync(playerAccountToken, safeCallsign, requestedAircraftCode);

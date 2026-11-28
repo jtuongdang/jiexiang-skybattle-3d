@@ -69,8 +69,8 @@ rsync -rlt --safe-links "${exclude[@]}" --exclude='*.zip' --exclude='*.tar*' \
     "$project_dir/assets" "$project_dir/resources" "$project_dir/scenes" \
     "$project_dir/scripts" "$project_dir/shaders" "$project_dir/SkyBattle3D.csproj" "$source_dir/"
 cp -- "$project_dir/project.godot" "$source_dir/project.godot"
-printf '\n[skybattle]\nnetwork/api_url="%s"\nnetwork/game_host="%s"\n' \
-    "${public_api_url%/}" "$public_game_host" >> "$source_dir/project.godot"
+printf '\n[skybattle]\nnetwork/api_url="%s"\nnetwork/game_host="%s"\nrelease/version="%s"\n' \
+    "${public_api_url%/}" "$public_game_host" "$version" >> "$source_dir/project.godot"
 base_version=${version%%-*}
 sed -E \
     -e "s/^(application\/(short_version|version))=.*/\\1=\"$base_version\"/" \
