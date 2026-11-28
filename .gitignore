@@ -71,3 +71,11 @@ artifacts/
 
 # macOS
 .DS_Store
+
+# Local iOS signing, provisioning, Xcode user state and generated reports
+*.ipa
+*.mobileprovision
+*.provisionprofile
+*.xcuserstate
+xcuserdata/
+/output/

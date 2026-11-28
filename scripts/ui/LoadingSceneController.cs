@@ -1,6 +1,7 @@
 using System;
 using Godot;
 using SkyBattle3D.Modes;
+using SkyBattle3D.Mobile;
 
 namespace SkyBattle3D.UI;
 
@@ -221,7 +222,9 @@ public partial class LoadingSceneController : Control
         int tipIndex = Math.Abs(System.Environment.TickCount) % TacticalTips.Length;
         _tipLabel = new Label
         {
-            Text = TacticalTips[tipIndex],
+            Text = MobilePlatform.IsPlaytest
+                ? "VUỐT PHẢI để lái và ngắm · BOOST để tăng tốc · DỪNG để về sảnh"
+                : TacticalTips[tipIndex],
             HorizontalAlignment = HorizontalAlignment.Center
         };
         _tipLabel.AddThemeFontSizeOverride("font_size", 15);

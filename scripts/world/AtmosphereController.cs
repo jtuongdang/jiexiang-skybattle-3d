@@ -223,7 +223,7 @@ public partial class AtmosphereController : Node
         _archipelago?.WaterMaterial?.SetShaderParameter("coastal_detail", preset == GraphicsQualityPreset.High ? 1.0f : 0.0f);
 
         bool high = preset == GraphicsQualityPreset.High;
-        vp.Scaling3DScale = 1.0f;
+        vp.Scaling3DScale = SkyBattle3D.Mobile.MobilePlatform.IsPlaytest ? 0.72f : 1.0f;
         vp.AnisotropicFilteringLevel = high ? Viewport.AnisotropicFiltering.Anisotropy8X : Viewport.AnisotropicFiltering.Anisotropy4X;
         vp.ScreenSpaceAA = !high && RenderingServer.GetCurrentRenderingMethod() == "forward_plus"
             ? Viewport.ScreenSpaceAAEnum.Smaa : Viewport.ScreenSpaceAAEnum.Disabled;
@@ -234,7 +234,7 @@ public partial class AtmosphereController : Node
             vp.Msaa3D = Viewport.Msaa.Disabled;
             if (_sunLight != null)
             {
-                _sunLight.ShadowEnabled = true;
+                _sunLight.ShadowEnabled = !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest;
                 _sunLight.DirectionalShadowMode = DirectionalLight3D.ShadowMode.Orthogonal;
                 _sunLight.DirectionalShadowMaxDistance = 380.0f;
             }
@@ -256,7 +256,7 @@ public partial class AtmosphereController : Node
                 ? Viewport.Msaa.Msaa4X : Viewport.Msaa.Msaa2X;
             if (_sunLight != null)
             {
-                _sunLight.ShadowEnabled = true;
+                _sunLight.ShadowEnabled = !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest;
                 _sunLight.DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel4Splits;
                 _sunLight.DirectionalShadowMaxDistance = 900.0f;
             }

@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace SkyBattle3D.Rockets;
 
@@ -18,13 +19,12 @@ public sealed record RocketCatalog(int Version, RocketModel[] Rockets, AircraftW
     public const int MaxCatalogBytes = 128 * 1024;
     public const int MaxModels = 24;
 
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public static RocketCatalog Empty { get; } = new(0, [], []);
 
-    public static RocketCatalog? Parse(string json) => JsonSerializer.Deserialize<RocketCatalog>(json, Json);
+    public static RocketCatalog? Parse(string json) => JsonSerializer.Deserialize(json, RocketJsonContext.Default.RocketCatalog);
 
-    public string Serialize() => JsonSerializer.Serialize(this, Json);
+    public string Serialize() => JsonSerializer.Serialize(this, RocketJsonContext.Default.RocketCatalog);
 
     public (RocketModel Model, AircraftWeapon Weapon)? Resolve(int classId)
     {
@@ -34,3 +34,7 @@ public sealed record RocketCatalog(int Version, RocketModel[] Rockets, AircraftW
         return model == null ? null : (model, weapon);
     }
 }
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, PropertyNameCaseInsensitive = true, NumberHandling = JsonNumberHandling.AllowReadingFromString)]
+[JsonSerializable(typeof(RocketCatalog))]
+internal partial class RocketJsonContext : JsonSerializerContext { }

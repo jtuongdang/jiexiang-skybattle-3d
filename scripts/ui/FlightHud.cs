@@ -163,6 +163,14 @@ public partial class FlightHud : CanvasLayer
 
     public override void _Ready()
     {
+        if (SkyBattle3D.Mobile.MobilePlatform.IsPlaytest)
+        {
+            var mobile = new SkyBattle3D.Mobile.MobileFlightHud();
+            AddChild(mobile);
+            SetProcess(false);
+            SetProcessUnhandledInput(false);
+            return;
+        }
         _aircraft = GetNodeOrNull<PlayerAircraft>(AircraftPath);
         _atmosphere = GetNodeOrNull<AtmosphereController>("../AtmosphereController");
         _combatSim = GetNodeOrNull<CombatSimulation>("../CombatSimulation");

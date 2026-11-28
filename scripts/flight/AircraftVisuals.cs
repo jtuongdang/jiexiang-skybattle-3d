@@ -48,6 +48,8 @@ public partial class AircraftVisuals : Node3D
     public bool AbilityActive { get; set; }
 
     public bool UseHangarMaterials { get; set; }
+    // Mobile hangar keeps the desktop material treatment while loading the flight mesh.
+    public bool PreferFlightModel { get; set; }
     public AircraftClassId CurrentClassId { get; private set; } = AircraftClassId.FalconX;
 
     public int LoadedMeshCount { get; private set; }
@@ -119,7 +121,7 @@ public partial class AircraftVisuals : Node3D
 
         Node3D? importedModel = null;
         AircraftClassSpec spec = AircraftCatalog.Get(classId);
-        if ((UseHangarMaterials ? spec.HangarModelPath ?? spec.ImportedModelPath : spec.ImportedModelPath) is string modelPath)
+        if ((UseHangarMaterials && !PreferFlightModel ? spec.HangarModelPath ?? spec.ImportedModelPath : spec.ImportedModelPath) is string modelPath)
         {
             importedModel = ResourceLoader.Load<PackedScene>(modelPath)?.Instantiate<Node3D>();
             if (importedModel != null)
@@ -174,6 +176,8 @@ public partial class AircraftVisuals : Node3D
             importedModel.AddChild(_apexEffects);
             _apexEffects.Configure(importedModel, UseHangarMaterials, classId == AircraftClassId.KittyNeon);
         }
+        if (SkyBattle3D.Mobile.MobilePlatform.IsPlaytest)
+            AircraftMeshLighting.EnsureNormals(GetActiveMeshRoot()!);
         MeasureVisualHierarchy();
     }
 

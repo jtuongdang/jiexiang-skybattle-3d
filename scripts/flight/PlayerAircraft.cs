@@ -3,6 +3,7 @@ using SkyBattle3D.Camera;
 using SkyBattle3D.Combat;
 using SkyBattle3D.Network;
 using SkyBattle3D.Settings;
+using SkyBattle3D.Mobile;
 
 namespace SkyBattle3D.Flight;
 
@@ -46,8 +47,10 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
     public bool CombatControlsEnabled { get; set; } = true;
     public bool GameplayOverlayBlockingInput { get; set; }
     public bool OnlineNetworkControlled { get; set; }
+    public MobileFlightInput TouchInput { get; } = new();
 
     private AircraftVisuals? _visuals;
+    private MobileFlightDetail? _mobileDetail;
     private CombatSimulation? _combatSim;
     private LaserWeapon? _laser;
     internal TrainingLaserSpec? TrainingLaser { get; private set; }
@@ -81,7 +84,7 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
         State.Reset(Config!, SpawnTransform.Basis, SpawnTransform.Origin.Y);
         Velocity = State.Velocity;
 
-        if (CaptureMouseOnStart && !GameplayOverlayBlockingInput && DisplayServer.GetName() != "headless")
+        if (CaptureMouseOnStart && !MobilePlatform.IsPlaytest && !GameplayOverlayBlockingInput && DisplayServer.GetName() != "headless")
         {
             Input.MouseMode = Input.MouseModeEnum.Captured;
         }
@@ -116,7 +119,19 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
         float invuln = _combatSim?.Config.SpawnInvulnerabilitySeconds ?? 1.8f;
         CombatState.ApplyAircraftSpec(spec, invuln, clearStats: false);
         if (_visuals is { } visuals && visuals.CurrentClassId != spec.ClassId)
+        {
+            _mobileDetail?.Clear();
             visuals.SetAircraftClass(spec.ClassId);
+        }
+        if (MobilePlatform.IsPlaytest && _visuals!=null)
+        {
+            if(_mobileDetail==null)
+            {
+                _mobileDetail=new MobileFlightDetail { Name="MobileFlightDetail" };
+                AddChild(_mobileDetail);
+            }
+            _mobileDetail.Configure(_visuals,spec);
+        }
         _visuals?.ApplyHeavyTuning(spec.TrainingLaser?.Heavy);
         if (!preserveKinematics)
         {
@@ -238,9 +253,9 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
         State.Departure == null &&
         CombatControlsEnabled &&
         _hasWindowFocus &&
-        Input.MouseMode == Input.MouseModeEnum.Captured &&
-        !_suppressFireUntilLeftButtonRelease &&
-        Input.IsMouseButtonPressed(MouseButton.Left);
+        (TouchInput.Enabled ? TouchInput.Primary :
+            Input.MouseMode == Input.MouseModeEnum.Captured && !_suppressFireUntilLeftButtonRelease &&
+            Input.IsMouseButtonPressed(MouseButton.Left));
 
     public void SetVisualAliveState(bool alive)
     {
@@ -261,6 +276,7 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
         if (what == NotificationWMWindowFocusOut || what == NotificationApplicationFocusOut)
         {
             _hasWindowFocus = false;
+            TouchInput.Reset();
             _mouseAimOffset = Vector2.Zero;
             _suppressFireUntilLeftButtonRelease = false;
             if (Input.MouseMode == Input.MouseModeEnum.Captured)
@@ -278,6 +294,7 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
 
     public override void _UnhandledInput(InputEvent @event)
     {
+        if (TouchInput.Enabled) return;
         if (Config == null || ExternalInputOverrideActive || GameplayOverlayBlockingInput || OnlineNetworkControlled || State.Departure.HasValue)
         {
             // When OnlineNetworkControlled is true, still process mouse motion & recapture click below,
@@ -447,12 +464,17 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
             return;
         }
 
-        bool triggerHeld = !GameplayOverlayBlockingInput
-            && CombatControlsEnabled
-            && _hasWindowFocus
-            && Input.MouseMode == Input.MouseModeEnum.Captured
-            && !_suppressFireUntilLeftButtonRelease
-            && Input.IsMouseButtonPressed(MouseButton.Left);
+        bool triggerHeld = IsFireGunHeld;
+        if (TouchInput.Enabled)
+        {
+            bool missile = TouchInput.ConsumeMissile();
+            bool ability = TouchInput.ConsumeAbility();
+            if (!GameplayOverlayBlockingInput && CombatControlsEnabled && _hasWindowFocus && CombatState.IsAlive)
+            {
+                if (missile) _combatSim?.TryFireMissile(ActorId);
+                if (ability) _combatSim?.TryActivateAbility(ActorId);
+            }
+        }
 
         float normRoll = State.SmoothedRollRateRad / Mathf.Max(0.1f, Mathf.DegToRad(Config.RollSpeedDeg));
         float normPitch = State.SmoothedPitchRateRad / Mathf.Max(0.1f, Mathf.DegToRad(Config.PitchSpeedDeg));
@@ -591,6 +613,11 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
             return new FlightInputSample(0.0f, 0.0f, 0.0f, 0.0f, false);
         }
 
+        if (TouchInput.Enabled)
+        {
+            _mouseAimOffset = TouchInput.Aim;
+            return TouchInput.Sample(InvertVerticalAxis);
+        }
         Config!.InvertPitch = InvertVerticalAxis;
 
         _mouseIdleTimer += dt;

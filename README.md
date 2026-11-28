@@ -81,6 +81,40 @@ dotnet build SkyBattle3D.csproj
 
 The export presets target the game client on **macOS Universal** and **Windows x64**, and the dedicated server on **Linux x64**.
 
+## iPhone offline milestone
+
+**`v1.1.0-ios-offline`** marks the offline mobile build installed and tested on an iPhone XS running iOS 18.7.8. The user confirmed touch steering, the Nexus lobby, offline gameplay, master aircraft in the hangar and smooth master-aircraft flight. Device FPS, sustained memory use and temperature have not been measured. Desktop exports keep their existing entry point and controls.
+
+The mobile Nexus lobby uses the desktop orbital-deck artwork, SKYBATTLE wordmark, gold menu and an interactive 3D showcase. It includes a paginated Hangar, an offline aircraft collection, local audio/camera/control settings and 15 pilot aircraft. Six offline modes—Training, Free Flight, Domination, Team Deathmatch, Free For All and Survival—each support Archipelago Frontier and Vành Đai Hắc Thạch. Aircraft selection and the map for each mode are saved locally.
+
+The lobby and Hangar load desktop master/showcase assets where available. The local pilot also displays its master in flight with a nearby chase camera, switching to the prepared Game hull at longer camera distances. Separate enter/exit distances prevent flicker, and switching changes hull visibility without reloading assets or changing physics and weapon hardpoints. Bots retain Game meshes. Seven aircraft have separate hangar files: Titanclaw, Ravager, Astra S-7, VX-97 Lancer, Xerathon, VELYX Apex and Pink Phantom; the last two share the Game mesh polygon counts. Viper R, Titan G and Phantom V retain procedural placeholder models. The carrier uses separate captain controls and is excluded from the mobile pilot selector.
+
+Touch controls cover steering, throttle, roll, primary fire/laser, rockets, boost and each aircraft’s active skill. Left-stick and right-swipe steering combine to turn the aircraft, with the camera following it. Releasing either finger preserves the other input; weapon buttons keep independent touches. The combat HUD shows health/shield bars, team radar, lock progress, skill cooldowns, missile warnings, per-mode objectives, scores and results. The pause menu supports replay of the same mode, Free Flight and return to the lobby. Backgrounding releases held controls and pauses the session.
+
+This mobile build runs offline and disables backend requests and desktop Google login. It targets 30 FPS with reduced 3D resolution, repaired aircraft lighting normals and disabled directional shadows; the hangar also limits particle and light effects. Online play, account purchases and carrier controls are outside this milestone.
+
+Preview with the matching Godot .NET editor:
+
+```sh
+godot --path . res://scenes/mobile/MobilePlaytest.tscn -- --mobile-playtest
+```
+
+Build an unsigned iPhone app on a Mac with Xcode and the matching Godot .NET iOS templates:
+
+```sh
+GODOT_BIN=/path/to/Godot scripts/deployment/package-ios-playtest.sh
+```
+
+The script creates `builds/ios-playtest/xcode/SkyBattleMobile.xcodeproj` and an unsigned ARM64 app. Compiler parallelism and Xcode are limited to one job. Sign and install using your own Apple team and connected, trusted iPhone; the optional `--no-launch` leaves the app closed:
+
+```sh
+scripts/deployment/install-ios-playtest.sh APPLE_TEAM_ID IPHONE_UDID --no-launch
+```
+
+Build outputs, signing credentials, provisioning profiles and device installation logs stay local. This Git milestone contains source code; it does not distribute a universally installable iPhone package.
+
+Validation covered all 12 mode/map routes, eight combat-result/replay routes, multi-touch flight controls, seven master-model selections and near/far switches, and Titanclaw/Ravager laser damage and rocket hits in a 4v4 scene with seven bots. Diagnostic scenes live under `scenes/mobile/` and run with `--mobile-playtest`; use an isolated `--settings-file` when running them. Automated diagnostics report ObjectDB instances at shutdown; sustained device memory behavior has not been profiled.
+
 ## Technology and architecture
 
 Godot .NET and C# provide the 3D client and flight simulation. Online matches use ENet over UDP. The client predicts local movement for responsive controls and reconciles it with snapshots from the server. ASP.NET Core provides the profile, economy, and configuration API. The React and Vite Admin interface uses the same API. SQLite supports local testing, and SQL Server supports hosted data storage.

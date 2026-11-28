@@ -600,11 +600,11 @@ public partial class TrainingDirector : Node
             _player.SuppressNextClickFire();
             _player.SetSpawnTransform(FreeFlightSpawnTransform);
             _player.ResetToSpawn("CHẾ ĐỘ BAY TỰ DO — SẴN SÀNG");
-            if (captureMouse && _player.SelectedClassId != AircraftClassId.Colossus)
-                if (!UsesOrbitalMap) _player.BeginRunwayDeparture(LaunchAirfields.ForPlayer(0));
+            if (captureMouse && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest && _player.SelectedClassId != AircraftClassId.Colossus)
+                if (!UsesOrbitalMap && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest) _player.BeginRunwayDeparture(LaunchAirfields.ForPlayer(0));
         }
 
-        if (captureMouse && DisplayServer.GetName() != "headless")
+        if (captureMouse && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest && DisplayServer.GetName() != "headless")
         {
             Input.MouseMode = Input.MouseModeEnum.Captured;
         }
@@ -637,10 +637,10 @@ public partial class TrainingDirector : Node
             _player.SetSpawnTransform(playerSpawn);
             _player.ResetToSpawn(orbital ? "VÀNH ĐAI HẮC THẠCH — CHIẾM CỨ ĐIỂM A, B, C!"
                 : "DOMINATION 4v4 — CHIẾM & GIỮ CÁC CỨ ĐIỂM A, B, C!");
-            if (!orbital) _player.BeginRunwayDeparture(LaunchAirfields.ForTeam(DominationSimulation.TeamBlue, 0));
+            if (!orbital && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest) _player.BeginRunwayDeparture(LaunchAirfields.ForTeam(DominationSimulation.TeamBlue, 0));
         }
 
-        if (captureMouse && DisplayServer.GetName() != "headless")
+        if (captureMouse && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest && DisplayServer.GetName() != "headless")
         {
             Input.MouseMode = Input.MouseModeEnum.Captured;
         }
@@ -694,11 +694,11 @@ public partial class TrainingDirector : Node
             _player.SuppressNextClickFire();
             _player.SetSpawnTransform(TrainingSpawnTransform);
             _player.ResetToSpawn("BẮT ĐẦU TRAINING OFFLINE");
-            if (captureMouse && _player.SelectedClassId != AircraftClassId.Colossus)
-                if (!UsesOrbitalMap) _player.BeginRunwayDeparture(LaunchAirfields.ForPlayer(0));
+            if (captureMouse && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest && _player.SelectedClassId != AircraftClassId.Colossus)
+                if (!UsesOrbitalMap && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest) _player.BeginRunwayDeparture(LaunchAirfields.ForPlayer(0));
         }
 
-        if (captureMouse && DisplayServer.GetName() != "headless")
+        if (captureMouse && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest && DisplayServer.GetName() != "headless")
         {
             Input.MouseMode = Input.MouseModeEnum.Captured;
         }
@@ -993,12 +993,12 @@ public partial class TrainingDirector : Node
             Transform3D pSpawn = FfaSpawn(0);
             _player.SetSpawnTransform(pSpawn);
             _player.ResetToSpawn($"FREE FOR ALL — ĐẠT {FfaActiveTargetScore} ĐIỂM HẠ GỤC ĐẦU TIÊN!");
-            if (!UsesOrbitalMap) _player.BeginRunwayDeparture(LaunchAirfields.ForPlayer(0));
+            if (!UsesOrbitalMap && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest) _player.BeginRunwayDeparture(LaunchAirfields.ForPlayer(0));
             _ffaScores[_player.ActorId] = 0;
             _ffaNames[_player.ActorId] = _player.DisplayName;
         }
 
-        if (captureMouse && DisplayServer.GetName() != "headless")
+        if (captureMouse && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest && DisplayServer.GetName() != "headless")
         {
             Input.MouseMode = Input.MouseModeEnum.Captured;
         }
@@ -1198,10 +1198,10 @@ public partial class TrainingDirector : Node
             _player.SuppressNextClickFire();
             _player.SetSpawnTransform(playerSpawn);
             _player.ResetToSpawn($"TEAM DEATHMATCH 4v4 — ĐẠT {TdmActiveTargetScore} ĐIỂM HẠ GỤC ĐỘI!");
-            if (!UsesOrbitalMap) _player.BeginRunwayDeparture(LaunchAirfields.ForTeam(DominationSimulation.TeamBlue, 0));
+            if (!UsesOrbitalMap && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest) _player.BeginRunwayDeparture(LaunchAirfields.ForTeam(DominationSimulation.TeamBlue, 0));
         }
 
-        if (captureMouse && DisplayServer.GetName() != "headless")
+        if (captureMouse && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest && DisplayServer.GetName() != "headless")
         {
             Input.MouseMode = Input.MouseModeEnum.Captured;
         }
@@ -1334,11 +1334,11 @@ public partial class TrainingDirector : Node
             _player.SetSpawnTransform(UsesOrbitalMap ? OrbitalBattlefieldLayout.GetSpawn(1, 0)
                 : new Transform3D(Basis.Identity, new Vector3(0.0f, 165.0f, 440.0f)));
             _player.ResetToSpawn("SURVIVAL — CHỐNG CÁC ĐỢT BOT TĂNG DẦN (1 MẠNG DUY NHẤT)!");
-            if (!UsesOrbitalMap) _player.BeginRunwayDeparture(LaunchAirfields.ForPlayer(5));
+            if (!UsesOrbitalMap && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest) _player.BeginRunwayDeparture(LaunchAirfields.ForPlayer(5));
             _player.CombatState.AllowAutoRespawn = false;
         }
 
-        if (captureMouse && DisplayServer.GetName() != "headless")
+        if (captureMouse && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest && DisplayServer.GetName() != "headless")
         {
             Input.MouseMode = Input.MouseModeEnum.Captured;
         }

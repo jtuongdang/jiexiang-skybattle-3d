@@ -97,6 +97,7 @@ public static partial class BackendEconomyClient
 
     public static bool IsBackendDisabledByCli()
     {
+        if (SkyBattle3D.Mobile.MobilePlatform.IsPlaytest) return true;
         string[] args = OS.GetCmdlineUserArgs().Concat(OS.GetCmdlineArgs()).ToArray();
         return args.Any(a => a == "--no-backend");
     }

@@ -4,7 +4,7 @@
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <Nullable>enable</Nullable>
     <RootNamespace>SkyBattle3D</RootNamespace>
-    <DefaultItemExcludes>$(DefaultItemExcludes);backend/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);backend/**;builds/**;artifacts/**</DefaultItemExcludes>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)' == 'ExportRelease'">
     <DebugSymbols>false</DebugSymbols>
