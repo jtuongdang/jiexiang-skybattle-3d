@@ -9,7 +9,7 @@ using SkyBattle3D.World;
 
 namespace SkyBattle3D.Network;
 
-public partial class DedicatedServerNode
+internal sealed partial class MatchSession
 {
     private sealed class CarrierSortie
     {
@@ -38,7 +38,7 @@ public partial class DedicatedServerNode
             {
                 var carrier = new ServerPlayerAircraft { Name = $"CarrierTeam{slot.TeamId}", SupportsOnlineLaser = true };
                 carrier.CustomSpawnLocator = body => CarrierSpawn(body.TeamId);
-                AddChild(carrier);
+                _node.AddChild(carrier);
                 carrier.Initialize(_combatSim!, index, slot.ActorId, slot.TeamId, "Colossus · chờ chỉ huy", "",
                     AircraftClassId.Colossus);
                 slot.HumanAircraft = carrier;
@@ -137,10 +137,10 @@ public partial class DedicatedServerNode
         slot.HumanAircraft.PlayerAccountToken = account;
         slot.HumanAircraft.VerifiedPlayerId = verification.PlayerId;
         slot.HumanAircraft.ResetInputSequence();
-        _peerToSlot[peer] = slot.SlotIndex;
+        _network.BindPeer(peer, slot.SlotIndex);
         _tokenLastSlot[session] = slot.SlotIndex;
         _humanActorIds.Add(slot.ActorId);
-        _peakHumans = Math.Max(_peakHumans, _peerToSlot.Count);
+        _peakHumans = Math.Max(_peakHumans, _network.PlayerCount);
         SendWelcomeToSlot(peer, slot);
         BroadcastRoster();
         BroadcastReliable(NetProtocol.WriteMatchConfigSync(_lockedMatchConfig, BuildSlotClassPairs()));
@@ -162,7 +162,7 @@ public partial class DedicatedServerNode
 
     private void TryTransferCarrierControl(ENetPacketPeer peer)
     {
-        if (!_peerToSlot.TryGetValue(peer, out int from) || from % 4 == 0) return;
+        if (!_network.TryGetSlot(peer, out int from) || from % 4 == 0) return;
         RoomSlot pilot = _slots[from];
         RoomSlot captain = _slots[pilot.TeamId == 1 ? 0 : 4];
         if (captain.HasHuman || captain.HumanAircraft?.CombatState.IsAlive != true) return;

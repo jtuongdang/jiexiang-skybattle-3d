@@ -413,7 +413,7 @@ public static partial class BackendEconomyClient
         }
     }
 
-    public static ServerJoinVerification VerifyServerJoinSync(
+    public static async Task<ServerJoinVerification> VerifyServerJoinAsync(
         string? playerToken,
         string callsign,
         string requestedAircraftCode,
@@ -441,10 +441,10 @@ public static partial class BackendEconomyClient
                 Encoding.UTF8,
                 "application/json");
 
-            using var resp = Http.SendAsync(req, cts.Token).GetAwaiter().GetResult();
+            using var resp = await Http.SendAsync(req, cts.Token).ConfigureAwait(false);
             if (resp.IsSuccessStatusCode)
             {
-                string json = resp.Content.ReadAsStringAsync(cts.Token).GetAwaiter().GetResult();
+                string json = await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
                 var parsed = JsonSerializer.Deserialize<VerifyJoinWireDto>(json, JsonOpts);
                 if (parsed != null)
                 {
@@ -477,7 +477,7 @@ public static partial class BackendEconomyClient
             ActiveConfigVersion: 1);
     }
 
-    public static async Task<bool> SubmitDominationMatchResultAsync(
+    internal static string SerializeDominationMatchResult(
         string matchId,
         int configVersion,
         string outcome,
@@ -488,10 +488,6 @@ public static partial class BackendEconomyClient
         string endedAtUtc,
         IReadOnlyList<MatchPlayerResultPayload> players)
     {
-        if (IsBackendDisabledByCli() || players.Count == 0) return false;
-        string url = $"{ResolveApiBaseUrl()}/api/server/matches/domination-result";
-        string serverKey = ResolveServerApiKey();
-
         var bodyObj = new
         {
             matchId,
@@ -504,8 +500,14 @@ public static partial class BackendEconomyClient
             endedAtUtc,
             players
         };
-        string jsonBody = JsonSerializer.Serialize(bodyObj, JsonOpts);
+        return JsonSerializer.Serialize(bodyObj, JsonOpts);
+    }
 
+    internal static async Task<bool> SubmitDominationMatchResultAsync(string matchId, string jsonBody)
+    {
+        if (IsBackendDisabledByCli()) return false;
+        string url = $"{ResolveApiBaseUrl()}/api/server/matches/domination-result";
+        string serverKey = ResolveServerApiKey();
         for (int attempt = 1; attempt <= 2; attempt++)
         {
             try
@@ -516,7 +518,7 @@ public static partial class BackendEconomyClient
                 using var resp = await Http.SendAsync(req);
                 if (resp.IsSuccessStatusCode)
                 {
-                    GD.Print($"[SERVER ECONOMY] Submitted Domination result matchId={matchId} (players={players.Count}, config=v{configVersion}).");
+                    GD.Print($"[SERVER ECONOMY] Submitted result matchId={matchId}.");
                     return true;
                 }
             }

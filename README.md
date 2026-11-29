@@ -119,14 +119,52 @@ Validation covered all 12 mode/map routes, eight combat-result/replay routes, mu
 
 Godot .NET and C# provide the 3D client and flight simulation. Online matches use ENet over UDP. The client predicts local movement for responsive controls and reconciles it with snapshots from the server. ASP.NET Core provides the profile, economy, and configuration API. The React and Vite Admin interface uses the same API. SQLite supports local testing, and SQL Server supports hosted data storage.
 
+### Azure deployment
+
 ```mermaid
 flowchart LR
-    Client["Game client · Godot .NET"] <-->|ENet over UDP| Dedicated["Dedicated server · Match simulation"]
-    Client <-->|Profiles and hangar| API["ASP.NET Core API"]
-    Admin["Admin · React and Vite"] <-->|Aircraft and published settings| API
-    Dedicated <-->|Join checks, settings and results| API
-    API <-->|Read and write| DB[(SQLite or SQL Server)]
+    Client["Windows and macOS game client"]
+    Admin["Admin web console"]
+
+    subgraph Azure["Azure VM"]
+        API["ASP.NET Core API"]
+        Workers["8 Godot .NET workers<br/>4 modes across 2 maps"]
+        Database[("SQL Server")]
+    end
+
+    Client <-->|HTTPS · sign-in, join tickets, hangar| API
+    Client <-->|ENet over UDP · input, snapshots, events| Workers
+    Admin <-->|SSH tunnel · room control and tuning| API
+    Workers <-->|Join verification, published settings, results| API
+    API <--> Database
 ```
+
+Each map runs Domination, Endless Airspace, Elimination and Carrier Battle in separate worker processes. Admins create and start private Elimination rooms. Players join with an invitation code.
+
+### Dedicated server worker
+
+```mermaid
+flowchart LR
+    Scene["DedicatedServerNode"]
+    Host["GameServerHost<br/>Starts and stops the worker"]
+    Gateway["NetworkGateway<br/>ENet and peer-to-slot routing"]
+    Manager["SessionManager<br/>Owns one active session"]
+    Session["MatchSession<br/>Players, combat and match state"]
+    Cache["SharedResourceCache<br/>Published aircraft and rocket settings"]
+    Control["RoomControl<br/>Private room commands"]
+
+    Scene --> Host
+    Host --> Gateway
+    Host --> Manager
+    Host --> Cache
+    Host --> Control
+    Manager --> Session
+    Gateway <-->|Input and snapshots| Session
+    Cache -->|Configuration at match start| Session
+    Control -->|Commands applied during the tick| Session
+```
+
+Each worker runs one session at a time. Configuration requests and room file reads and writes run outside the simulation tick. The game thread applies room commands and updates aircraft, projectiles and match state.
 
 ```text
 .
@@ -161,7 +199,7 @@ Choose a mode, select a map above the mode cards, then press **VÀO TRẬN**. Ea
 
 Choose a game mode in the Hangar, then select **Archipelago Frontier** or **Vành Đai Hắc Thạch** in the map picker. The game remembers the map separately for each mode. Both maps support Training, Free Flight, Domination, Free for All, Team Deathmatch and Survival, plus the existing online Domination, Endless, private Elimination and Carrier Battle modes. Online clients connect to a server running the selected map. Start an orbital server with `-- --server --map orbital --mode domination --enable-titanclaw`. Orbital UDP ports are 7783 for Domination, 7784 for Endless, 7785 for private rooms and 7786 for Carrier Battle. The `skybattle-orbital@.service` template runs these modes on Linux. Private room commands accept `--map orbital`, including `sudo skybattle room create --map orbital --max-players 8`.
 
-The Azure playtest deployment was updated on 28 November 2026. Authenticated connections from macOS verified all eight online combinations of map and mode, including server snapshots, spawn positions and synchronized aircraft settings. Download rc.8 above for the matching two-map client. Local automated checks also passed all twelve offline combinations of six modes and two maps. The packaged macOS client has startup and signature verification; Windows runtime testing remains pending.
+The dedicated server was updated on Azure on 29 November 2026. An authenticated ENet test from macOS verified all eight online map and mode combinations, including snapshots, spawn positions and aircraft settings. Reconnect testing restored the original room and slot on both maps. The admin API passed room creation, status and closure checks. Local automated checks passed all twelve offline combinations of six modes and two maps. The packaged macOS client has startup and signature verification. Windows runtime testing remains pending.
 
 The project includes automated Godot checks for training, flight, hangar, and online flows. Run the training regression for Apex Chrome with the Godot .NET editor executable on your PATH:
 

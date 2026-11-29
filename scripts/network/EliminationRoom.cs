@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
-using System.Text.Json;
 
 namespace SkyBattle3D.Network;
 
@@ -106,56 +104,4 @@ internal sealed class EliminationRoom
         Code = string.Empty;
         _pilots.Clear();
     }
-}
-
-internal sealed class RoomControl : IDisposable
-{
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-    private readonly string _directory;
-    private readonly Func<string, string, int, object> _execute;
-    private readonly FileStream _lock;
-    private ulong _nextPollAt;
-
-    internal RoomControl(string directory, Func<string, string, int, object> execute)
-    {
-        _directory = directory;
-        _execute = execute;
-        _lock = new FileStream(Path.Combine(directory, "server.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-    }
-
-    public void Poll(ulong now)
-    {
-        if (now < _nextPollAt) return;
-        _nextPollAt = now + 125;
-        foreach (string requestPath in Directory.EnumerateFiles(_directory, "*.request.json"))
-        {
-            string responsePath = requestPath[..^".request.json".Length] + ".response.json";
-            object response;
-            try
-            {
-                var request = JsonSerializer.Deserialize<Request>(File.ReadAllText(requestPath), JsonOptions)
-                    ?? throw new JsonException("Missing command");
-                response = request.ExpiresAt < DateTimeOffset.UtcNow.ToUnixTimeSeconds()
-                    ? new { ok = false, message = "Lệnh đã hết hạn." }
-                    : _execute(request.Action, request.Code, request.MaxPlayers);
-            }
-            catch (JsonException)
-            {
-                response = new { ok = false, message = "Lệnh quản trị không hợp lệ." };
-            }
-            catch (FileNotFoundException)
-            {
-                // The API may remove a canceled request between enumeration and reading it.
-                continue;
-            }
-            // Remove the request before replying so a retry cannot execute it a second time.
-            File.Delete(requestPath);
-            File.WriteAllText(responsePath + ".tmp", JsonSerializer.Serialize(response, JsonOptions));
-            File.Move(responsePath + ".tmp", responsePath, overwrite: true);
-        }
-    }
-
-    public void Dispose() => _lock.Dispose();
-
-    private sealed record Request(string Action, string Code, int MaxPlayers, long ExpiresAt);
 }

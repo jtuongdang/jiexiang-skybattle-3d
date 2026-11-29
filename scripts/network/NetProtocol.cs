@@ -42,7 +42,8 @@ public enum NetMsgType : byte
     S2C_RoomClosed = 20,
     S2C_AircraftAppearance = 21,
     S2C_ExclusiveAppearance = 22,
-    S2C_MatchConfigSync = 23
+    S2C_MatchConfigSync = 23,
+    S2C_ResumeMatch = 24
 }
 
 public enum CombatNetEventKind : byte
@@ -159,6 +160,7 @@ public sealed class WorldSnapshotPacket
 /// </summary>
 public static class NetProtocol
 {
+    public const int IntentionalLeave = 0x53424C56;
     public const string CurrentVersion = "SB3D-M05-V1";
     public const string EliminationVersion = "SB3D-ELIMINATION-V1";
     public const string CarrierVersion = "SB3D-CARRIER-V1";
@@ -202,7 +204,8 @@ public static class NetProtocol
         string requestedAircraftCode = "",
         bool supportsTitanclaw = false,
         bool supportsLaser = false,
-        BattleMapId? map = null)
+        BattleMapId? map = null,
+        string? resumeMatchId = null)
     {
         using MemoryStream ms = new(160);
         using BinaryWriter bw = new(ms);
@@ -217,7 +220,11 @@ public static class NetProtocol
             bw.Write(requestedAircraftCode ?? "falcon_x");
             if (map.HasValue || supportsTitanclaw || supportsLaser) bw.Write(supportsTitanclaw);
             if (map.HasValue || supportsLaser) bw.Write(supportsLaser);
-            if (map.HasValue) bw.Write((byte)map.Value);
+            if (map.HasValue)
+            {
+                bw.Write((byte)map.Value);
+                if (resumeMatchId != null) bw.Write(resumeMatchId);
+            }
         }
         return ms.ToArray();
     }
@@ -301,7 +308,7 @@ public static class NetProtocol
         {
             if (spec.TrainingLaser?.Heavy is not { } heavy) continue;
             bw.Write((byte)spec.ClassId);
-            bw.Write(JsonSerializer.Serialize(heavy, HeavyAircraftTuning.JsonOptions));
+            bw.Write(JsonSerializer.Serialize(heavy, HeavyTuningJsonContext.Default.HeavyAircraftTuning));
         }
         return ms.ToArray();
     }
@@ -408,7 +415,7 @@ public static class NetProtocol
                 int idx = br.ReadByte();
                 string json = br.ReadString();
                 if (json.Length > 2048) throw new InvalidDataException("Heavy aircraft config exceeds its limit.");
-                var heavy = JsonSerializer.Deserialize<HeavyAircraftTuning>(json, HeavyAircraftTuning.JsonOptions);
+                var heavy = JsonSerializer.Deserialize(json, HeavyTuningJsonContext.Default.HeavyAircraftTuning);
                 if (idx < specs.Length && HeavyAircraftTuning.DefaultFor(idx) != null && heavy?.IsValid() == true &&
                     specs[idx].TrainingLaser is { } mount)
                     specs[idx] = specs[idx] with { TrainingLaser = mount with { Heavy = heavy } };
@@ -522,6 +529,15 @@ public static class NetProtocol
         return ms.ToArray();
     }
 
+    public static byte[] WriteResumeMatch(string matchId)
+    {
+        using MemoryStream ms = new(48);
+        using BinaryWriter bw = new(ms);
+        bw.Write((byte)NetMsgType.S2C_ResumeMatch);
+        bw.Write(matchId);
+        return ms.ToArray();
+    }
+
     public static (int SlotIndex, int ActorId, int TeamId, SlotRosterEntry[] Roster, WorldSnapshotPacket Snapshot) ReadWelcome(BinaryReader br)
     {
         int slot = br.ReadByte();
@@ -616,13 +632,14 @@ public static class NetProtocol
         return ms.ToArray();
     }
 
-    public static byte[] WriteMatchResetEvent(uint serverTick)
+    public static byte[] WriteMatchResetEvent(uint serverTick, string? matchId = null)
     {
         using MemoryStream ms = new(12);
         using BinaryWriter bw = new(ms);
         bw.Write((byte)NetMsgType.S2C_CombatEvent);
         bw.Write((byte)CombatNetEventKind.MatchReset);
         bw.Write(serverTick);
+        if (matchId != null) bw.Write(matchId);
         return ms.ToArray();
     }
 

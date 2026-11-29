@@ -1,5 +1,6 @@
 using System;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace SkyBattle3D.Combat;
@@ -36,3 +37,7 @@ public sealed record HeavyAircraftTuning(
 
     private static bool InRange(float value, float min, float max) => float.IsFinite(value) && value >= min && value <= max;
 }
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, PropertyNameCaseInsensitive = true)]
+[JsonSerializable(typeof(HeavyAircraftTuning))]
+internal partial class HeavyTuningJsonContext : JsonSerializerContext { }
