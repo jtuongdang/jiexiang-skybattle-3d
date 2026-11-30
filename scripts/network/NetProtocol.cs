@@ -166,7 +166,6 @@ public static class NetProtocol
     public const string CarrierVersion = "SB3D-CARRIER-V1";
     public const string OrbitalVersion = "SB3D-ORBITAL-V1";
     public const int CarrierPort = 7782;
-    public const int OrbitalPort = 7783;
     public const int DefaultPort = 7777;
     public const int DefaultEndlessPort = 7780;
     public const int DefaultEliminationPort = 7781;

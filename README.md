@@ -6,17 +6,19 @@
 
 Created by **J TUONG** · JIEXIANGTECH (杰祥科技)
 
-SkyBattle 3D is an arcade aerial combat game for macOS and Windows with an iPhone playtest. Learn to fly over Archipelago Frontier, choose from the aircraft roster, command a flying carrier, and take the same controls into online battles run by a dedicated server.
+SkyBattle 3D is an arcade aerial combat game with online builds for macOS, Windows and iPhone. Fly 15 aircraft over Archipelago Frontier, explore Azure Coast in desktop Free Flight, or join online battles run by a dedicated server.
 
 ## Download
 
-**1.1.0-rc.8 online playtest** · [macOS ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.8/SkyBattle3D-1.1.0-rc.8-macOS.zip) · [Windows x64 ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.8/SkyBattle3D-1.1.0-rc.8-windows-x64.zip) · [Release notes and checksums](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/tag/v1.1.0-rc.8)
+**1.1.0-rc.10 online playtest** · [macOS ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.10/SkyBattle3D-1.1.0-rc.10-macOS.zip) · [Windows x64 ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.10/SkyBattle3D-1.1.0-rc.10-windows-x64.zip) · [Release notes and checksums](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/tag/v1.1.0-rc.10)
 
 Extract the ZIP, then open **SkyBattle 3D.app** on macOS or **SkyBattle3D.exe** on Windows.
 
+In private Elimination rooms, eliminated pilots can watch surviving players with a tactical radar centered on the aircraft they are following. Press **Tab** on desktop to change pilots.
+
 Starting with rc.4, the sign-in screen and lobby show a notice when a newer download is available for your platform.
 
-Sign in with Google, choose an online mode, and select **Archipelago Frontier** or **Vành Đai Hắc Thạch** to join the Azure playtest server while it is running. Both maps support Domination, Endless Airspace, private Elimination rooms and Carrier Battle. If your device shows as pending, an administrator must approve it before you can play online.
+On desktop, sign in with Google and choose an online mode and map. The Azure playtest server must be running. If the desktop client shows your device as pending, ask an administrator to approve it. iPhone Online uses email sign-in and is available as a development install from source. The ZIP downloads above are for desktop.
 
 ![In-game SkyBattle Nexus lobby showing TITANCLAW-X Ω, mode selection, and the VÀO TRẬN button](.github/readme/nexus-lobby.webp)
 
@@ -28,8 +30,8 @@ Sign in with Google, choose an online mode, and select **Archipelago Frontier** 
 - **Offline battles.** Capture three zones in Domination 4v4, fight in Team Deathmatch or Free for All, or stay alive through waves in Survival.
 - **Online battles.** Contest objectives in Domination, patrol and claim supply drops in Endless Airspace, or join a private Elimination room by code.
 - **Carrier Battle 4v4.** Each team has one Colossus commander and three pilots. Fighters travel in the mother ship’s side bays and launch with Shift. Destroy the enemy carrier to win. Pilots respawn at their carrier, and a teammate can take over an uncrewed carrier with R.
-- **Aircraft and weapons.** Fly aircraft with different handling and abilities, including Astra S-7, Ravager Midnight, VX-97 Lancer, and Xerathon H-9 Mk II. Supported models have charge-and-hold lasers in Training and online sessions. Five GLB rocket models provide missile bodies, exhaust, and smoke. Preview and select aircraft in the hangar, and manage unlocks through your pilot profile.
-- **Pilot progression.** Sign in with Google on desktop or with an email code on iPhone. Domination results contribute to match history and coin rewards.
+- **Aircraft and weapons.** Fly 15 aircraft with different handling and abilities, including Astra S-7, Ravager Midnight, VX-97 Lancer, and Xerathon H-9 Mk II. Supported models have charge-and-hold lasers in Training and online sessions. Five GLB rocket models provide missile bodies, exhaust, and smoke. Preview and select aircraft in the hangar, and manage unlocks through your pilot profile.
+- **Pilot progression.** Use your online profile by signing in with Google on desktop or an email code on iPhone. Domination results contribute to match history and coin rewards.
 
 | Control | Action |
 | --- | --- |
@@ -85,7 +87,7 @@ The export presets target the game client on **macOS Universal** and **Windows x
 
 **`v1.1.0-ios-offline`** marks the offline mobile build installed and tested on an iPhone XS running iOS 18.7.8. The user confirmed touch steering, the Nexus lobby, offline gameplay, master aircraft in the hangar and smooth master-aircraft flight. Device FPS, sustained memory use and temperature have not been measured. Desktop exports keep their existing entry point and controls.
 
-The mobile Nexus lobby uses the desktop orbital-deck artwork, SKYBATTLE wordmark, gold menu and an interactive 3D showcase. It includes a paginated Hangar, an offline aircraft collection, local audio/camera/control settings and 15 pilot aircraft. Six offline modes—Training, Free Flight, Domination, Team Deathmatch, Free For All and Survival—each support Archipelago Frontier and Vành Đai Hắc Thạch. Aircraft selection and the map for each mode are saved locally.
+The mobile Nexus lobby uses the desktop orbital-deck artwork, SKYBATTLE wordmark, gold menu and an interactive 3D showcase. It includes a paginated Hangar, an offline aircraft collection, local audio/camera/control settings and 15 pilot aircraft. Six offline modes—Training, Free Flight, Domination, Team Deathmatch, Free For All and Survival—take place on Archipelago Frontier. Aircraft selection is saved locally.
 
 The lobby and Hangar load desktop master/showcase assets where available. The local pilot also displays its master in flight with a nearby chase camera, switching to the prepared Game hull at longer camera distances. Separate enter/exit distances prevent flicker, and switching changes hull visibility without reloading assets or changing physics and weapon hardpoints. Bots retain Game meshes. Seven aircraft have separate hangar files: Titanclaw, Ravager, Astra S-7, VX-97 Lancer, Xerathon, VELYX Apex and Pink Phantom; the last two share the Game mesh polygon counts. Viper R, Titan G and Phantom V retain procedural placeholder models. The carrier uses separate captain controls and is excluded from the mobile pilot selector.
 
@@ -118,7 +120,7 @@ Validation covered all 12 mode/map routes, eight combat-result/replay routes, mu
 ## iPhone online playtest
 
 1. In the iPhone lobby, open **PHI CÔNG**, enter your email address, and request a code. Enter the six-digit code from your inbox and confirm sign-in.
-2. Choose **CHƠI ONLINE** and select Domination 4v4, Endless Airspace, private Elimination, or Carrier Battle 4v4. Choose **Archipelago Frontier** or **Vành Đai Hắc Thạch**. For Carrier Battle, select the pilot or captain role.
+2. Choose **CHƠI ONLINE** and select Domination 4v4, Endless Airspace, private Elimination, or Carrier Battle 4v4. For Carrier Battle, select the pilot or captain role.
 3. For a private match, select **PHÒNG RIÊNG · SINH TỒN**, choose the map the host used, enter the eight-character invite code, and tap **VÀO TRẬN ONLINE**. An administrator starts the match once at least two pilots have joined.
 
 The flight HUD shows a small arrow around the aiming reticle with the distance to the nearest detected enemy outside the camera view or whose target bracket cannot be drawn. Touch controls support steering from both sides, weapons, boost, abilities, carrier roles and spectator cycling. You can open the in-flight menu while the server keeps the match running.
@@ -154,60 +156,19 @@ dotnet run --project backend/SkyBattle3D.Api.Tests/SkyBattle3D.Api.Tests.csproj
 
 On a configured operator checkout, run `skybattle-ops admin` or `scripts/deployment/skybattle-ops admin` from the repository root. The command opens the loopback-only admin website through a local SSH tunnel. Use `skybattle-ops help` for VM status, service logs, room commands and admin tunnel controls.
 
-In the admin UI, open **Vận hành & Phòng riêng**, apply a capacity of 2–8, then select **Tạo phòng nhanh**. Share the invite code with the pilots and select **Bắt đầu trận** once at least two have joined. This panel manages the Archipelago private room; the operator CLI also accepts `--map orbital` on a configured Orbital server.
+In the admin UI, open **Vận hành & Phòng riêng**, apply a capacity of 2–8, then select **Tạo phòng nhanh**. Share the invite code with the pilots and select **Bắt đầu trận** once at least two have joined. Private Elimination runs on Archipelago Frontier.
 
 In **Tài khoản & Kho**, the account list shows email, last activity and desktop access status. Under **Duyệt thiết bị chơi game**, admins can enable automatic approval for verified Google sign-ins on Windows, macOS and Linux. Devices previously registered to another account and accounts with a rejected or revoked desktop device require manual review. Existing eligible requests are checked when the client refreshes its profile. Each automatic approval shows its source in the device list.
 
 ## Technology and architecture
 
-Godot .NET and C# provide the 3D client and flight simulation. Online matches use ENet over UDP. The client predicts local movement for responsive controls and reconciles it with snapshots from the server. ASP.NET Core provides the profile, economy, and configuration API. The React and Vite Admin interface uses the same API. SQLite supports local testing, and SQL Server supports hosted data storage.
+### UML deployment diagram
 
-### Azure deployment
+![SkyBattle UML deployment diagram showing Desktop and iPhone Online connecting to the Azure Account API and the same dedicated game server](.github/readme/skybattle-architecture.png)
 
-```mermaid
-flowchart LR
-    Client["Windows, macOS and iPhone game clients"]
-    Admin["Admin web console"]
+### UML sequence diagram
 
-    subgraph Azure["Azure VM"]
-        API["ASP.NET Core API"]
-        Workers["8 Godot .NET workers<br/>4 modes across 2 maps"]
-        Database[("SQL Server")]
-    end
-
-    Client <-->|HTTPS · Google or email sign-in, join tickets, hangar| API
-    Client <-->|ENet over UDP · input, snapshots, events| Workers
-    Admin <-->|SSH tunnel · room control and tuning| API
-    Workers <-->|Join verification, published settings, results| API
-    API <--> Database
-```
-
-Each map runs Domination, Endless Airspace, Elimination and Carrier Battle in separate worker processes. Admins create and start private Elimination rooms. Players join with an invitation code.
-
-### Dedicated server worker
-
-```mermaid
-flowchart LR
-    Scene["DedicatedServerNode"]
-    Host["GameServerHost<br/>Starts and stops the worker"]
-    Gateway["NetworkGateway<br/>ENet and peer-to-slot routing"]
-    Manager["SessionManager<br/>Owns one active session"]
-    Session["MatchSession<br/>Players, combat and match state"]
-    Cache["SharedResourceCache<br/>Published aircraft and rocket settings"]
-    Control["RoomControl<br/>Private room commands"]
-
-    Scene --> Host
-    Host --> Gateway
-    Host --> Manager
-    Host --> Cache
-    Host --> Control
-    Manager --> Session
-    Gateway <-->|Input and snapshots| Session
-    Cache -->|Configuration at match start| Session
-    Control -->|Commands applied during the tick| Session
-```
-
-Each worker runs one session at a time. Configuration requests and room file reads and writes run outside the simulation tick. The game thread applies room commands and updates aircraft, projectiles and match state.
+![SkyBattle UML sequence diagram showing Google sign-in on desktop, email sign-in on iPhone, and the shared join ticket and match flow](.github/readme/skybattle-online-join.png)
 
 ```text
 .
@@ -227,22 +188,14 @@ Admin can tune charge time, maximum beam duration, damage per second, and range 
 
 TITANCLAW-X Ω and Ravager Midnight have separate heavy-laser settings, enlarged engine effects and layered electric beams. Their default lock time is 0.1 seconds, with damage set to twice the aircraft's rocket damage and a cooldown between shots. Admin can publish different settings for each aircraft. W/S remains throttle control, left mouse fires the laser, and E or right mouse fires rockets.
 
-## Two battlefields
+## Battlefields
 
-Choose a mode, select a map above the mode cards, then press **VÀO TRẬN**. Each mode remembers its own map selection. Training, Free Flight and all existing offline and online rules work on both maps. The game opens in fullscreen by default.
+- **Archipelago Frontier** hosts the offline combat modes and the online Domination, Endless Airspace, private Elimination and Carrier Battle modes.
+- **Azure Coast** is available in desktop Free Flight. Choose the lighthouse or the snowy canyon as your starting point.
 
-![Falcon X flying into Vành Đai Hắc Thạch past the broken orbital station, basalt spires, and amber arch](.github/readme/orbital-battlefield.webp)
-
-<p align="center">
-  <img src=".github/readme/orbital-broken-station.webp" width="48%" alt="Close-up of the broken orbital station and its open flight path at capture point A">
-  <img src=".github/readme/orbital-amber-arch.webp" width="48%" alt="Close-up of the amber-lit asteroid arch and the pass beneath it at capture point C">
-</p>
+Older desktop downloads may still display Vành Đai Hắc Thạch in their menus. Its online endpoints have been retired.
 
 ## Verification
-
-Choose a game mode in the Hangar, then select **Archipelago Frontier** or **Vành Đai Hắc Thạch** in the map picker. The game remembers the map separately for each mode. Both maps support Training, Free Flight, Domination, Free for All, Team Deathmatch and Survival, plus the existing online Domination, Endless, private Elimination and Carrier Battle modes. Online clients connect to a server running the selected map. Start an orbital server with `-- --server --map orbital --mode domination --enable-titanclaw`. Orbital UDP ports are 7783 for Domination, 7784 for Endless, 7785 for private rooms and 7786 for Carrier Battle. The `skybattle-orbital@.service` template runs these modes on Linux. Private room commands accept `--map orbital`, including `sudo skybattle room create --map orbital --max-players 8`.
-
-The dedicated server was updated on Azure on 29 November 2026. An authenticated ENet test from macOS verified all eight online map and mode combinations, including snapshots, spawn positions and aircraft settings. Reconnect testing restored the original room and slot on both maps. The admin API passed room creation, status and closure checks. Local automated checks passed all twelve offline combinations of six modes and two maps. The packaged macOS client has startup and signature verification. Windows runtime testing remains pending.
 
 The project includes automated Godot checks for training, flight, hangar, and online flows. Run the training regression for Apex Chrome with the Godot .NET editor executable on your PATH:
 

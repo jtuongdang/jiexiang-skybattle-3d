@@ -159,7 +159,6 @@ public partial class BotAircraft : CharacterBody3D, ICombatActor
         UpdateTacticalStateMachine(dt);
 
         Vector3 desiredPoint = ComputeDesiredSteerPoint(dt);
-        if (_domSim?.OrbitalBattlefield == true) desiredPoint = AvoidOrbitalTerrain(desiredPoint);
         FlightInputSample aiInput = ComputeSteeringInput(desiredPoint);
 
         Flight.IsHyperDashActive = CombatState.IsHyperDashing;
@@ -287,7 +286,7 @@ public partial class BotAircraft : CharacterBody3D, ICombatActor
         {
             AssignedZoneId = bestZone.Id;
             // Orbit comfortably inside the [18m..320m] capture cylinder at radius ~135m, altitude ~155m!
-            float altitude = _domSim.OrbitalBattlefield ? bestZone.WorldPosition.Y - 18f : 155f;
+            float altitude = 155f;
             PatrolAnchor = new Vector3(bestZone.WorldPosition.X, altitude + (TeamSlotIndex % 3) * 18f, bestZone.WorldPosition.Z);
             PatrolRadius = 135.0f;
         }
@@ -444,7 +443,6 @@ public partial class BotAircraft : CharacterBody3D, ICombatActor
                 Mathf.Sin(_orbitAngle) * PatrolRadius)
         };
 
-        if (_domSim?.OrbitalBattlefield == true) return targetPoint;
 
         // Stay inside the coastal capture altitude band.
         float maxAlt = _domSim != null && _domSim.IsMatchActive ? 275.0f : 380.0f;
@@ -455,21 +453,6 @@ public partial class BotAircraft : CharacterBody3D, ICombatActor
         }
 
         return targetPoint;
-    }
-
-    private Vector3 AvoidOrbitalTerrain(Vector3 targetPoint)
-    {
-        Vector3 origin = GlobalPosition;
-        Vector3 forward = -GlobalBasis.Z.Normalized();
-        float lookAhead = Mathf.Max(115f, Flight.CurrentSpeed * 1.45f);
-        var space = GetWorld3D().DirectSpaceState;
-        var ahead = PhysicsRayQueryParameters3D.Create(origin, origin + forward * lookAhead, 1u);
-        if (space.IntersectRay(ahead).Count == 0) return targetPoint;
-
-        Vector3 climb = (forward + Vector3.Up * 0.9f).Normalized();
-        var above = PhysicsRayQueryParameters3D.Create(origin, origin + climb * lookAhead, 1u);
-        Vector3 escape = space.IntersectRay(above).Count == 0 ? climb : (forward - Vector3.Up * 0.9f).Normalized();
-        return origin + escape * lookAhead * 2f;
     }
 
     private FlightInputSample ComputeSteeringInput(Vector3 targetPoint)

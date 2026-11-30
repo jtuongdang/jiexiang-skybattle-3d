@@ -8,17 +8,44 @@ namespace SkyBattle3D.World;
 
 public enum BattleMapId : byte
 {
-    Archipelago,
-    Orbital
+    Archipelago = 0,
+    Orbital = 1, // Reserved for legacy preferences and protocol rejection.
+    AzureCoast = 2
 }
 
 /// <summary>Map identity stays independent of the selected game rules.</summary>
 public static class BattleMaps
 {
-    public static string Name(BattleMapId map) => map == BattleMapId.Orbital ? "Vành Đai Hắc Thạch" : "Archipelago Frontier";
-    public static string Code(BattleMapId map) => map == BattleMapId.Orbital ? "orbital" : "archipelago";
-    public static string ClientScene(BattleMapId map) => map == BattleMapId.Orbital
-        ? LaunchContext.OrbitalDominationScenePath : LaunchContext.FlightScenePath;
+    public static bool AzureCoastAvailable => (OS.HasFeature("macos") || OS.HasFeature("windows"))
+        && !OS.HasFeature("dedicated_server") && FileAccess.FileExists(AzureCoastWorld.PackPath)
+        && FileAccess.FileExists(AzureCoastWorld.OffshorePackPath)
+        && ResourceLoader.Exists(AzureCoastWorld.PropPath);
+
+    public static BattleMapId AvailableMap(PendingLaunchMode mode, BattleMapId map) => map switch
+    {
+        BattleMapId.AzureCoast when mode == PendingLaunchMode.FreeFlight && AzureCoastAvailable => map,
+        _ => BattleMapId.Archipelago
+    };
+
+    public static string Name(BattleMapId map) => map switch
+    {
+        BattleMapId.Orbital => "Vành Đai Hắc Thạch",
+        BattleMapId.AzureCoast => "Azure Coast",
+        _ => "Archipelago Frontier"
+    };
+
+    public static string Code(BattleMapId map) => map switch
+    {
+        BattleMapId.Orbital => "orbital",
+        BattleMapId.AzureCoast => "azure-coast",
+        _ => "archipelago"
+    };
+
+    public static string ClientScene(BattleMapId map) => map switch
+    {
+        BattleMapId.AzureCoast => LaunchContext.AzureCoastScenePath,
+        _ => LaunchContext.FlightScenePath
+    };
     public static bool OrbitalRequested(string[] args)
     {
         int index = Array.IndexOf(args, "--map");
@@ -31,22 +58,17 @@ public static class BattleMaps
         ServerSessionMode.CarrierBattle => PendingLaunchMode.CarrierOnline,
         _ => PendingLaunchMode.DominationOnline
     };
-    public static int Port(ServerSessionMode mode, BattleMapId map) => (map, mode) switch
+    public static int Port(ServerSessionMode mode) => mode switch
     {
-        (BattleMapId.Orbital, ServerSessionMode.Domination) => NetProtocol.OrbitalPort,
-        (BattleMapId.Orbital, ServerSessionMode.EndlessAirspace) => 7784,
-        (BattleMapId.Orbital, ServerSessionMode.Elimination) => 7785,
-        (BattleMapId.Orbital, ServerSessionMode.CarrierBattle) => 7786,
-        (_, ServerSessionMode.EndlessAirspace) => NetProtocol.DefaultEndlessPort,
-        (_, ServerSessionMode.Elimination) => NetProtocol.DefaultEliminationPort,
-        (_, ServerSessionMode.CarrierBattle) => NetProtocol.CarrierPort,
+        ServerSessionMode.EndlessAirspace => NetProtocol.DefaultEndlessPort,
+        ServerSessionMode.Elimination => NetProtocol.DefaultEliminationPort,
+        ServerSessionMode.CarrierBattle => NetProtocol.CarrierPort,
         _ => NetProtocol.DefaultPort
     };
-    public static string Protocol(ServerSessionMode mode, BattleMapId map) => mode switch
+    public static string Protocol(ServerSessionMode mode) => mode switch
     {
         ServerSessionMode.Elimination => NetProtocol.EliminationVersion,
         ServerSessionMode.CarrierBattle => NetProtocol.CarrierVersion,
-        _ => map == BattleMapId.Orbital && mode == ServerSessionMode.Domination
-            ? NetProtocol.OrbitalVersion : NetProtocol.CurrentVersion
+        _ => NetProtocol.CurrentVersion
     };
 }

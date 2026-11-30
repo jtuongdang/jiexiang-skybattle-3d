@@ -52,34 +52,13 @@ public sealed class FlightState
 /// </summary>
 public static class FlightSimulation
 {
-    public static Basis Step(
-        Basis currentBasis,
-        float currentY,
-        in FlightInputSample input,
-        FlightConfig config,
-        FlightState state,
-        float dt)
+    internal static void UpdateBoostEnergy(FlightConfig config, FlightState state, bool boostHeld, float dt)
     {
-        if (dt <= 0.0f)
-        {
-            return currentBasis;
-        }
-
-        if (config.AircraftId == CarrierDefinition.Code)
-            return CarrierDefinition.Step(currentBasis, currentY, input, config, state, dt);
-
-        // 1. Update throttle (0..1)
-        state.Throttle = Mathf.Clamp(
-            state.Throttle + input.ThrottleAxis * config.ThrottleChangeRate * dt,
-            0.0f,
-            1.0f);
-
-        // 2. Update boost state and energy pool
         bool canBoost = state.IsBoosting
             ? state.BoostEnergy > 0.5f
             : state.BoostEnergy >= config.MinBoostEnergyToActivate;
 
-        state.IsBoosting = input.BoostHeld && canBoost;
+        state.IsBoosting = boostHeld && canBoost;
 
         if (state.IsBoosting)
         {
@@ -103,6 +82,32 @@ public static class FlightSimulation
                     state.BoostEnergy + config.BoostRegenPerSecond * dt);
             }
         }
+    }
+
+    public static Basis Step(
+        Basis currentBasis,
+        float currentY,
+        in FlightInputSample input,
+        FlightConfig config,
+        FlightState state,
+        float dt)
+    {
+        if (dt <= 0.0f)
+        {
+            return currentBasis;
+        }
+
+        if (config.AircraftId == CarrierDefinition.Code)
+            return CarrierDefinition.Step(currentBasis, currentY, input, config, state, dt);
+
+        // 1. Update throttle (0..1)
+        state.Throttle = Mathf.Clamp(
+            state.Throttle + input.ThrottleAxis * config.ThrottleChangeRate * dt,
+            0.0f,
+            1.0f);
+
+        // 2. Update boost state and energy pool
+        UpdateBoostEnergy(config, state, input.BoostHeld, dt);
 
         // 3. Compute target airspeed and accelerate/decelerate smoothly (supports Viper R HyperDash burst)
         float targetSpeed = state.IsHyperDashActive
@@ -119,7 +124,20 @@ public static class FlightSimulation
 
         state.CurrentSpeed = Mathf.MoveToward(state.CurrentSpeed, targetSpeed, accelRate * dt);
 
-        // 4. Rotational rates (Right-handed Godot: +X Right, +Y Up, -Z Forward)
+        Basis basis = StepOrientation(currentBasis, input, config, state, dt);
+        Vector3 forward = (-basis.Z).Normalized();
+        Vector3 requestedVelocity = forward * state.CurrentSpeed;
+        state.Velocity = config.VelocityResponse > 0f
+            ? state.Velocity.Lerp(requestedVelocity, 1f - Mathf.Exp(-config.VelocityResponse * dt))
+            : requestedVelocity;
+        state.AltitudeMeters = currentY - config.SeaLevelY;
+        return basis;
+    }
+
+    internal static Basis StepOrientation(Basis currentBasis, in FlightInputSample input,
+        FlightConfig config, FlightState state, float dt)
+    {
+        // Rotational rates (Right-handed Godot: +X Right, +Y Up, -Z Forward)
         Basis basis = currentBasis.Orthonormalized();
         Vector3 forward = (-basis.Z).Normalized();
 
@@ -168,13 +186,6 @@ public static class FlightSimulation
 
         // Apply roll (+angle around forward -Z dips right wing -Y)
         basis = basis.Rotated(forward, state.SmoothedRollRateRad * dt).Orthonormalized();
-
-        forward = (-basis.Z).Normalized();
-        Vector3 requestedVelocity = forward * state.CurrentSpeed;
-        state.Velocity = config.VelocityResponse > 0f
-            ? state.Velocity.Lerp(requestedVelocity, 1f - Mathf.Exp(-config.VelocityResponse * dt))
-            : requestedVelocity;
-        state.AltitudeMeters = currentY - config.SeaLevelY;
         return basis;
     }
 

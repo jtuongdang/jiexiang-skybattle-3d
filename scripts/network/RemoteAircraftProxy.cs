@@ -13,6 +13,9 @@ namespace SkyBattle3D.Network;
 /// </summary>
 public partial class RemoteAircraftProxy : Node3D, ICombatActor
 {
+    // Dedicated servers advance their snapshot tick at 60 Hz.
+    private const float ServerTicksPerSecond = 60f;
+
     private readonly record struct BufferedState(
         double TimestampSec,
         uint ServerTick,
@@ -33,6 +36,7 @@ public partial class RemoteAircraftProxy : Node3D, ICombatActor
     public Vector3 CombatVelocity { get; private set; }
     public Basis CombatBasis => GlobalBasis;
     public CombatantState CombatState { get; } = new();
+    internal bool HasLiveSnapshot => _buffer.Count != 0 && CombatState.IsAlive;
     internal float Throttle { get; private set; }
     internal bool IsBoosting { get; private set; }
 
@@ -44,6 +48,8 @@ public partial class RemoteAircraftProxy : Node3D, ICombatActor
 
     public void Initialize(int slotIndex, int actorId, int teamId, bool isBot, string callsign, PackedScene? visualScene)
     {
+        // Update the rendered pose before the chase camera and HUD read it.
+        ProcessPriority = -1;
         SlotIndex = slotIndex;
         ActorId = actorId;
         TeamId = teamId;
@@ -88,6 +94,9 @@ public partial class RemoteAircraftProxy : Node3D, ICombatActor
 
     public void PushSnapshot(uint serverTick, ActorNetState net, double localNowSec, bool hasSyncedClass = false)
     {
+        if (_buffer.Count > 0 && serverTick <= _buffer[^1].ServerTick)
+            return;
+
         if (!hasSyncedClass && net.Titanclaw.HasValue && CombatState.Titanclaw == null)
         {
             SetAppearance(AircraftClassId.Titanclaw);
@@ -112,14 +121,8 @@ public partial class RemoteAircraftProxy : Node3D, ICombatActor
         CombatState.Kills = net.Kills;
         CombatState.Deaths = net.Deaths;
 
-        // Enforce strictly monotonic ServerTick in interpolation buffer
-        if (_buffer.Count > 0 && serverTick <= _buffer[^1].ServerTick)
-        {
-            return;
-        }
-
-        // If actor just respawned (!wasAlive -> IsAlive) or teleported (> 35m jump), reset buffer so it snaps cleanly
-        if ((!wasAlive && net.IsAlive) || (_buffer.Count > 0 && _buffer[^1].Position.DistanceTo(net.Position) > 35.0f))
+        // A fast aircraft can travel farther than 35 m between snapshots when a packet is lost.
+        if ((!wasAlive && net.IsAlive) || (_buffer.Count > 0 && IsPositionDiscontinuity(_buffer[^1], serverTick, net)))
         {
             _buffer.Clear();
         }
@@ -148,6 +151,13 @@ public partial class RemoteAircraftProxy : Node3D, ICombatActor
             Throttle = net.Throttle;
             IsBoosting = net.IsBoosting;
         }
+    }
+
+    private static bool IsPositionDiscontinuity(BufferedState previous, uint serverTick, ActorNetState next)
+    {
+        float elapsed = (serverTick - previous.ServerTick) / ServerTicksPerSecond;
+        float speed = Mathf.Max(previous.Velocity.Length(), next.Velocity.Length());
+        return previous.Position.DistanceTo(next.Position) > 35f + speed * elapsed;
     }
 
     public override void _Process(double delta)

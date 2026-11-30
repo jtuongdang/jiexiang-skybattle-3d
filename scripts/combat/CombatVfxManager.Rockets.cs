@@ -157,19 +157,20 @@ public partial class CombatVfxManager
             if (!missile.Active || missile.Direction.LengthSquared() < 0.001f) continue;
             float distanceSq = cameraPos.DistanceSquaredTo(missile.Position);
             if (distanceSq > 2200 * 2200) continue;
+            bool nearCamera = distanceSq <= ModelDistanceSquared;
             _activeRocketIds.Add(missile.Id);
             if (!_missileNodes.TryGetValue(missile.Id, out RocketVisual? visual))
             {
                 if (_missileNodes.Count >= MaxRocketNodes) continue;
-                visual = AcquireRocket(missile.VisualAircraftClass);
+                visual = AcquireRocket(missile.VisualAircraftClass, nearCamera);
                 _missileNodes.Add(missile.Id, visual);
             }
             else if (visual.CatalogVersion != _rocketCatalog.Version ||
-                (visual.Model == null && _rocketCatalog.Resolve(missile.VisualAircraftClass) is { } profile &&
+                (nearCamera && visual.Model == null && _rocketCatalog.Resolve(missile.VisualAircraftClass) is { } profile &&
                  _rocketScenes.ContainsKey(profile.Model.AssetHash)))
             {
                 float age = visual.VisualAge;
-                ConfigureRocket(visual, missile.VisualAircraftClass);
+                ConfigureRocket(visual, missile.VisualAircraftClass, nearCamera);
                 visual.VisualAge = age;
             }
 
@@ -185,7 +186,7 @@ public partial class CombatVfxManager
             }
             visual.Root.GlobalTransform = new Transform3D(basis, missile.Position + launchOffset);
             visual.VisualAge += dt;
-            bool showModel = visual.Model != null && distanceSq <= ModelDistanceSquared;
+            bool showModel = visual.Model != null && nearCamera;
             if (visual.Model != null) visual.Model.Visible = showModel;
             if (!showModel && _rocketFallbackBatch?.Multimesh is { } fallback)
                 fallback.SetInstanceTransform(fallbackCount++, new Transform3D(basis * new Basis(Vector3.Right, -Mathf.Pi / 2), missile.Position + launchOffset));
@@ -208,15 +209,15 @@ public partial class CombatVfxManager
         }
     }
 
-    private RocketVisual AcquireRocket(int classId)
+    private RocketVisual AcquireRocket(int classId, bool nearCamera)
     {
         RocketVisual visual = _rocketPool.TryPop(out RocketVisual? pooled) ? pooled : CreateRocket();
-        ConfigureRocket(visual, classId);
+        ConfigureRocket(visual, classId, nearCamera);
         visual.Root.Show();
         return visual;
     }
 
-    private void ConfigureRocket(RocketVisual visual, int classId)
+    private void ConfigureRocket(RocketVisual visual, int classId, bool nearCamera)
     {
         visual.CatalogVersion = _rocketCatalog.Version;
         var assigned = _rocketCatalog.Resolve(classId);
@@ -232,8 +233,9 @@ public partial class CombatVfxManager
         {
             visual.Model?.Hide();
             visual.Model?.QueueFree();
-            visual.Model = scene?.Instantiate<Node3D>();
-            visual.ModelHash = hash;
+            // Distant missiles already use the batched fallback. Build a mesh scene only when it can be seen.
+            visual.Model = nearCamera ? scene?.Instantiate<Node3D>() : null;
+            visual.ModelHash = visual.Model != null ? hash : null;
             if (visual.Model != null)
             {
                 visual.Root.AddChild(visual.Model);

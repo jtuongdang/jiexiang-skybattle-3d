@@ -108,8 +108,7 @@ public partial class HangarSceneController
             () => ShowTab(HangarPanelTab.AircraftHangar));
         navigation.AddChild(CreateNexusButton("◇  HUẤN LUYỆN", "BtnNexusTraining", 64,
             () => LaunchOfflineMode(PendingLaunchMode.TrainingOffline)));
-        navigation.AddChild(CreateNexusButton("↗  BAY TỰ DO", "BtnNexusFreeFlight", 64,
-            () => LaunchOfflineMode(PendingLaunchMode.FreeFlight)));
+        navigation.AddChild(CreateFreeFlightShortcut());
         _navShopButton = AddNexusNavigation(navigation, "▣", "CỬA HÀNG", "BtnOpenAircraftShop", HangarPanelTab.AircraftShop,
             OpenAircraftShop);
     }

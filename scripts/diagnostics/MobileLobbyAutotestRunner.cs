@@ -13,7 +13,7 @@ using System.Linq;
 
 namespace SkyBattle3D.Diagnostics;
 
-/// <summary>Exercises real touch navigation through the lobby, loader, both maps and paused return.</summary>
+/// <summary>Exercises real touch navigation through the lobby, loader and paused return from Archipelago.</summary>
 public partial class MobileLobbyAutotestRunner : Node
 {
     public override async void _Ready()
@@ -55,7 +55,6 @@ public partial class MobileLobbyAutotestRunner : Node
             await Frame(); await Frame();
             Check(basis.GetRotationQuaternion().AngleTo(first.Showcase.Visuals.GlobalBasis.GetRotationQuaternion())>0.1f,"Dragging the hero aircraft rotates its actual 3D model");
             foreach (var mode in MobileGameModes.All)
-            foreach (var map in new[] { BattleMapId.Archipelago, BattleMapId.Orbital })
             {
                 var lobby=GetTree().CurrentScene.GetNode<MobileLobby>("MobileLobby");
                 Touch(lobby,1680,575);
@@ -66,9 +65,8 @@ public partial class MobileLobbyAutotestRunner : Node
                 int modeIndex=Array.IndexOf(MobileGameModes.All,mode);
                 if(modeIndex>=4) Touch(lobby,1660,675);
                 Touch(lobby,1450,285+(modeIndex%4)*95);
-                Touch(lobby,1450,670);
-                Touch(lobby,1450,map==BattleMapId.Archipelago?330:520);
-                Check(UserSettings.MapFor(mode)==map,"Map selection saved for selected mode");
+                const BattleMapId map = BattleMapId.Archipelago;
+                Check(UserSettings.MapFor(mode)==map,"Offline mode uses Archipelago");
                 Touch(lobby,1000,775);
                 Node? flight=null;
                 for(int frame=0;frame<600;frame++)
@@ -102,7 +100,7 @@ public partial class MobileLobbyAutotestRunner : Node
                 Check(UserSettings.SelectedAircraft==selected && UserSettings.MapFor(mode)==map,"Aircraft and mode map survive preference reload");
                 GD.Print($"MOBILE LOBBY QA: {selected} / {map} / {mode} PASS");
             }
-            GD.Print("MOBILE LOBBY QA PASS — twelve map/mode routes, combat endings, touch replay, lighting and persistence");
+            GD.Print("MOBILE LOBBY QA PASS — six Archipelago mode routes, combat endings, touch replay, lighting and persistence");
             GetTree().Quit();
         }
         catch(Exception ex) { GD.PushError(ex.ToString()); GetTree().Paused=false; GetTree().Quit(1); }

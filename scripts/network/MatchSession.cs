@@ -122,8 +122,7 @@ internal sealed partial class MatchSession : IDisposable
         public bool HasBot => BotAircraft != null;
     }
 
-    private bool IsOrbital => _domSim?.OrbitalBattlefield == true;
-    private string ProtocolVersion => BattleMaps.Protocol(SessionMode, IsOrbital ? BattleMapId.Orbital : BattleMapId.Archipelago);
+    private string ProtocolVersion => BattleMaps.Protocol(SessionMode);
 
     private RoomSlot[] _slots = Array.Empty<RoomSlot>();
     private const ulong ResumeGraceMs = 90_000;
@@ -532,16 +531,13 @@ internal sealed partial class MatchSession : IDisposable
                 slot.HumanAircraft.CombatState.ResetFull(_combatSim.Config, clearStats: true);
                 slot.HumanAircraft.ResetToTeamSpawn();
                 if (SessionMode == ServerSessionMode.CarrierBattle) BoardCarrierPilot(slot.HumanAircraft);
-                else if (!IsOrbital) slot.HumanAircraft.BeginRunwayDeparture(LaunchAirfields.ForTeam(slot.TeamId, slot.SlotIndex % 4));
+                else slot.HumanAircraft.BeginRunwayDeparture(LaunchAirfields.ForTeam(slot.TeamId, slot.SlotIndex % 4));
             }
         }
 
         if (SessionMode != ServerSessionMode.CarrierBattle) RefreshBotFill();
-        if (!IsOrbital)
-        {
-            foreach (RoomSlot slot in _slots)
-                slot.BotAircraft?.BeginRunwayDeparture(LaunchAirfields.ForTeam(slot.TeamId, slot.SlotIndex % 4));
-        }
+        foreach (RoomSlot slot in _slots)
+            slot.BotAircraft?.BeginRunwayDeparture(LaunchAirfields.ForTeam(slot.TeamId, slot.SlotIndex % 4));
         BroadcastReliable(NetProtocol.WriteMatchResetEvent(_serverTick, _currentMatchId));
         BroadcastRoster();
         GD.Print($"[SERVER] Match started matchId={_currentMatchId} config=v{_lockedMatchConfig.VersionNumber} (duration={CustomMatchDurationSeconds:F0}s, humans={_network.PlayerCount}, bots={_activeBots.Count}).");
@@ -579,14 +575,13 @@ internal sealed partial class MatchSession : IDisposable
 
         string callsign = $"Raider-{botIndex + 1:00}";
         BotAircraft bot = CreateLightweightServerBot(callsign, collisionLayer: 4u, throttleCap: 0.56f);
-        bot.CustomRespawnLocator = _ => EndlessAirspaceSimulation.GetBotPatrolSpawnTransform(botIndex, _endlessSim!.Map);
+        bot.CustomRespawnLocator = _ => EndlessAirspaceSimulation.GetBotPatrolSpawnTransform(botIndex);
         _node.AddChild(bot);
 
-        Transform3D spawnXf = EndlessAirspaceSimulation.GetBotPatrolSpawnTransform(botIndex, _endlessSim!.Map);
+        Transform3D spawnXf = EndlessAirspaceSimulation.GetBotPatrolSpawnTransform(botIndex);
         Vector3 patrolHub = botIndex % 2 == 0
-            ? _endlessSim!.Zones[1].WorldCenter + new Vector3(0, IsOrbital ? 0 : 175, 0)
-            : IsOrbital ? new Vector3((botIndex % 4 - 1.5f) * 180, 500, 700)
-                : new Vector3((botIndex % 4 - 1.5f) * 180.0f, 185.0f, -1720.0f);
+            ? _endlessSim!.Zones[1].WorldCenter + new Vector3(0, 175, 0)
+            : new Vector3((botIndex % 4 - 1.5f) * 180.0f, 185.0f, -1720.0f);
 
         bot.Initialize(
             _combatSim,
@@ -626,8 +621,7 @@ internal sealed partial class MatchSession : IDisposable
             actorId: slot.ActorId,
             callsign: callsign,
             spawnTransform: spawnXf,
-            patrolAnchor: IsOrbital ? _domSim.Zones[(slot.SlotIndex % 4) % 3].WorldPosition
-                : DominationSimulation.ZoneACenter + new Vector3(0, 155, 0),
+            patrolAnchor: DominationSimulation.ZoneACenter + new Vector3(0, 155, 0),
             allowAttack: true,
             teamId: slot.TeamId,
             slotIndex: slot.SlotIndex % 4,
@@ -808,7 +802,7 @@ internal sealed partial class MatchSession : IDisposable
             : version == NetProtocol.OrbitalVersion ? BattleMapId.Orbital : BattleMapId.Archipelago;
         string? resumeMatchId = br.BaseStream.Position < br.BaseStream.Length ? br.ReadString() : null;
         if (resumeMatchId?.Length > 64) return;
-        BattleMapId serverMap = IsOrbital ? BattleMapId.Orbital : BattleMapId.Archipelago;
+        const BattleMapId serverMap = BattleMapId.Archipelago;
         if (requestedMap != serverMap)
         {
             peer.Send(0, NetProtocol.WriteJoinRejected($"Máy chủ đang dùng {BattleMaps.Name(serverMap)}. Hãy chọn đúng bản đồ trong sảnh."),
@@ -985,14 +979,13 @@ internal sealed partial class MatchSession : IDisposable
         {
             playerBody.CustomSpawnLocator = p =>
             {
-                Transform3D spawn = EndlessAirspaceSimulation.GetLaunchSpawnTransform(p.SlotIndex, _endlessSim!.Map);
+                Transform3D spawn = EndlessAirspaceSimulation.GetLaunchSpawnTransform(p.SlotIndex);
                 if (p.CombatState.AircraftClass == AircraftClassId.Titanclaw)
                     spawn.Origin += Vector3.Up * 135f;
                 return spawn;
             };
             playerBody.IsPositionWeaponsSuppressed = _endlessSim!.IsInSafeZone;
         }
-        else if (IsOrbital) playerBody.CustomSpawnLocator = p => _domSim!.GetBattlefieldSpawn(p.TeamId, p.SlotIndex % 4);
         if (SessionMode == ServerSessionMode.CarrierBattle) ConfigureCarrierPilot(playerBody);
         _node.AddChild(playerBody);
         playerBody.Initialize(_combatSim!, chosenSlot, slot.ActorId, slot.TeamId, safeCallsign, sessionToken, verified.ApprovedClassId);
@@ -1003,7 +996,7 @@ internal sealed partial class MatchSession : IDisposable
         {
             playerBody.SetEliminationAircraftActive(false);
         }
-        else if (SessionMode == ServerSessionMode.EndlessAirspace && !IsOrbital)
+        else if (SessionMode == ServerSessionMode.EndlessAirspace)
         {
             playerBody.BeginRunwayDeparture(LaunchAirfields.ForPlayer(chosenSlot));
         }
@@ -1011,7 +1004,7 @@ internal sealed partial class MatchSession : IDisposable
         {
             BoardCarrierPilot(playerBody);
         }
-        else if (!IsOrbital && _domSim?.IsMatchActive == true)
+        else if (_domSim?.IsMatchActive == true)
         {
             playerBody.BeginRunwayDeparture(LaunchAirfields.ForTeam(slot.TeamId, chosenSlot % 4));
         }
@@ -1291,7 +1284,7 @@ internal sealed partial class MatchSession : IDisposable
                 {
                     slot.HumanAircraft.ApplyAircraftSpec(_lockedMatchConfig.Get(slot.ApprovedClass));
                     slot.HumanAircraft.SetEliminationAircraftActive(true);
-                    if (!IsOrbital) slot.HumanAircraft.BeginRunwayDeparture(LaunchAirfields.ForPlayer(slot.SlotIndex));
+                    slot.HumanAircraft.BeginRunwayDeparture(LaunchAirfields.ForPlayer(slot.SlotIndex));
                 }
             }
             BroadcastReliable(NetProtocol.WriteMatchConfigSync(_lockedMatchConfig, BuildSlotClassPairs()));
@@ -1324,14 +1317,8 @@ internal sealed partial class MatchSession : IDisposable
         };
     }
 
-    private Transform3D GetEliminationSpawn(ServerPlayerAircraft pilot)
-    {
-        if (!IsOrbital) return LaunchAirfields.ForPlayer(pilot.SlotIndex).Sample(out _);
-        float angle = Mathf.Tau * pilot.SlotIndex / NetProtocol.MaxRoomSlots;
-        Vector3 center = new(0, 520, 0);
-        Vector3 position = center + new Vector3(Mathf.Cos(angle) * 1800, 0, Mathf.Sin(angle) * 1800);
-        return new Transform3D(Basis.LookingAt((center - position).Normalized()), position);
-    }
+    private Transform3D GetEliminationSpawn(ServerPlayerAircraft pilot) =>
+        LaunchAirfields.ForPlayer(pilot.SlotIndex).Sample(out _);
 
     private void BroadcastReliable(byte[] payload)
     {

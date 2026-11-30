@@ -9,6 +9,8 @@ namespace SkyBattle3D.Hangar;
 
 public partial class HangarSceneController
 {
+    private const int SnowCanyonMenuId = 100;
+    private const int OffshoreMenuId = 101;
     private readonly List<OptionButton> _mapPickers = new();
     private PendingLaunchMode _mapMode = PendingLaunchMode.DominationOffline;
 
@@ -20,9 +22,7 @@ public partial class HangarSceneController
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             AccessibilityName = "Bản đồ cho chế độ đang chọn"
         };
-        foreach (BattleMapId map in new[] { BattleMapId.Archipelago, BattleMapId.Orbital })
-            picker.AddItem("Bản đồ · " + BattleMaps.Name(map), (int)map);
-        picker.Select((int)UserSettings.MapFor(_mapMode));
+        PopulateMapPicker(picker);
         picker.ItemSelected += index =>
         {
             CancelOnlinePreflight(silent: true);
@@ -42,7 +42,64 @@ public partial class HangarSceneController
     private void RefreshMapPickers()
     {
         foreach (OptionButton picker in _mapPickers)
-            picker.Select((int)UserSettings.MapFor(_mapMode));
+            PopulateMapPicker(picker);
+    }
+
+    private void PopulateMapPicker(OptionButton picker)
+    {
+        picker.Clear();
+        foreach (BattleMapId map in MapsFor(_mapMode))
+            picker.AddItem("Bản đồ · " + BattleMaps.Name(map), (int)map);
+        picker.Select(picker.GetItemIndex((int)UserSettings.MapFor(_mapMode)));
+        picker.Visible = picker.ItemCount > 1;
+    }
+
+    private static IEnumerable<BattleMapId> MapsFor(PendingLaunchMode mode)
+    {
+        yield return BattleMapId.Archipelago;
+        if (mode == PendingLaunchMode.FreeFlight && BattleMaps.AzureCoastAvailable)
+            yield return BattleMapId.AzureCoast;
+    }
+
+    private Button CreateFreeFlightShortcut()
+    {
+        var maps = new PopupMenu { Name = "FreeFlightMaps" };
+        Button? buttonForPopup = null;
+        var button = CreateNexusButton("↗  BAY TỰ DO", "BtnNexusFreeFlight", 64, () =>
+        {
+            if (!BattleMaps.AzureCoastAvailable)
+            {
+                LaunchOfflineMode(PendingLaunchMode.FreeFlight);
+                return;
+            }
+            maps.Clear();
+            foreach (BattleMapId map in MapsFor(PendingLaunchMode.FreeFlight))
+            {
+                string label = map == BattleMapId.AzureCoast ? "Azure Coast · Hải đăng" : BattleMaps.Name(map);
+                maps.AddItem(label, (int)map);
+            }
+            maps.AddItem("Azure Coast · Hẻm núi tuyết", SnowCanyonMenuId);
+            maps.AddItem("Azure Coast · Quần đảo ngoài khơi", OffshoreMenuId);
+            Button anchor = buttonForPopup!;
+            maps.Position = (Vector2I)(anchor.GetScreenTransform() * new Vector2(anchor.Size.X, 0));
+            maps.ResetSize();
+            maps.Popup();
+        });
+        buttonForPopup = button;
+        button.AddChild(maps);
+        maps.IdPressed += id =>
+        {
+            var departure = id switch
+            {
+                OffshoreMenuId => AzureCoastDeparture.Offshore,
+                SnowCanyonMenuId => AzureCoastDeparture.SnowCanyon,
+                _ => AzureCoastDeparture.Lighthouse
+            };
+            var map = id is OffshoreMenuId or SnowCanyonMenuId ? BattleMapId.AzureCoast : (BattleMapId)id;
+            UserSettings.SetMap(PendingLaunchMode.FreeFlight, map);
+            RequestOfflineLaunch(PendingLaunchMode.FreeFlight, departure);
+        };
+        return button;
     }
 
     private static PendingLaunchMode MapModeForButton(string name) => name switch

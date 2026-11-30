@@ -60,17 +60,8 @@ public partial class EndlessAirspaceSimulation : Node
         new(0.0f, 218.0f, -2420.0f)
     };
 
-    public bool UsesOrbitalMap => GetNodeOrNull<DominationSimulation>("../DominationSimulation")?.OrbitalBattlefield == true;
-    public BattleMapId Map => UsesOrbitalMap ? BattleMapId.Orbital : BattleMapId.Archipelago;
-    private static readonly EndlessZoneDefinition[] OrbitalZones =
-    [
-        LaunchSafeZone with { Subtitle = "Điểm tập kết quỹ đạo", WorldCenter = OrbitalBattlefieldLayout.BlueArrival, Radius = 460 },
-        CombatSectorZone with { Subtitle = "Cổng Hắc Thạch", WorldCenter = new Vector3(0, 480, 0), Radius = 650 },
-        SupplySectorZone with { Subtitle = "Khe Hổ Phách", WorldCenter = new Vector3(0, 520, 1200), Radius = 620 }
-    ];
-    public IReadOnlyList<EndlessZoneDefinition> Zones => ZonesFor(Map);
-    private static EndlessZoneDefinition[] ZonesFor(BattleMapId map) => map == BattleMapId.Orbital ? OrbitalZones : AllZones;
-    public bool IsInSafeZone(Vector3 point) => IsInSafeLaunchZone(point, Map);
+    public IReadOnlyList<EndlessZoneDefinition> Zones => AllZones;
+    public bool IsInSafeZone(Vector3 point) => IsInSafeLaunchZone(point);
 
     [Export] public bool AuthoritativeSimulation { get; set; } = true;
     [Export] public float SupplyActiveDurationSeconds { get; set; } = 90.0f;
@@ -242,9 +233,7 @@ public partial class EndlessAirspaceSimulation : Node
 
     private void SpawnNextSupplyDrop()
     {
-        Vector3[] anchors = UsesOrbitalMap
-            ? [new(-350, 520, 1250), new(350, 520, 1250), new(0, 560, 1450)] : SupplyDropAnchors;
-        Vector3 anchor = anchors[_nextDropAnchorIndex % anchors.Length];
+        Vector3 anchor = SupplyDropAnchors[_nextDropAnchorIndex % SupplyDropAnchors.Length];
         _nextDropAnchorIndex++;
 
         SupplyDrop.EventId++;
@@ -258,9 +247,9 @@ public partial class EndlessAirspaceSimulation : Node
         SupplyDropSpawned?.Invoke(SupplyDrop);
     }
 
-    public static EndlessZoneKind ClassifyZone(Vector3 worldPos, BattleMapId map = BattleMapId.Archipelago)
+    public static EndlessZoneKind ClassifyZone(Vector3 worldPos)
     {
-        var zones = ZonesFor(map);
+        var zones = AllZones;
         if (IsInsideHorizontalRadius(worldPos, zones[0].WorldCenter, zones[0].Radius))
         {
             return EndlessZoneKind.LaunchSafe;
@@ -276,9 +265,9 @@ public partial class EndlessAirspaceSimulation : Node
         return EndlessZoneKind.OpenAirspace;
     }
 
-    public static bool IsInSafeLaunchZone(Vector3 worldPos, BattleMapId map = BattleMapId.Archipelago)
+    public static bool IsInSafeLaunchZone(Vector3 worldPos)
     {
-        var zone = ZonesFor(map)[0];
+        var zone = LaunchSafeZone;
         return IsInsideHorizontalRadius(worldPos, zone.WorldCenter, zone.Radius);
     }
 
@@ -307,13 +296,8 @@ public partial class EndlessAirspaceSimulation : Node
     /// <summary>
     /// Staggered collision-free spawn formation inside the Launch Safe Zone supporting 24+ simultaneous players.
     /// </summary>
-    public static Transform3D GetLaunchSpawnTransform(int slotIndex, BattleMapId map = BattleMapId.Archipelago)
+    public static Transform3D GetLaunchSpawnTransform(int slotIndex)
     {
-        if (map == BattleMapId.Orbital)
-        {
-            Vector3 position = OrbitalBattlefieldLayout.BlueArrival + new Vector3(-slotIndex / 6 * 72, (slotIndex % 3) * 26, (slotIndex % 6 - 2.5f) * 68);
-            return new Transform3D(Basis.LookingAt(Vector3.Right), position);
-        }
         int col = slotIndex % 6;
         int row = slotIndex / 6;
         float x = (col - 2.5f) * 68.0f;
@@ -322,14 +306,9 @@ public partial class EndlessAirspaceSimulation : Node
         return new Transform3D(Basis.Identity, new Vector3(x, y, z));
     }
 
-    public static Transform3D GetBotPatrolSpawnTransform(int botIndex, BattleMapId map = BattleMapId.Archipelago)
+    public static Transform3D GetBotPatrolSpawnTransform(int botIndex)
     {
         float angle = (Mathf.Tau / 4.0f) * (botIndex % 4) + 0.35f;
-        if (map == BattleMapId.Orbital)
-        {
-            Vector3 point = new(Mathf.Cos(angle) * 900, 500 + (botIndex % 3) * 28, Mathf.Sin(angle) * 900);
-            return new Transform3D(Basis.LookingAt((new Vector3(0, 480, 0) - point).Normalized()), point);
-        }
         Vector3 center = botIndex % 2 == 0 ? CombatSectorZone.WorldCenter : new Vector3(0.0f, 0.0f, -1700.0f);
         Vector3 pos = new(
             center.X + Mathf.Cos(angle) * 340.0f,

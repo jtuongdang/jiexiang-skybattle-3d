@@ -18,7 +18,7 @@ public partial class MobileOnlineMenu : Control
     private readonly ServerSessionMode[] _modes = [ServerSessionMode.Domination, ServerSessionMode.EndlessAirspace,
         ServerSessionMode.Elimination, ServerSessionMode.CarrierBattle];
     private readonly Button[] _modeButtons = new Button[4];
-    private Button _map = null!, _role = null!, _join = null!;
+    private Button _role = null!, _join = null!;
     private Button _rejoin = null!;
     private MobileMatchResume? _savedMatch;
     private Label _notice = null!, _pilot = null!;
@@ -63,12 +63,7 @@ public partial class MobileOnlineMenu : Control
             _modeButtons[i] = Button(ModeName(mode), () => { _selectedMode = mode; Refresh(); });
             _modeButtons[i].ToggleMode = true; grid.AddChild(_modeButtons[i]);
         }
-        _map = Button("", () =>
-        {
-            var mode = BattleMaps.Mode(_selectedMode);
-            UserSettings.SetMap(mode, UserSettings.MapFor(mode) == BattleMapId.Orbital ? BattleMapId.Archipelago : BattleMapId.Orbital);
-            Refresh();
-        }); box.AddChild(_map);
+        box.AddChild(Label("BẢN ĐỒ · ARCHIPELAGO FRONTIER", 23));
         _room = new LineEdit { PlaceholderText = "Mã phòng 8 ký tự", MaxLength = 8,
             VirtualKeyboardType = LineEdit.VirtualKeyboardTypeEnum.Default, CustomMinimumSize = new Vector2(0, 70) };
         _room.AddThemeFontSizeOverride("font_size", 28); box.AddChild(_room);
@@ -98,7 +93,6 @@ public partial class MobileOnlineMenu : Control
     private void Refresh()
     {
         for (int i = 0; i < _modeButtons.Length; i++) _modeButtons[i].SetPressedNoSignal(_modes[i] == _selectedMode);
-        _map.Text = "BẢN ĐỒ · " + BattleMaps.Name(UserSettings.MapFor(BattleMaps.Mode(_selectedMode))).ToUpperInvariant() + "  ↔";
         _room.Visible = _selectedMode == ServerSessionMode.Elimination;
         _role.Visible = _selectedMode == ServerSessionMode.CarrierBattle;
         _role.Text = _captain ? "VAI TRÒ · THUYỀN TRƯỞNG  ↔" : "VAI TRÒ · PHI CÔNG  ↔";
@@ -111,7 +105,7 @@ public partial class MobileOnlineMenu : Control
         _join.Disabled = _busy;
         _rejoin.Disabled = _busy;
         _join.Text = _busy ? "ĐANG XÁC NHẬN…" : "VÀO TRẬN ONLINE";
-        _map.Disabled = _role.Disabled = _busy; _room.Editable = !_busy;
+        _role.Disabled = _busy; _room.Editable = !_busy;
         foreach (var button in _modeButtons) button.Disabled = _busy;
         if (OS.HasFeature("ios"))
         {
@@ -165,22 +159,22 @@ public partial class MobileOnlineMenu : Control
     {
         _departing = true;
         var mode = resume?.Mode ?? _selectedMode;
-        PrepareLaunch(mode, resume?.Map ?? UserSettings.MapFor(BattleMaps.Mode(mode)), callsign, room,
+        PrepareLaunch(mode, callsign, room,
             resume?.Captain ?? _captain, resume?.Session, resume?.MatchId ?? "");
         Callable.From(() => LaunchContext.TransitionViaLoading(GetTree(), BattleMaps.ClientScene(LaunchContext.SelectedMap),
             "ĐANG KẾT NỐI CHIẾN TRƯỜNG ONLINE…")).CallDeferred();
     }
-    internal static void PrepareLaunch(ServerSessionMode mode, BattleMapId map, string callsign, string room,
+    internal static void PrepareLaunch(ServerSessionMode mode, string callsign, string room,
         bool captain, string? resumeSession = null, string resumeMatchId = "")
     {
         UserSettings.SetPilotCallsign(callsign);
-        LaunchContext.SelectedMap = map;
+        LaunchContext.SelectedMap = BattleMapId.Archipelago;
         LaunchContext.CarrierCaptainRequested = mode == ServerSessionMode.CarrierBattle && captain;
-        var endpoint = SkyBattleNetwork.Resolve(mode, map);
+        var endpoint = SkyBattleNetwork.Resolve(mode);
         if (mode == ServerSessionMode.Elimination)
             LaunchContext.QueueEliminationRoom(endpoint.Host, endpoint.Port, callsign, room, resumeSession, resumeMatchId);
         else LaunchContext.QueueOnlineMode(endpoint.Host, endpoint.Port, callsign, resumeSession ?? Guid.NewGuid().ToString("N"),
-            BattleMaps.Protocol(mode, map), BattleMaps.Mode(mode), resumeMatchId);
+            BattleMaps.Protocol(mode), BattleMaps.Mode(mode), resumeMatchId);
     }
     public override void _ExitTree()
     {

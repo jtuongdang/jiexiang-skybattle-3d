@@ -1,0 +1,168 @@
+[gd_scene load_steps=25 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/aircraft/FalconX.tscn" id="1_falcon"]
+[ext_resource type="Script" path="res://scripts/camera/ChaseCamera.cs" id="2_cam"]
+[ext_resource type="Script" path="res://scripts/ui/FlightHud.cs" id="3_hud"]
+[ext_resource type="Script" path="res://scripts/world/AzureCoastWorld.cs" id="5_world"]
+[ext_resource type="Script" path="res://scripts/combat/CombatSimulation.cs" id="8_combat"]
+[ext_resource type="Script" path="res://scripts/combat/CombatVfxManager.cs" id="9_vfx"]
+[ext_resource type="Script" path="res://scripts/combat/CombatAudioManager.cs" id="10_audio"]
+[ext_resource type="Script" path="res://scripts/modes/TrainingDirector.cs" id="11_training"]
+[ext_resource type="Shader" path="res://shaders/AzureCoastWater.gdshader" id="12_water"]
+[ext_resource type="Shader" path="res://shaders/AzureCoastTerrain.gdshader" id="13_terrain"]
+
+[ext_resource type="Script" path="res://scripts/world/AzureCoastOffshore.cs" id="14_offshore"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
+sky_top_color = Color(0.08, 0.34, 0.72, 1)
+sky_horizon_color = Color(0.56, 0.81, 0.98, 1)
+ground_bottom_color = Color(0.03, 0.2, 0.4, 1)
+ground_horizon_color = Color(0.44, 0.75, 0.94, 1)
+sun_angle_max = 26.0
+sun_curve = 0.08
+
+[sub_resource type="Sky" id="Sky_main"]
+sky_material = SubResource("ProceduralSkyMaterial_sky")
+
+[sub_resource type="Environment" id="Environment_main"]
+background_mode = 2
+sky = SubResource("Sky_main")
+ambient_light_source = 3
+ambient_light_color = Color(0.55, 0.74, 0.95, 1)
+ambient_light_sky_contribution = 0.58
+ambient_light_energy = 0.72
+tonemap_mode = 3
+tonemap_white = 6.0
+glow_enabled = false
+glow_intensity = 0.42
+glow_bloom = 0.06
+fog_enabled = true
+fog_light_color = Color(0.46, 0.74, 0.96, 1)
+fog_density = 0.000024
+fog_sky_affect = 0.14
+
+[sub_resource type="ShaderMaterial" id="Mat_Ocean"]
+shader = ExtResource("12_water")
+
+[sub_resource type="ShaderMaterial" id="Mat_Terrain"]
+shader = ExtResource("13_terrain")
+
+[sub_resource type="PlaneMesh" id="Mesh_Ocean"]
+material = SubResource("Mat_Ocean")
+size = Vector2(320000, 320000)
+
+[sub_resource type="ConvexPolygonShape3D" id="Hull_PortWing"]
+points = PackedVector3Array(-0.558, 0.033, -1.328, -0.615, -0.139, -1.230, -1.353, 0.033, -0.754, -0.746, 0.180, -0.804, -0.771, 0.213, 1.222, -0.574, 0.033, 1.804, -0.607, -0.148, 1.738, -3.132, 0.016, 0.590, -3.272, -0.037, 1.025, -1.419, 0.197, -0.189, -1.247, 0.262, 0.328, -1.353, 0.189, 1.164, -2.788, 0.045, 1.295, -2.788, -0.016, 1.295, -3.321, 0.016, 1.033, -3.313, 0.045, 1.025, -3.313, -0.025, 1.025)
+
+[sub_resource type="ConvexPolygonShape3D" id="Hull_StarboardWing"]
+points = PackedVector3Array(3.321, 0.016, 1.033, 3.313, -0.025, 1.025, 3.132, 0.016, 0.590, 3.313, 0.045, 1.025, 2.788, 0.045, 1.295, 2.788, -0.016, 1.295, 3.272, -0.037, 1.025, 0.615, -0.139, -1.230, 1.353, 0.033, -0.754, 0.746, 0.180, -0.804, 1.419, 0.197, -0.189, 1.353, 0.189, 1.164, 1.246, 0.262, 0.328, 0.574, 0.033, 1.804, 0.771, 0.213, 1.222, 0.607, -0.148, 1.738, 0.558, 0.033, -1.328)
+
+[sub_resource type="ConvexPolygonShape3D" id="Hull_PortFin"]
+points = PackedVector3Array(-0.845, 0.197, 0.771, -0.754, 0.197, 0.771, -0.951, 0.205, 2.509, -1.476, 1.287, 2.599, -1.386, 1.435, 1.943, -1.296, 1.435, 1.943, -0.861, 0.205, 2.509, -1.386, 1.287, 2.599)
+
+[sub_resource type="ConvexPolygonShape3D" id="Hull_StarboardFin"]
+points = PackedVector3Array(0.754, 0.197, 0.771, 0.845, 0.197, 0.771, 0.861, 0.205, 2.509, 1.296, 1.435, 1.943, 1.386, 1.435, 1.943, 1.476, 1.287, 2.599, 0.951, 0.205, 2.509, 1.386, 1.287, 2.599)
+
+[sub_resource type="ConvexPolygonShape3D" id="Hull_PortTail"]
+points = PackedVector3Array(-0.558, -0.082, 1.509, -0.845, -0.066, 2.730, -2.116, -0.049, 2.722, -1.943, 0.025, 2.255, -0.558, 0.057, 1.509, -0.845, 0.033, 2.730, -2.116, 0.016, 2.722)
+
+[sub_resource type="ConvexPolygonShape3D" id="Hull_StarboardTail"]
+points = PackedVector3Array(0.558, -0.082, 1.509, 0.558, 0.057, 1.509, 1.943, 0.025, 2.255, 2.116, -0.049, 2.722, 0.844, -0.066, 2.730, 0.844, 0.033, 2.730, 2.116, 0.016, 2.722)
+
+[sub_resource type="ConvexPolygonShape3D" id="Hull_Fuselage"]
+points = PackedVector3Array(-1.183, -0.126, -0.918, 1.325, 0.187, 0.545, -1.078, -0.335, 3.053, -0.033, 0.710, -1.544, 0.071, -0.231, -3.322, -0.974, 0.292, 3.053, 0.803, -0.440, 3.053, 1.012, 0.292, 3.053, -0.242, -0.440, -1.544, -1.288, 0.187, -0.604, 1.116, -0.335, -0.604, 0.071, 0.187, -3.426, -0.556, 0.501, 1.903, 1.116, 0.292, -0.604, -0.869, -0.440, 2.635, 1.116, -0.231, 3.053, -0.138, 0.083, -3.636, -1.078, -0.335, -0.604, 1.221, -0.126, -0.814, 0.489, 0.501, 1.903, 1.012, 0.396, 1.590, -0.974, 0.396, 1.590, -0.242, -0.231, -3.112, -0.347, 0.605, -1.544, -1.183, 0.083, 2.635, 0.280, -0.126, -3.322, -1.288, -0.126, -0.604, 0.071, 0.710, -1.544, 0.489, 0.187, -2.590, -0.033, -0.440, -1.650, 1.116, -0.335, 2.217, -0.347, 0.501, -2.067)
+
+[node name="AzureCoastFlightScene" type="Node3D"]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_main")
+
+[node name="SunLight" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-27, -112, 0)
+light_color = Color(1, 0.94, 0.86, 1)
+light_energy = 1.22
+shadow_enabled = true
+directional_shadow_max_distance = 750.0
+
+[node name="Ocean" type="MeshInstance3D" parent="."]
+cast_shadow = 0
+mesh = SubResource("Mesh_Ocean")
+position = Vector3(0, -0.5, 0)
+
+[node name="AzureCoastWorld" type="Node3D" parent="."]
+script = ExtResource("5_world")
+TerrainMaterial = SubResource("Mat_Terrain")
+OceanMaterial = SubResource("Mat_Ocean")
+
+[node name="OffshoreLandmarks" type="Node3D" parent="."]
+script = ExtResource("14_offshore")
+
+[node name="CombatSimulation" type="Node" parent="."]
+script = ExtResource("8_combat")
+
+[node name="FalconX" parent="." instance=ExtResource("1_falcon")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 20900, 3100, 40500)
+AllowFreeFlightHover = true
+UseCoastCollision = true
+
+[node name="VisualRoot" parent="FalconX" index="0"]
+scale = Vector3(0.82, 0.82, 0.82)
+
+[node name="CoastPortWing" type="CollisionShape3D" parent="FalconX"]
+shape = SubResource("Hull_PortWing")
+disabled = true
+
+[node name="CoastStarboardWing" type="CollisionShape3D" parent="FalconX"]
+shape = SubResource("Hull_StarboardWing")
+disabled = true
+
+[node name="CoastPortFin" type="CollisionShape3D" parent="FalconX"]
+shape = SubResource("Hull_PortFin")
+disabled = true
+
+[node name="CoastStarboardFin" type="CollisionShape3D" parent="FalconX"]
+shape = SubResource("Hull_StarboardFin")
+disabled = true
+
+[node name="CoastPortTail" type="CollisionShape3D" parent="FalconX"]
+shape = SubResource("Hull_PortTail")
+disabled = true
+
+[node name="CoastStarboardTail" type="CollisionShape3D" parent="FalconX"]
+shape = SubResource("Hull_StarboardTail")
+disabled = true
+
+[node name="CoastFuselage" type="CollisionShape3D" parent="FalconX"]
+shape = SubResource("Hull_Fuselage")
+disabled = true
+
+[node name="CombatVfxManager" type="Node3D" parent="."]
+script = ExtResource("9_vfx")
+
+[node name="CombatAudioManager" type="Node" parent="."]
+script = ExtResource("10_audio")
+
+[node name="TrainingDirector" type="Node" parent="."]
+script = ExtResource("11_training")
+
+[node name="ChaseCameraRig" type="Node3D" parent="."]
+position = Vector3(20900, 3105.3, 40515.5)
+script = ExtResource("2_cam")
+TargetPath = NodePath("../FalconX")
+FollowDistance = 15.5
+FollowHeight = 5.3
+LookAheadDistance = 38.0
+LookAboveNoseOffset = 3.2
+BaseFov = 60.0
+
+[node name="Camera3D" type="Camera3D" parent="ChaseCameraRig"]
+current = true
+fov = 60.0
+near = 0.7
+far = 52000.0
+
+[node name="FlightHud" type="CanvasLayer" parent="."]
+script = ExtResource("3_hud")
+AircraftPath = NodePath("../FalconX")
+
+[editable path="FalconX"]

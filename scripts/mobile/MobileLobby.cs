@@ -12,7 +12,7 @@ namespace SkyBattle3D.Mobile;
 /// <summary>Touch layout of the Nexus lobby, using the same artwork, wordmark and aircraft as desktop.</summary>
 public partial class MobileLobby : Control
 {
-    private enum Panel { Home, Hangar, Collection, Maps, Settings, Pilot, Modes }
+    private enum Panel { Home, Hangar, Collection, Settings, Pilot, Modes }
     private static PendingLaunchMode _mode = PendingLaunchMode.TrainingOffline;
     private readonly AircraftClassSpec[] _aircraft=AircraftCatalog.All.Where(a=>a.ClassId!=AircraftClassId.Colossus).ToArray();
     private int _selected, _page, _modePage;
@@ -144,7 +144,6 @@ public partial class MobileLobby : Control
             if(MobilePlatform.OnlineEnabled) OpenOnlineMenu();
             else { _mode=PendingLaunchMode.FreeFlight; _panel=Panel.Home; }
         }
-        else if(Hit(1200,625,540,90)) _panel=Panel.Maps;
         else if(Hit(680,730,660,88)) Launch();
         else if((HasPanel?Rect(285,150,880,375):Rect(280,150,1460,375)).HasPoint(p) && _dragFinger==null)
         { _dragFinger=finger; _dragPosition=p; }
@@ -200,11 +199,6 @@ public partial class MobileLobby : Control
                 { _mode=MobileGameModes.All[index]; _panel=Panel.Home; return; }
             }
             if(Hit(1240,635,130,75) || Hit(1600,635,130,75)) _modePage=1-_modePage;
-        }
-        else if(_panel==Panel.Maps)
-        {
-            if(Hit(1240,255,490,160)) { UserSettings.SetMap(_mode,BattleMapId.Archipelago); _panel=Panel.Home; }
-            else if(Hit(1240,440,490,160)) { UserSettings.SetMap(_mode,BattleMapId.Orbital); _panel=Panel.Home; }
         }
         else if(_panel==Panel.Settings)
         {
@@ -334,16 +328,14 @@ public partial class MobileLobby : Control
         if(_previewPending!=null) Text(HasPanel?500:830,480,"ĐANG CHUẨN BỊ CHIẾN CƠ...",23,_gold);
         if(_onlineAlert.Length>0) Text(340,520,_onlineAlert,24,new Color("FF9D7D"),1350);
         if(HasPanel) DrawPanel();
-        // A side panel owns the space above this row, so its touch targets never overlap map/mode buttons.
         Button(300,625,430,90,"◇ HUẤN LUYỆN",_mode==PendingLaunchMode.TrainingOffline);
         Button(750,625,430,90,MobilePlatform.OnlineEnabled?"◎ CHƠI ONLINE":"↗ BAY TỰ DO",!MobilePlatform.OnlineEnabled && _mode==PendingLaunchMode.FreeFlight);
-        if(!HasPanel) Button(1200,625,540,90,"BẢN ĐỒ · "+(UserSettings.MapFor(_mode)==BattleMapId.Orbital?"VÀNH ĐAI":"QUẦN ĐẢO"),false,27);
         Button(680,730,660,88,_launching?"ĐANG TẢI...":"❯❯  VÀO TRẬN",true,40);
     }
     private void DrawPanel()
     {
         DrawStyleBox(_surface,Rect(1210,145,550,580));
-        string title=_panel switch { Panel.Hangar=>"HANGAR",Panel.Collection=>"CỬA HÀNG",Panel.Maps=>"CHỌN BẢN ĐỒ",Panel.Settings=>"CÀI ĐẶT",Panel.Modes=>"CHẾ ĐỘ OFFLINE",_=>"PHI CÔNG" };
+        string title=_panel switch { Panel.Hangar=>"HANGAR",Panel.Collection=>"CỬA HÀNG",Panel.Settings=>"CÀI ĐẶT",Panel.Modes=>"CHẾ ĐỘ OFFLINE",_=>"PHI CÔNG" };
         Text(1240,205,title,32,_gold,375);
         Button(1640,165,90,70,"×",false,32);
         if(_panel is Panel.Hangar or Panel.Collection)
@@ -368,13 +360,6 @@ public partial class MobileLobby : Control
             }
             Button(1240,635,130,75,"◀"); Button(1600,635,130,75,"▶");
             Text(1420,680,$"{_modePage+1} / 2",25,_muted);
-        }
-        else if(_panel==Panel.Maps)
-        {
-            bool orbital=UserSettings.MapFor(_mode)==BattleMapId.Orbital;
-            Button(1240,255,490,160,"01 · QUẦN ĐẢO",!orbital,35);
-            Button(1240,440,490,160,"02 · VÀNH ĐAI HẮC THẠCH",orbital,30);
-            Text(1240,665,"Áp dụng cho chế độ đang chọn",25,_muted,490);
         }
         else if(_panel==Panel.Settings)
         {

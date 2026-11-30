@@ -28,12 +28,12 @@ public static class UserSettings
     public static BattleMapId MapFor(PendingLaunchMode mode)
     {
         EnsureLoaded();
-        return _maps.GetValueOrDefault(mode);
+        return BattleMaps.AvailableMap(mode, _maps.GetValueOrDefault(mode));
     }
     public static void SetMap(PendingLaunchMode mode, BattleMapId map)
     {
         EnsureLoaded();
-        _maps[mode] = map;
+        _maps[mode] = BattleMaps.AvailableMap(mode, map);
         SaveToDiskOnly();
     }
 
@@ -101,7 +101,11 @@ public static class UserSettings
             foreach (PendingLaunchMode mode in Enum.GetValues<PendingLaunchMode>())
             {
                 int value = (int)cfg.GetValue("battlefields", mode.ToString(), 0);
-                _maps[mode] = value == 1 ? BattleMapId.Orbital : BattleMapId.Archipelago;
+                _maps[mode] = value switch
+                {
+                    2 => BattleMapId.AzureCoast,
+                    _ => BattleMapId.Archipelago
+                };
             }
             MasterVolume = Mathf.Clamp((float)cfg.GetValue(SectionAudio, "master_volume", 0.75f), 0.0f, 1.0f);
             CameraShakeScale = Mathf.Clamp((float)cfg.GetValue(SectionCamera, "camera_shake", 0.75f), 0.0f, 1.0f);

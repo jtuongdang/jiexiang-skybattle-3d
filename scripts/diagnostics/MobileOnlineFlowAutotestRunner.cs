@@ -17,7 +17,7 @@ using SkyBattle3D.World;
 
 namespace SkyBattle3D.Diagnostics;
 
-/// <summary>Actual mobile scenes and HUD against isolated two-client ENet servers for all eight routes.</summary>
+/// <summary>Actual mobile scenes and HUD against isolated two-client ENet servers for all four Archipelago routes.</summary>
 public partial class MobileOnlineFlowAutotestRunner : Node
 {
     private string _control = "";
@@ -52,9 +52,8 @@ public partial class MobileOnlineFlowAutotestRunner : Node
                 "Compatibility test is isolated from cloud accounts");
             foreach(var mode in new[] {ServerSessionMode.Domination,ServerSessionMode.EndlessAirspace,
                          ServerSessionMode.Elimination,ServerSessionMode.CarrierBattle})
-            foreach(var map in new[] {BattleMapId.Archipelago,BattleMapId.Orbital})
-                await Route(mode,map);
-            GD.Print("MOBILE ONLINE FLOW QA PASS — eight map/mode routes, two real clients, touch steering, online menu keepalive, replay, room lifecycle and mobile return");
+                await Route(mode);
+            GD.Print("MOBILE ONLINE FLOW QA PASS — four Archipelago mode routes, two real clients, touch steering, online menu keepalive, replay, room lifecycle and mobile return");
             GetTree().Quit();
         }
         catch(Exception ex) { GD.PushError(ex.ToString());GetTree().Paused=false;GetTree().Quit(1); }
@@ -140,7 +139,7 @@ public partial class MobileOnlineFlowAutotestRunner : Node
         var world = World("RavagerServer").GetChild<Node3D>(0);
         var combat = new CombatSimulation { Name = "CombatSimulation", HasOcean = false };
         world.AddChild(combat);
-        world.AddChild(new DominationSimulation { Name = "DominationSimulation", OrbitalBattlefield = true });
+        world.AddChild(new DominationSimulation { Name = "DominationSimulation" });
         world.AddChild(new EndlessAirspaceSimulation { Name = "EndlessAirspaceSimulation" });
         world.AddChild(new DedicatedServerNode { Name = "DedicatedServerNode", BindAddress = "127.0.0.1",
             Port = 17785, SessionMode = ServerSessionMode.Elimination, BotFillEnabled = false });
@@ -154,7 +153,7 @@ public partial class MobileOnlineFlowAutotestRunner : Node
             AircraftClassId aircraft = pilots[i];
             var clientWorld = World(aircraft.ToString()).GetChild<Node3D>(0);
             clientWorld.AddChild(new CombatSimulation { Name = "CombatSimulation", HasOcean = false });
-            clientWorld.AddChild(new DominationSimulation { Name = "DominationSimulation", OrbitalBattlefield = true });
+            clientWorld.AddChild(new DominationSimulation { Name = "DominationSimulation" });
             var player = GD.Load<PackedScene>("res://scenes/aircraft/FalconX.tscn").Instantiate<PlayerAircraft>();
             player.Name = "FalconX";
             clientWorld.AddChild(player);
@@ -240,18 +239,19 @@ public partial class MobileOnlineFlowAutotestRunner : Node
             request.Response.Close();
         }
     }
-    private async Task Route(ServerSessionMode mode,BattleMapId map)
+    private async Task Route(ServerSessionMode mode)
     {
+        const BattleMapId map = BattleMapId.Archipelago;
         var serverView=World("Server");
         var server=serverView.GetChild<Node3D>(0);
         var combat=new CombatSimulation {Name="CombatSimulation",HasOcean=false};server.AddChild(combat);
-        var dom=new DominationSimulation {Name="DominationSimulation",OrbitalBattlefield=map==BattleMapId.Orbital};server.AddChild(dom);
+        var dom=new DominationSimulation {Name="DominationSimulation"};server.AddChild(dom);
         server.AddChild(new EndlessAirspaceSimulation {Name="EndlessAirspaceSimulation"});
         server.AddChild(new DedicatedServerNode {Name="DedicatedServerNode",BindAddress="127.0.0.1",Port=17785,
             SessionMode=mode,BotFillEnabled=false,EndlessPatrolBotCount=0,CustomMatchDurationSeconds=300});
         string room=mode==ServerSessionMode.Elimination?(await Command("create","")).GetProperty("code").GetString()!:"";
         UserSettings.SetSelectedAircraft(AircraftClassId.FalconX,save:false);
-        MobileOnlineMenu.PrepareLaunch(mode,map,"TouchPilot",room,false);
+        MobileOnlineMenu.PrepareLaunch(mode,"TouchPilot",room,false);
         Check(LaunchContext.PendingMode==BattleMaps.Mode(mode) && LaunchContext.SelectedMap==map &&
             LaunchContext.OnlinePort==17785,"Mobile routing uses chosen mode/map/endpoint");
         LaunchContext.TransitionViaLoading(GetTree(),BattleMaps.ClientScene(map));
@@ -265,12 +265,12 @@ public partial class MobileOnlineFlowAutotestRunner : Node
             "Real mobile flight scene joins selected server rules");
         var peerView=World("Peer");var peerWorld=peerView.GetChild<Node3D>(0);
         peerWorld.AddChild(new CombatSimulation {Name="CombatSimulation",HasOcean=false});
-        peerWorld.AddChild(new DominationSimulation {Name="DominationSimulation",OrbitalBattlefield=map==BattleMapId.Orbital});
+        peerWorld.AddChild(new DominationSimulation {Name="DominationSimulation"});
         peerWorld.AddChild(new EndlessAirspaceSimulation {Name="EndlessAirspaceSimulation"});
         var peerPlayer=GD.Load<PackedScene>("res://scenes/aircraft/FalconX.tscn").Instantiate<PlayerAircraft>();
         peerPlayer.Name="FalconX";peerWorld.AddChild(peerPlayer);
         var peer=new OnlineClientController {Name="OnlineClientController",SessionToken=Guid.NewGuid().ToString("N")};peerWorld.AddChild(peer);
-        peer.ConnectToRoom("127.0.0.1",17785,"DesktopPeer",BattleMaps.Protocol(mode,map),room);
+        peer.ConnectToRoom("127.0.0.1",17785,"DesktopPeer",BattleMaps.Protocol(mode),room);
         await Until(()=>peer.State==OnlineConnectionState.InMatch && client.RemoteSlots.Count>0,180);
         Check(player.TouchInput.Enabled && client.ServerSupportsLaser,"Touch controls and laser-capable protocol are active");
         if(mode==ServerSessionMode.Elimination)
@@ -309,16 +309,13 @@ public partial class MobileOnlineFlowAutotestRunner : Node
         }
         if(mode==ServerSessionMode.Elimination)
         {
-            if (map == BattleMapId.Archipelago)
-            {
-                int originalSlot = client.AssignedSlot;
-                client.SimulateAbruptSocketDropForTest(reconnect: true);
-                Check(client.IsReconnecting && player.GameplayOverlayBlockingInput && GetTree().CurrentScene == scene,
-                    "Mobile transport loss starts recovery without leaving the battle scene");
-                await Until(() => client.State == OnlineConnectionState.InMatch && !client.IsReconnecting, 450);
-                Check(client.AssignedSlot == originalSlot && GetTree().CurrentScene == scene,
-                    "Mobile reuses the same room and slot after transport loss");
-            }
+            int originalSlot = client.AssignedSlot;
+            client.SimulateAbruptSocketDropForTest(reconnect: true);
+            Check(client.IsReconnecting && player.GameplayOverlayBlockingInput && GetTree().CurrentScene == scene,
+                "Mobile transport loss starts recovery without leaving the battle scene");
+            await Until(() => client.State == OnlineConnectionState.InMatch && !client.IsReconnecting, 450);
+            Check(client.AssignedSlot == originalSlot && GetTree().CurrentScene == scene,
+                "Mobile reuses the same room and slot after transport loss");
             await Command("close",room);
             await Until(()=>GetTree().CurrentScene?.GetNodeOrNull<MobileLobby>("MobileLobby")!=null,180);
             Check(!GetTree().Paused,"Admin room close returns to mobile lobby");

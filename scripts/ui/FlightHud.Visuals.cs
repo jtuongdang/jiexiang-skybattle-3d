@@ -135,6 +135,17 @@ public partial class FlightHud
         AddControlHint(standard, "SHIFT", "BOOST");
         AddControlHint(standard, "ESC", "MENU");
 
+        if (_aircraft?.AllowFreeFlightHover == true)
+        {
+            const float hoverWidth = 560f;
+            const float hoverHeight = 30f;
+            float hoverTop = ControlStripBottom - ControlStripHeight - hoverHeight - 8f;
+            _hoverStrip = PlaceHud(root, new HudFrame { Name = "HoverControls", Cut = 12, GoldTrim = true, Visible = false },
+                new Rect2(-hoverWidth / 2f, hoverTop, hoverWidth, hoverHeight), new Vector2(0.5f, 1));
+            _hoverControlsLabel = PlaceHud(_hoverStrip, HudLabel("", 17, alignment: HorizontalAlignment.Center),
+                new Rect2(12, 0, hoverWidth - 24f, hoverHeight));
+        }
+
         _flagshipControls = BuildControlStrip(root, "TitanclawControls", ControlStripWidth, ControlStripHeight,
             ControlStripBottom, out HBoxContainer flags);
         _primaryAbilityLabel = AddControlHint(flags, "Q", "DOMINION");

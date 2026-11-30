@@ -41,12 +41,18 @@ internal sealed class GameServerHost(DedicatedServerNode node) : IDisposable
             _node.GetParent().AddChild(endless);
         }
 
-        bool orbital = domination.OrbitalBattlefield;
-        ParseCommandLineArgs(orbital);
+        string[] args = OS.GetCmdlineUserArgs().Concat(OS.GetCmdlineArgs()).ToArray();
+        if (BattleMaps.OrbitalRequested(args))
+        {
+            GD.PrintErr("[SERVER] The Orbital map has been retired from the dedicated server.");
+            _node.GetTree().Quit(2);
+            return;
+        }
+        ParseCommandLineArgs(args);
         _operations = AzureServerOperations.FromEnvironment(message => GD.Print(message), Time.GetTicksMsec());
         if (_node.SessionMode == ServerSessionMode.Elimination)
         {
-            string controlDirectory = System.Environment.GetEnvironmentVariable("SKYBATTLE_ROOM_CONTROL_DIR") ?? (orbital ? "/run/skybattle-elimination-orbital" : "/run/skybattle-elimination");
+            string controlDirectory = System.Environment.GetEnvironmentVariable("SKYBATTLE_ROOM_CONTROL_DIR") ?? "/run/skybattle-elimination";
             if (!Directory.Exists(controlDirectory))
             {
                 GD.PrintErr("[SERVER ERROR] Create the private room control directory and set SKYBATTLE_ROOM_CONTROL_DIR.");
@@ -80,7 +86,7 @@ internal sealed class GameServerHost(DedicatedServerNode node) : IDisposable
             return;
         }
 
-        LogReady(orbital);
+        LogReady();
         session.Start();
         _started = true;
     }
@@ -116,7 +122,7 @@ internal sealed class GameServerHost(DedicatedServerNode node) : IDisposable
         _network.Dispose();
     }
 
-    private void LogReady(bool orbital)
+    private void LogReady()
     {
         if (_node.SessionMode == ServerSessionMode.EndlessAirspace)
         {
@@ -131,14 +137,13 @@ internal sealed class GameServerHost(DedicatedServerNode node) : IDisposable
         }
         else
         {
-            GD.Print($"[SERVER READY] Mode={_node.SessionMode} | Map={BattleMaps.Code(orbital ? BattleMapId.Orbital : BattleMapId.Archipelago)} | Listening on UDP {_node.BindAddress}:{_node.Port} | protocol={BattleMaps.Protocol(_node.SessionMode, orbital ? BattleMapId.Orbital : BattleMapId.Archipelago)} | botFill={_node.BotFillEnabled} | duration={_node.CustomMatchDurationSeconds:F0}s");
+            GD.Print($"[SERVER READY] Mode={_node.SessionMode} | Map={BattleMaps.Code(BattleMapId.Archipelago)} | Listening on UDP {_node.BindAddress}:{_node.Port} | protocol={BattleMaps.Protocol(_node.SessionMode)} | botFill={_node.BotFillEnabled} | duration={_node.CustomMatchDurationSeconds:F0}s");
         }
     }
 
-    private void ParseCommandLineArgs(bool orbital)
+    private void ParseCommandLineArgs(string[] args)
     {
-        string[] args = OS.GetCmdlineUserArgs().Concat(OS.GetCmdlineArgs()).ToArray();
-        bool portExplicitlySet = false;
+        bool portExplicitlySet = _node.Port != NetProtocol.DefaultPort;
         bool maxPlayersExplicitlySet = false;
 
         for (int i = 0; i < args.Length; i++)
@@ -251,7 +256,6 @@ internal sealed class GameServerHost(DedicatedServerNode node) : IDisposable
         {
             _node.Port = NetProtocol.DefaultEliminationPort;
         }
-        if (orbital && !portExplicitlySet) _node.Port = BattleMaps.Port(_node.SessionMode, BattleMapId.Orbital);
     }
 
 }

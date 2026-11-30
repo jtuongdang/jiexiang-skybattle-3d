@@ -27,6 +27,7 @@ public partial class CombatSimulation : Node
     public event Action<int, Vector3>? ActorExploded;
     public event Action<int>? ActorRespawned;
     public event Action<Vector3, bool>? MissileDetonated;
+    internal event Action<Vector3, Vector3, Vector3>? CoastScraped;
     public event Action? ArenaCleared;
 
     private readonly Dictionary<int, ICombatActor> _actors = new();
@@ -34,6 +35,7 @@ public partial class CombatSimulation : Node
     private readonly List<MissileInstance> _missiles = new(32);
     private int _nextProjectileId = 1;
     private bool _gunBarrelToggle;
+    private PhysicsRayQueryParameters3D? _terrainRayQuery;
 
     public IReadOnlyDictionary<int, ICombatActor> Actors => _actors;
     public IReadOnlyList<BulletInstance> ActiveBullets => _bullets;
@@ -95,6 +97,12 @@ public partial class CombatSimulation : Node
         StepActorStatesAndLocks(dt);
         StepBullets(dt);
         StepMissiles(dt);
+    }
+
+    public override void _ExitTree()
+    {
+        _terrainRayQuery?.Dispose();
+        _terrainRayQuery = null;
     }
 
     public void EmitRemoteGunShot(int shooterId, int teamId, Vector3 muzzlePos, Vector3 bulletVel)
@@ -494,6 +502,66 @@ public partial class CombatSimulation : Node
         return false;
     }
 
+    internal bool ResolveCoastContact(PlayerAircraft aircraft, Vector3 incoming, Vector3 angularVelocity)
+    {
+        if (!AuthoritativeSimulation || !aircraft.CombatState.IsAlive) return false;
+
+        float strongest = 0f;
+        bool hull = false;
+        Vector3 point = Vector3.Zero;
+        Vector3 normal = Vector3.Zero;
+        string part = string.Empty;
+        for (int i = 0; i < aircraft.GetSlideCollisionCount(); i++)
+        {
+            KinematicCollision3D slide = aircraft.GetSlideCollision(i);
+            for (int contact = 0; contact < slide.GetCollisionCount(); contact++)
+            {
+                if (slide.GetCollider(contact) is not StaticBody3D terrain || (terrain.CollisionLayer & 1u) == 0)
+                    return ResolveFlightCollision(aircraft, hitWater: false);
+
+                Vector3 position = slide.GetPosition(contact);
+                Vector3 surfaceNormal = slide.GetNormal(contact);
+                Vector3 relativeMotion = incoming + angularVelocity.Cross(position - aircraft.GlobalPosition)
+                    - slide.GetColliderVelocity(contact);
+                float closingSpeed = -surfaceNormal.Dot(relativeMotion);
+                if (closingSpeed < 2f) continue;
+
+                var shape = slide.GetLocalShape(contact) as CollisionShape3D;
+                bool coreHit = shape == null || shape.Name == "CoastFuselage";
+                float severity = closingSpeed / (coreHit ? 55f : 66f);
+                if (severity <= strongest) continue;
+
+                strongest = severity;
+                hull = coreHit;
+                point = position;
+                normal = surfaceNormal;
+                part = coreHit ? "THÂN"
+                    : shape!.Name == "CoastPortWing" || shape.Name == "CoastStarboardWing" ? "CÁNH" : "ĐUÔI";
+            }
+        }
+
+        if (strongest >= 1f)
+        {
+            DestroyInCrash(aircraft, point);
+            return true;
+        }
+        if (strongest <= 0f || !aircraft.CanApplyCoastScrape) return false;
+
+        CombatantState state = aircraft.CombatState;
+        float damage = Mathf.Min(state.Health, state.MaxHealth * (0.012f + 0.58f * strongest * strongest) * (hull ? 1f : 0.65f));
+        if (damage >= state.Health - 0.01f)
+        {
+            DestroyInCrash(aircraft, point);
+            return true;
+        }
+        state.Health -= damage;
+        state.TimeSinceLastHit = 0f;
+        aircraft.RegisterCoastScrape(part, damage);
+        DamageApplied?.Invoke(new DamageEvent(-1, aircraft.ActorId, WeaponKind.Environment, 0f, damage, false, false, point));
+        CoastScraped?.Invoke(point, normal, incoming.Slide(normal));
+        return false;
+    }
+
     private void DestroyInCrash(ICombatActor actor, Vector3 impact)
     {
         CombatantState state = actor.CombatState;
@@ -864,15 +932,18 @@ public partial class CombatSimulation : Node
         ActorExploded?.Invoke(victim.ActorId, victim.CombatPosition);
     }
 
-    private static bool RayHitsTerrain(PhysicsDirectSpaceState3D? space, Vector3 from, Vector3 to)
+    private bool RayHitsTerrain(PhysicsDirectSpaceState3D? space, Vector3 from, Vector3 to)
     {
         if (space == null || from.IsEqualApprox(to))
         {
             return false;
         }
 
-        PhysicsRayQueryParameters3D query = PhysicsRayQueryParameters3D.Create(from, to, collisionMask: 1);
-        Godot.Collections.Dictionary hit = space.IntersectRay(query);
+        // Godot reads the parameters synchronously. Each simulation owns its own query.
+        PhysicsRayQueryParameters3D query = _terrainRayQuery ??= new() { CollisionMask = 1 };
+        query.From = from;
+        query.To = to;
+        using Godot.Collections.Dictionary hit = space.IntersectRay(query);
         return hit.Count > 0;
     }
 

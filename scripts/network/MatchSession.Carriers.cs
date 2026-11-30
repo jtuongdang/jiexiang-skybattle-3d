@@ -53,8 +53,7 @@ internal sealed partial class MatchSession
 
     private Transform3D CarrierSpawn(int team) => new(
         Basis.LookingAt(team == 1 ? Vector3.Right : Vector3.Left, Vector3.Up),
-        IsOrbital ? new Vector3(team == 1 ? -2400 : 2400, 560, 0)
-            : new Vector3(team == 1 ? -2400 : 2400, 90, -1700));
+        new Vector3(team == 1 ? -2400 : 2400, 90, -1700));
 
     private void ConfigureCarrierPilot(ServerPlayerAircraft pilot)
     {

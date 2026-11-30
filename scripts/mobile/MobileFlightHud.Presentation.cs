@@ -1,5 +1,6 @@
 using Godot;
 using System.Linq;
+using SkyBattle3D.Combat;
 using SkyBattle3D.Domination;
 using SkyBattle3D.Modes;
 
@@ -79,16 +80,20 @@ public partial class MobileFlightHud
     }
     private void DrawRadar()
     {
+        ICombatActor? anchor = _online?.IsSpectatingElimination == true ? _online.SpectatedAircraft : _player;
+        if (anchor == null) return;
+
+        Vector3 anchorPosition = anchor.CombatPosition;
         Vector2 center=new(_safe.End.X-278*_unit,_safe.Position.Y+155*_unit);
         float radius=72*_unit;
         DrawCircle(center,radius,new Color(0.01f,0.035f,0.06f,0.78f));
         DrawArc(center,radius,0,Mathf.Tau,48,_cyan,1.5f*_unit,true);
-        Vector3 forward=-_player.GlobalBasis.Z;
+        Vector3 forward=-anchor.CombatBasis.Z;
         Vector2 heading=new Vector2(forward.X,forward.Z).Normalized();
         float angle=Mathf.Atan2(heading.Y,heading.X)+Mathf.Pi/2;
         Vector2 Dot(Vector3 position)
         {
-            Vector3 delta=position-_player.GlobalPosition;
+            Vector3 delta=position-anchorPosition;
             return center+new Vector2(delta.X,delta.Z).Rotated(-angle).LimitLength(1600)/1600*radius*0.86f;
         }
         if((_director.SessionMode==GameSessionMode.DominationActive ||
@@ -99,8 +104,8 @@ public partial class MobileFlightHud
             DrawRect(new Rect2(point-Vector2.One*4*_unit,Vector2.One*8*_unit),_gold);
         }
         foreach(var bot in TargetActors)
-            if(bot.CombatState.IsAlive && (bot.TeamId==_player.TeamId || !bot.CombatState.IsStealthCloaked))
-                DrawCircle(Dot(bot.CombatPosition),3.5f*_unit,bot.TeamId==_player.TeamId?_cyan:new Color("FF6A55"));
+            if(bot.ActorId!=anchor.ActorId && bot.CombatState.IsAlive && (bot.TeamId==anchor.TeamId || !bot.CombatState.IsStealthCloaked))
+                DrawCircle(Dot(bot.CombatPosition),3.5f*_unit,bot.TeamId==anchor.TeamId?_cyan:new Color("FF6A55"));
         if(IsOnlineSession && _online?.ActiveSessionMode==SkyBattle3D.Network.ServerSessionMode.EndlessAirspace &&
             _endless?.SupplyDrop is {EventId:>0,Status:SkyBattle3D.Endless.SupplyDropStatus.Active} supply)
         {

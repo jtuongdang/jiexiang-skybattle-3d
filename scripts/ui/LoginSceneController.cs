@@ -99,8 +99,7 @@ public partial class LoginSceneController : Control
         string[] args = OS.GetCmdlineUserArgs().Concat(OS.GetCmdlineArgs()).ToArray();
         if (OS.HasFeature("dedicated_server") || (OS.HasFeature("editor") && args.Any(a => a == "--server")))
         {
-            string serverScene = BattleMaps.OrbitalRequested(args) ? LaunchContext.OrbitalServerScenePath : LaunchContext.DedicatedServerScenePath;
-            GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, serverScene);
+            LaunchContext.RouteDedicatedServer(GetTree(), args);
             return true;
         }
 

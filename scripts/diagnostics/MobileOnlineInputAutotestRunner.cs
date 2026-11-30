@@ -28,7 +28,7 @@ public partial class MobileOnlineInputAutotestRunner : Node
                 "Blocked touch presses are discarded instead of firing later");
             var server=World("LoopbackServer");
             var combat=new CombatSimulation { Name="CombatSimulation",HasOcean=false }; server.AddChild(combat);
-            server.AddChild(new DominationSimulation { Name="DominationSimulation",OrbitalBattlefield=true });
+            server.AddChild(new DominationSimulation { Name="DominationSimulation" });
             var dedicated=new DedicatedServerNode { Name="DedicatedServerNode",BindAddress="127.0.0.1",Port=17783,BotFillEnabled=false };
             server.AddChild(dedicated);
             var first=Client("TouchClient");
@@ -36,8 +36,8 @@ public partial class MobileOnlineInputAutotestRunner : Node
             var touch=first.Player.TouchInput;
             touch.Enabled=true;
             Input.MouseMode=Input.MouseModeEnum.Visible;
-            Check(first.Client.ConnectToRoom("127.0.0.1",17783,"TouchPilot",NetProtocol.OrbitalVersion),"Mobile client starts loopback connection");
-            Check(second.Client.ConnectToRoom("127.0.0.1",17783,"DesktopPilot",NetProtocol.OrbitalVersion),"Second client starts loopback connection");
+            Check(first.Client.ConnectToRoom("127.0.0.1",17783,"TouchPilot",NetProtocol.CurrentVersion),"Mobile client starts loopback connection");
+            Check(second.Client.ConnectToRoom("127.0.0.1",17783,"DesktopPilot",NetProtocol.CurrentVersion),"Second client starts loopback connection");
             await Until(()=>first.Client.State==OnlineConnectionState.InMatch && second.Client.State==OnlineConnectionState.InMatch,180);
             Check(first.Client.RemoteSlots.Count>=1,"Mobile sees another pilot through real snapshots");
             var authoritative=(ServerPlayerAircraft)combat.GetActor(first.Client.AssignedActorId)!;
@@ -95,7 +95,7 @@ public partial class MobileOnlineInputAutotestRunner : Node
     {
         var world=World(name);
         world.AddChild(new CombatSimulation { Name="CombatSimulation",HasOcean=false });
-        world.AddChild(new DominationSimulation { Name="DominationSimulation",OrbitalBattlefield=true });
+        world.AddChild(new DominationSimulation { Name="DominationSimulation" });
         var player=GD.Load<PackedScene>("res://scenes/aircraft/FalconX.tscn").Instantiate<PlayerAircraft>();
         player.Name="FalconX";world.AddChild(player);
         var client=new OnlineClientController { Name="OnlineClientController",SessionToken=Guid.NewGuid().ToString("N") };

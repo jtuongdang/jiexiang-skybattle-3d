@@ -54,6 +54,10 @@ public partial class CombatVfxManager : Node3D
     private MeshInstance3D? _playerShieldBubble;
     private readonly List<TransientBurst> _bursts = new(64);
     private readonly List<SmokePuffItem> _smokePuffs = new(128);
+    private const int BurstPoolCapacity = 24;
+    private const int SmokePoolCapacity = 40;
+    private readonly Stack<TransientBurst> _burstPool = new(BurstPoolCapacity);
+    private readonly Stack<SmokePuffItem> _smokePool = new(SmokePoolCapacity);
     private readonly Dictionary<int, OnlineLaserVisual> _onlineLasers = new();
     private readonly List<int> _retiredLaserActors = new();
     private PackedScene? _laserScene;
@@ -64,6 +68,7 @@ public partial class CombatVfxManager : Node3D
     private CylinderMesh? _missileBodyMesh;
     private StandardMaterial3D? _missileMat;
     private float _missileSmokeTimer;
+    private GpuParticles3D? _coastScrapeSparks;
 
     public int ActiveTransientCount => _bursts.Count + _smokePuffs.Count + _missileNodes.Count;
 
@@ -76,6 +81,7 @@ public partial class CombatVfxManager : Node3D
         SetupSharedMeshes();
         SetupPlayerShieldBubble();
         PrepareRocketVisuals();
+        if (DisplayServer.GetName() != "headless") WarmTransientPools();
 
         if (_sim != null)
         {
@@ -84,7 +90,13 @@ public partial class CombatVfxManager : Node3D
             _sim.ActorExploded += OnActorExploded;
             _sim.MissileDetonated += OnMissileDetonated;
             _sim.ArenaCleared += ClearAllEffects;
+            _sim.CoastScraped += OnCoastScraped;
         }
+    }
+
+    public override void _ExitTree()
+    {
+        if (_sim != null) _sim.CoastScraped -= OnCoastScraped;
     }
 
     public override void _Process(double delta)
@@ -104,6 +116,11 @@ public partial class CombatVfxManager : Node3D
 
     public void ClearAllEffects()
     {
+        if (_coastScrapeSparks is { } sparks)
+        {
+            sparks.Emitting = false;
+            sparks.Hide();
+        }
         foreach (OnlineLaserVisual laser in _onlineLasers.Values)
         {
             laser.Weapon.ResetWeapon();
@@ -116,13 +133,13 @@ public partial class CombatVfxManager : Node3D
 
         foreach (TransientBurst b in _bursts)
         {
-            if (IsInstanceValid(b.Node)) b.Node.QueueFree();
+            ReturnBurst(b);
         }
         _bursts.Clear();
 
         foreach (SmokePuffItem s in _smokePuffs)
         {
-            if (IsInstanceValid(s.Node)) s.Node.QueueFree();
+            ReturnSmoke(s);
         }
         _smokePuffs.Clear();
 
@@ -394,6 +411,8 @@ public partial class CombatVfxManager : Node3D
 
     private void OnDamageApplied(DamageEvent ev)
     {
+        if (ev.Weapon == WeaponKind.Environment && !ev.VictimDestroyed) return;
+
         Color flashCol = ev.ShieldAbsorbed > 0.0f
             ? new Color(0.22f, 0.88f, 1.0f, 0.82f)
             : new Color(1.0f, 0.62f, 0.16f, 0.88f);
@@ -406,6 +425,55 @@ public partial class CombatVfxManager : Node3D
             float trauma = ev.Weapon == WeaponKind.HomingMissile ? 0.62f : 0.24f;
             _camera?.AddShakeTrauma(trauma);
         }
+    }
+
+    private void OnCoastScraped(Vector3 position, Vector3 normal, Vector3 alongSurface)
+    {
+        if (DisplayServer.GetName() == "headless") return;
+
+        if (_coastScrapeSparks == null)
+        {
+            _coastScrapeSparks = new GpuParticles3D
+            {
+                Name = "CoastScrapeSparks",
+                Amount = 18,
+                OneShot = true,
+                Explosiveness = 0.95f,
+                Lifetime = 0.24f,
+                Emitting = false,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                VisibilityAabb = new Aabb(new Vector3(-15, -15, -15), new Vector3(30, 30, 30)),
+                DrawPass1 = new BoxMesh
+                {
+                    Size = new Vector3(0.075f, 0.075f, 0.19f),
+                    Material = new StandardMaterial3D
+                    {
+                        ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+                        AlbedoColor = new Color(1f, 0.52f, 0.12f),
+                        EmissionEnabled = true,
+                        Emission = new Color(1f, 0.45f, 0.08f),
+                        EmissionEnergyMultiplier = 2.3f
+                    }
+                },
+                ProcessMaterial = new ParticleProcessMaterial
+                {
+                    Spread = 36f,
+                    InitialVelocityMin = 9f,
+                    InitialVelocityMax = 23f,
+                    Gravity = new Vector3(0, -18, 0)
+                }
+            };
+            AddChild(_coastScrapeSparks);
+        }
+
+        var particles = _coastScrapeSparks;
+        var process = (ParticleProcessMaterial)particles.ProcessMaterial;
+        process.Direction = (normal * 0.65f - alongSurface.Normalized()).Normalized();
+        particles.GlobalPosition = position + normal * 0.08f;
+        particles.Show();
+        particles.Restart();
+        particles.Emitting = true;
+        _camera?.AddShakeTrauma(0.14f);
     }
 
     private void OnMissileDetonated(Vector3 pos, bool hitActor)
@@ -446,76 +514,102 @@ public partial class CombatVfxManager : Node3D
         }
     }
 
+    private void WarmTransientPools()
+    {
+        // A rocket hit can spawn both a burst and a smoke puff in the same tick.
+        for (int i = 0; i < 8; i++)
+        {
+            _burstPool.Push(CreateBurst());
+            _smokePool.Push(CreateSmoke());
+        }
+    }
+
     private void SpawnBurstSphere(Vector3 pos, float startScale, float endScale, float duration, Color color)
     {
-        if (_unitSphereMesh == null || _bursts.Count >= 60)
-        {
-            return;
-        }
+        if (_unitSphereMesh == null || _bursts.Count >= 60) return;
 
-        StandardMaterial3D mat = new()
-        {
-            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-            BlendMode = BaseMaterial3D.BlendModeEnum.Add,
-            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-            CullMode = BaseMaterial3D.CullModeEnum.Disabled,
-            AlbedoColor = color
-        };
-
-        MeshInstance3D node = new()
-        {
-            Mesh = _unitSphereMesh,
-            MaterialOverride = mat,
-            Position = pos,
-            Scale = Vector3.One * startScale,
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-        };
-        AddChild(node);
-
-        _bursts.Add(new TransientBurst
-        {
-            Node = node,
-            Material = mat,
-            Duration = duration,
-            StartScale = startScale,
-            EndScale = endScale,
-            BaseColor = color
-        });
+        TransientBurst burst = _burstPool.TryPop(out var cached) ? cached : CreateBurst();
+        burst.Age = 0;
+        burst.Duration = duration;
+        burst.StartScale = startScale;
+        burst.EndScale = endScale;
+        burst.BaseColor = color;
+        PlaceTransient(burst.Node, burst.Material, pos, startScale, color);
+        _bursts.Add(burst);
     }
 
     private void SpawnSmokePuff(Vector3 pos, Vector3 velocity, float startScale, float endScale, float lifetime, Color color)
     {
-        if (_unitSphereMesh == null)
-        {
-            return;
-        }
+        if (_unitSphereMesh == null) return;
 
-        StandardMaterial3D mat = new()
+        SmokePuffItem smoke = _smokePool.TryPop(out var cached) ? cached : CreateSmoke();
+        smoke.Age = 0;
+        smoke.Velocity = velocity;
+        smoke.Lifetime = lifetime;
+        smoke.StartScale = startScale;
+        smoke.EndScale = endScale;
+        PlaceTransient(smoke.Node, smoke.Material, pos, startScale, color);
+        _smokePuffs.Add(smoke);
+    }
+
+    private static void PlaceTransient(MeshInstance3D node, StandardMaterial3D material,
+        Vector3 pos, float scale, Color color)
+    {
+        node.Position = pos;
+        node.Scale = Vector3.One * scale;
+        material.AlbedoColor = color;
+        node.Show();
+    }
+
+    private TransientBurst CreateBurst()
+    {
+        var material = new StandardMaterial3D
         {
             Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            BlendMode = BaseMaterial3D.BlendModeEnum.Add,
             ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-            AlbedoColor = color
+            CullMode = BaseMaterial3D.CullModeEnum.Disabled
         };
+        return new TransientBurst { Node = CreateTransientMesh(material), Material = material };
+    }
 
-        MeshInstance3D node = new()
+    private SmokePuffItem CreateSmoke()
+    {
+        var material = new StandardMaterial3D
+        {
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded
+        };
+        return new SmokePuffItem { Node = CreateTransientMesh(material), Material = material };
+    }
+
+    private MeshInstance3D CreateTransientMesh(StandardMaterial3D material)
+    {
+        var node = new MeshInstance3D
         {
             Mesh = _unitSphereMesh,
-            MaterialOverride = mat,
-            Position = pos,
-            Scale = Vector3.One * startScale,
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+            MaterialOverride = material,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            Visible = false
         };
         AddChild(node);
+        return node;
+    }
 
-        _smokePuffs.Add(new SmokePuffItem
-        {
-            Node = node,
-            Material = mat,
-            Velocity = velocity,
-            Lifetime = lifetime,
-            StartScale = startScale,
-            EndScale = endScale
-        });
+    private void ReturnBurst(TransientBurst burst)
+    {
+        if (!IsInstanceValid(burst.Node)) return;
+        burst.Node.Hide();
+        if (_burstPool.Count < BurstPoolCapacity) _burstPool.Push(burst);
+        else burst.Node.QueueFree();
+    }
+
+    private void ReturnSmoke(SmokePuffItem smoke)
+    {
+        if (!IsInstanceValid(smoke.Node)) return;
+        smoke.Node.Hide();
+        if (_smokePool.Count < SmokePoolCapacity) _smokePool.Push(smoke);
+        else smoke.Node.QueueFree();
     }
 
     private void UpdateBurstsAndSmoke(float dt)
@@ -527,7 +621,7 @@ public partial class CombatVfxManager : Node3D
             float t = Mathf.Clamp(b.Age / b.Duration, 0.0f, 1.0f);
             if (t >= 1.0f || !IsInstanceValid(b.Node))
             {
-                if (IsInstanceValid(b.Node)) b.Node.QueueFree();
+                ReturnBurst(b);
                 _bursts.RemoveAt(i);
                 continue;
             }
@@ -544,7 +638,7 @@ public partial class CombatVfxManager : Node3D
             float t = Mathf.Clamp(s.Age / s.Lifetime, 0.0f, 1.0f);
             if (t >= 1.0f || !IsInstanceValid(s.Node))
             {
-                if (IsInstanceValid(s.Node)) s.Node.QueueFree();
+                ReturnSmoke(s);
                 _smokePuffs.RemoveAt(i);
                 continue;
             }

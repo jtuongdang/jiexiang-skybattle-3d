@@ -235,14 +235,7 @@ public partial class HangarSceneController : Node3D
             GD.Print("[BOOT] Dedicated server mode detected -> routing immediately to DedicatedServerScene.tscn...");
             SetProcess(false);
             SetPhysicsProcess(false);
-            string serverScene = BattleMaps.OrbitalRequested(args) ? LaunchContext.OrbitalServerScenePath : LaunchContext.DedicatedServerScenePath;
-            GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, serverScene);
-            return true;
-        }
-
-        if (OS.HasFeature("editor") && (args.Any(a => a is "--start-orbital" or "--start-orbital-online") || (BattleMaps.OrbitalRequested(args) && args.Any(a => a.StartsWith("--start-")))))
-        {
-            GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, LaunchContext.OrbitalDominationScenePath);
+            LaunchContext.RouteDedicatedServer(GetTree(), args);
             return true;
         }
 
@@ -757,18 +750,23 @@ public partial class HangarSceneController : Node3D
         _camera.Fov = fov;
     }
 
-    public void LaunchOfflineMode(PendingLaunchMode mode)
+    public void LaunchOfflineMode(PendingLaunchMode mode) =>
+        RequestOfflineLaunch(mode, AzureCoastDeparture.Lighthouse);
+
+    private void RequestOfflineLaunch(PendingLaunchMode mode, AzureCoastDeparture departure)
     {
         if (!CanEnterGame) return;
+        BattleMapId map = UserSettings.MapFor(mode);
         if (BackendEconomyClient.RequiresGoogleSignIn)
         {
-            _ = VerifyDeviceAndLaunchAsync(mode);
+            _ = VerifyDeviceAndLaunchAsync(mode, map, departure);
             return;
         }
-        LaunchOfflineModeCore(mode);
+        LaunchOfflineModeCore(mode, map, departure);
     }
 
-    private async System.Threading.Tasks.Task VerifyDeviceAndLaunchAsync(PendingLaunchMode mode)
+    private async System.Threading.Tasks.Task VerifyDeviceAndLaunchAsync(
+        PendingLaunchMode mode, BattleMapId map, AzureCoastDeparture departure)
     {
         if (_accountBusy) return;
         _accountBusy = true;
@@ -777,7 +775,7 @@ public partial class HangarSceneController : Node3D
             var reply = await BackendEconomyClient.ReadSignedInProfileAsync(_accountLifetime.Token);
             if (!IsInstanceValid(this) || !IsInsideTree()) return;
             if (reply.Profile is { DeviceApproved: true, NeedsCallsign: false })
-                LaunchOfflineModeCore(mode);
+                LaunchOfflineModeCore(mode, map, departure);
             else if (reply.Profile != null || reply.Unauthorized)
                 ApplyPilotProfile(reply);
             else
@@ -787,7 +785,7 @@ public partial class HangarSceneController : Node3D
         finally { _accountBusy = false; }
     }
 
-    private void LaunchOfflineModeCore(PendingLaunchMode mode)
+    private void LaunchOfflineModeCore(PendingLaunchMode mode, BattleMapId map, AzureCoastDeparture departure)
     {
         // Training Offline explicitly allows test-flying ALL aircraft (owned or unowned).
         if (mode != PendingLaunchMode.TrainingOffline &&
@@ -805,13 +803,18 @@ public partial class HangarSceneController : Node3D
 
         CancelOnlinePreflight(silent: true);
         PlayUiTone(_confirmTone, -5.0f);
-        LaunchContext.QueueOfflineMode(mode);
-        LaunchContext.SelectedMap = mode == PendingLaunchMode.OrbitalDomination
-            ? BattleMapId.Orbital : UserSettings.MapFor(mode);
-        bool orbital = LaunchContext.SelectedMap == BattleMapId.Orbital;
-        LaunchContext.TransitionViaLoading(GetTree(),
-            orbital ? LaunchContext.OrbitalDominationScenePath : LaunchContext.FlightScenePath,
-            orbital ? "ĐANG TIẾN VÀO VÀNH ĐAI HẮC THẠCH..." : "ĐANG TẢI CHIẾN TRƯỜNG...");
+        if (map == BattleMapId.AzureCoast)
+            LaunchContext.QueueAzureCoastFreeFlight(departure);
+        else
+            LaunchContext.QueueOfflineMode(mode);
+        LaunchContext.SelectedMap = map;
+        string label = map switch
+        {
+            BattleMapId.AzureCoast when departure == AzureCoastDeparture.SnowCanyon => "ĐANG TẢI HẺM NÚI TUYẾT...",
+            BattleMapId.AzureCoast => "ĐANG TẢI AZURE COAST...",
+            _ => "ĐANG TẢI CHIẾN TRƯỜNG..."
+        };
+        LaunchContext.TransitionViaLoading(GetTree(), BattleMaps.ClientScene(map), label);
     }
 
     internal void StartOnlineConnectionAttempt(string? customVersionOverride = null, (string Host, int Port)? testEndpoint = null)
@@ -828,8 +831,8 @@ public partial class HangarSceneController : Node3D
             return;
         }
         LaunchContext.SelectedMap = UserSettings.MapFor(BattleMaps.Mode(_onlineTargetMode));
-        string mapProtocol = customVersionOverride ?? BattleMaps.Protocol(_onlineTargetMode, LaunchContext.SelectedMap);
-        var (host, port) = testEndpoint ?? SkyBattleNetwork.Resolve(_onlineTargetMode, LaunchContext.SelectedMap);
+        string mapProtocol = customVersionOverride ?? BattleMaps.Protocol(_onlineTargetMode);
+        var (host, port) = testEndpoint ?? SkyBattleNetwork.Resolve(_onlineTargetMode);
         if (_onlineTargetMode == ServerSessionMode.CarrierBattle)
         {
             LaunchContext.QueueOnlineMode(host, port, UserSettings.PilotCallsign, Guid.NewGuid().ToString("N"),
@@ -1034,11 +1037,11 @@ public partial class HangarSceneController : Node3D
             PlayUiTone(_confirmTone, -4.0f);
             if (isEndless)
             {
-                LaunchContext.QueueEndlessOnlineMode(host, port, callsign, token, BattleMaps.Protocol(_onlineTargetMode, LaunchContext.SelectedMap));
+                LaunchContext.QueueEndlessOnlineMode(host, port, callsign, token, BattleMaps.Protocol(_onlineTargetMode));
             }
             else
             {
-                LaunchContext.QueueOnlineMode(host, port, callsign, token, BattleMaps.Protocol(_onlineTargetMode, LaunchContext.SelectedMap));
+                LaunchContext.QueueOnlineMode(host, port, callsign, token, BattleMaps.Protocol(_onlineTargetMode));
             }
             LaunchContext.TransitionViaLoading(GetTree(), BattleMaps.ClientScene(LaunchContext.SelectedMap), isEndless ? "ĐANG TẢI ENDLESS AIRSPACE..." : "ĐANG TẢI CHIẾN TRƯỜNG TRỰC TUYẾN...");
             return true;

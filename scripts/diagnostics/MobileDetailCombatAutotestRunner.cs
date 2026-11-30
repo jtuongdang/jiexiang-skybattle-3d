@@ -16,7 +16,7 @@ public partial class MobileDetailCombatAutotestRunner : Node
         try
         {
             LaunchContext.QueueOfflineMode(PendingLaunchMode.DominationOffline);
-            var scene=GD.Load<PackedScene>("res://scenes/modes/OrbitalDominationScene.tscn").Instantiate();
+            var scene=GD.Load<PackedScene>(LaunchContext.FlightScenePath).Instantiate();
             AddChild(scene);
             await Frame(); await Frame();
             var player=scene.GetNode<PlayerAircraft>("FalconX");

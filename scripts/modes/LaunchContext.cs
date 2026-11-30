@@ -18,9 +18,7 @@ public enum PendingLaunchMode
     Survival = 7,
     EndlessOnline = 8,
     EliminationOnline = 9,
-    CarrierOnline = 10,
-    OrbitalDomination = 11,
-    OrbitalOnline = 12
+    CarrierOnline = 10
 }
 
 /// <summary>
@@ -32,13 +30,24 @@ public static class LaunchContext
     public const string LoginScenePath = "res://scenes/ui/LoginScene.tscn";
     public const string LoadingScenePath = "res://scenes/ui/LoadingScene.tscn";
     public const string HangarScenePath = "res://scenes/hangar/HangarScene.tscn";
+    public const string AzureCoastScenePath = "res://scenes/flight/AzureCoastFlightScene.tscn";
     public const string FlightScenePath = "res://scenes/flight/FlightTestScene.tscn";
-    public const string OrbitalDominationScenePath = "res://scenes/modes/OrbitalDominationScene.tscn";
     public const string FreeForAllScenePath = "res://scenes/modes/FreeForAllScene.tscn";
     public const string TeamDeathmatchScenePath = "res://scenes/modes/TeamDeathmatchScene.tscn";
     public const string SurvivalScenePath = "res://scenes/modes/SurvivalScene.tscn";
     public const string DedicatedServerScenePath = "res://scenes/network/DedicatedServerScene.tscn";
-    public const string OrbitalServerScenePath = "res://scenes/network/OrbitalServerScene.tscn";
+
+    internal static void RouteDedicatedServer(SceneTree tree, string[] args)
+    {
+        if (BattleMaps.OrbitalRequested(args))
+        {
+            GD.PrintErr("[SERVER] The Orbital map has been retired from the dedicated server.");
+            tree.Quit(2);
+            return;
+        }
+
+        tree.CallDeferred(SceneTree.MethodName.ChangeSceneToFile, DedicatedServerScenePath);
+    }
 
     public static string PendingLoadTargetScene { get; private set; } = HangarScenePath;
     public static string PendingLoadLabel { get; private set; } = "ĐANG TẢI CHIẾN TRƯỜNG...";
@@ -70,6 +79,7 @@ public static class LaunchContext
     public static PendingLaunchMode PendingMode { get; private set; } = PendingLaunchMode.None;
     public static bool LaunchedFromHangar { get; private set; }
     public static BattleMapId SelectedMap { get; set; }
+    private static AzureCoastDeparture _azureCoastDeparture;
 
     public static string OnlineHost { get; private set; } = NetProtocol.DefaultHost;
     public static int OnlinePort { get; private set; } = NetProtocol.DefaultPort;
@@ -98,6 +108,20 @@ public static class LaunchContext
         PendingMode = mode;
         LaunchedFromHangar = true;
         PendingHangarOnlineAlert = string.Empty;
+        _azureCoastDeparture = AzureCoastDeparture.Lighthouse;
+    }
+
+    internal static void QueueAzureCoastFreeFlight(AzureCoastDeparture departure)
+    {
+        QueueOfflineMode(PendingLaunchMode.FreeFlight);
+        _azureCoastDeparture = departure;
+    }
+
+    internal static AzureCoastDeparture ConsumeAzureCoastDeparture()
+    {
+        AzureCoastDeparture departure = _azureCoastDeparture;
+        _azureCoastDeparture = AzureCoastDeparture.Lighthouse;
+        return departure;
     }
 
     public static void QueueOnlineMode(

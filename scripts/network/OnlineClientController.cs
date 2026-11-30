@@ -72,9 +72,13 @@ public partial class OnlineClientController : Node
     public int CurrentPingMs { get; private set; }
     public string LastErrorMessage { get; private set; } = string.Empty;
     public RoomState EliminationState { get; private set; } = new(RoomPhase.Closed, 0, 0, -1, Array.Empty<RoomStanding>());
-    public string SpectatedCallsign { get; private set; } = string.Empty;
+    public string SpectatedCallsign => SpectatedAircraft?.DisplayName ?? string.Empty;
     public bool RoomCanFly => EliminationState.Phase == RoomPhase.Playing &&
         Array.Exists(EliminationState.Standings, pilot => pilot.ActorId == AssignedActorId && pilot.Alive);
+    internal bool IsSpectatingElimination => State == OnlineConnectionState.InMatch &&
+        ActiveSessionMode == ServerSessionMode.Elimination && EliminationState.Phase == RoomPhase.Playing && !RoomCanFly;
+    internal RemoteAircraftProxy? SpectatedAircraft => IsSpectatingElimination && IsInstanceValid(_spectatedAircraft)
+        ? _spectatedAircraft : null;
 
     // External test-agent input override hooks
     public bool TestAgentOverrideActive { get; set; }
@@ -118,7 +122,7 @@ public partial class OnlineClientController : Node
     private string _roomCode = string.Empty;
     private string _resumeMatchId = string.Empty;
     private string _serverMatchId = string.Empty;
-    private int _spectatedSlot = -1;
+    private RemoteAircraftProxy? _spectatedAircraft;
 
     public override void _Ready()
     {
@@ -135,8 +139,7 @@ public partial class OnlineClientController : Node
         if (args.Any(a => a == "--server"))
         {
             GD.Print("[BOOT] '--server' flag detected -> switching to DedicatedServerScene.tscn...");
-            string serverScene = args.Contains("--orbital") ? LaunchContext.OrbitalServerScenePath : LaunchContext.DedicatedServerScenePath;
-            GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, serverScene);
+            LaunchContext.RouteDedicatedServer(GetTree(), args);
         }
     }
 
@@ -147,8 +150,7 @@ public partial class OnlineClientController : Node
 
     public override void _UnhandledInput(InputEvent @event)
     {
-        if (ActiveSessionMode == ServerSessionMode.Elimination && EliminationState.Phase == RoomPhase.Playing &&
-            !RoomCanFly && @event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Tab })
+        if (IsSpectatingElimination && @event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Tab })
         {
             CycleSpectator();
             GetViewport().SetInputAsHandled();
@@ -293,8 +295,7 @@ public partial class OnlineClientController : Node
         _serverDepartureActive = false;
         if (_localPlayer != null) _localPlayer.State.Departure = null;
         _camera?.SetSpectatorTarget(null);
-        _spectatedSlot = -1;
-        SpectatedCallsign = string.Empty;
+        _spectatedAircraft = null;
         EliminationState = new RoomState(RoomPhase.Closed, 0, 0, -1, Array.Empty<RoomStanding>());
 
         ClearRemoteProxies();
@@ -347,7 +348,7 @@ public partial class OnlineClientController : Node
 
     public void CycleSpectator()
     {
-        if (State == OnlineConnectionState.InMatch && ActiveSessionMode == ServerSessionMode.Elimination && !RoomCanFly)
+        if (IsSpectatingElimination)
             UpdateSpectatorTarget(cycle: true);
     }
 
@@ -572,7 +573,7 @@ public partial class OnlineClientController : Node
                                 ? CarrierDefinition.Code : AircraftCatalog.Get(UserSettings.SelectedAircraft).CodeId,
                             supportsTitanclaw: true,
                             supportsLaser: true,
-                            map: _domSim?.OrbitalBattlefield == true ? BattleMapId.Orbital : BattleMapId.Archipelago,
+                            map: BattleMapId.Archipelago,
                             resumeMatchId: SkyBattle3D.Mobile.MobilePlatform.OnlineEnabled ? _resumeMatchId : null);
                     peer?.Send(0, helloBytes, (int)ENetPacketPeer.FlagReliable);
                     _enet?.Flush();
@@ -714,18 +715,26 @@ public partial class OnlineClientController : Node
 
     private void UpdateSpectatorTarget(bool cycle)
     {
-        var candidates = EliminationState.Phase == RoomPhase.Playing && !RoomCanFly
-            ? _slotProxies.Values.Where(proxy => proxy.CombatState.IsAlive &&
-                Array.Exists(EliminationState.Standings, pilot => pilot.ActorId == proxy.ActorId && pilot.Alive))
-                .OrderBy(proxy => proxy.SlotIndex).ToArray()
-            : Array.Empty<RemoteAircraftProxy>();
-        int index = Array.FindIndex(candidates, proxy => proxy.SlotIndex == _spectatedSlot);
-        RemoteAircraftProxy? target = candidates.Length == 0 ? null
-            : candidates[cycle || index < 0 ? (index + 1) % candidates.Length : index];
-        _spectatedSlot = target?.SlotIndex ?? -1;
-        SpectatedCallsign = target?.DisplayName ?? string.Empty;
+        RemoteAircraftProxy? current = SpectatedAircraft;
+        if (!cycle && current != null && _slotProxies.GetValueOrDefault(current.SlotIndex) == current && CanSpectate(current))
+            return;
+
+        RemoteAircraftProxy? target = null;
+        if (IsSpectatingElimination)
+        {
+            var candidates = _slotProxies.Values.Where(CanSpectate).OrderBy(proxy => proxy.SlotIndex).ToArray();
+            if (candidates.Length != 0)
+            {
+                int index = Array.IndexOf(candidates, current);
+                target = candidates[(index + 1) % candidates.Length];
+            }
+        }
+        _spectatedAircraft = target;
         _camera?.SetSpectatorTarget(target);
     }
+
+    private bool CanSpectate(RemoteAircraftProxy proxy) => proxy.HasLiveSnapshot &&
+        Array.Exists(EliminationState.Standings, pilot => pilot.ActorId == proxy.ActorId && pilot.Alive);
 
     private void EnterMatchFromWelcome(
         int slotIndex,
@@ -1217,7 +1226,7 @@ public partial class OnlineClientController : Node
         if (!SkyBattle3D.Mobile.MobilePlatform.OnlineEnabled || matchId.Length is < 1 or > 64 ||
             BackendEconomyClient.PlayerId.Length == 0) return;
         _resumeMatchId = matchId;
-        BattleMapId map = _domSim?.OrbitalBattlefield == true ? BattleMapId.Orbital : BattleMapId.Archipelago;
+        BattleMapId map = BattleMapId.Archipelago;
         new SkyBattle3D.Mobile.MobileMatchResume(BackendEconomyClient.PlayerId, matchId, SessionToken,
             ActiveSessionMode, map, _roomCode, LaunchContext.CarrierCaptainRequested).Save();
     }

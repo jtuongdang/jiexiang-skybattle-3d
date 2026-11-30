@@ -97,6 +97,7 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
 
     public void ApplyAircraftSpec(AircraftClassSpec spec, bool preserveKinematics = false)
     {
+        if (!preserveKinematics || spec.ClassId != AircraftClassId.FalconX) CancelHover();
         SetTrainingLaser(spec.TrainingLaser);
         bool wasFlagship = SelectedClassId == AircraftClassId.Titanclaw;
         bool wasOverlord = SelectedClassId == AircraftClassId.RavagerReaperOverlord;
@@ -130,6 +131,7 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
                 if (GetNodeOrNull("OverlordHull") == null) TitanclawDefinition.AddOverlordCollisionShapes(this);
             }
         }
+        ConfigureCoastCollision();
         Config = spec.BuildFlightConfig(InvertVerticalAxis);
         float invuln = _combatSim?.Config.SpawnInvulnerabilitySeconds ?? 1.8f;
         CombatState.ApplyAircraftSpec(spec, invuln, clearStats: false);
@@ -320,6 +322,12 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
             }
         }
 
+        if (HandleHoverInput(@event))
+        {
+            GetViewport()?.SetInputAsHandled();
+            return;
+        }
+
         if (!OnlineNetworkControlled && CombatState.Titanclaw != null &&
             @event is InputEventKey { Pressed: true, Echo: false } flagshipKey)
         {
@@ -410,6 +418,13 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
                 return;
             }
 
+            if (IsHovering)
+            {
+                AddHoverLook(motion.ScreenRelative);
+                GetViewport()?.SetInputAsHandled();
+                return;
+            }
+
             float sensitivity = Mathf.Max(0.05f, Config.MouseSensitivity * MouseSensitivityMultiplier);
             float radius = Mathf.Max(40.0f, Config.MouseVirtualRadiusPx);
             Vector2 deltaNorm = (motion.Relative * sensitivity) / radius;
@@ -425,6 +440,7 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
 
     public override void _PhysicsProcess(double delta)
     {
+        if (Hover != HoverPhase.Off && !CanHover) CancelHover();
         // In Online mode, OnlineClientController drives prediction & reconciliation directly
         if (Config == null || !CombatState.IsAlive || OnlineNetworkControlled)
         {
@@ -454,20 +470,31 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
         FlightInputSample sample = ExternalInputOverrideActive
             ? ExternalInputSample
             : SamplePlayerInput(dt);
+        bool coastCollision = UsesCoastCollision;
+        Basis previousOrientation = coastCollision ? GlobalBasis : Basis.Identity;
 
-        GlobalBasis = FlightSimulation.Step(
-            GlobalBasis,
-            GlobalPosition.Y,
-            sample,
-            Config,
-            State,
-            dt);
+        if (IsHovering)
+            StepHover(sample, Config, dt);
+        else if (Hover == HoverPhase.Accelerating)
+            StepHoverAcceleration(sample, Config, dt);
+        else
+            GlobalBasis = FlightSimulation.Step(GlobalBasis, GlobalPosition.Y, sample, Config, State, dt);
 
         Velocity = State.Velocity;
         bool collided = MoveAndSlide();
         State.AltitudeMeters = GlobalPosition.Y - Config.SeaLevelY;
         bool hitWater = GlobalPosition.Y <= Config.SeaLevelY + Config.WaterCrashMargin;
-        if (_combatSim?.ResolveFlightCollision(this, hitWater) == true)
+        bool destroyed;
+        if (coastCollision)
+        {
+            _coastScrapeCooldown = Mathf.Max(0f, _coastScrapeCooldown - dt);
+            destroyed = ResolveCoastFlightCollision(State.Velocity, previousOrientation, dt, hitWater);
+        }
+        else
+        {
+            destroyed = _combatSim?.ResolveFlightCollision(this, hitWater) == true;
+        }
+        if (destroyed)
         {
             return;
         }
@@ -547,6 +574,7 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
 
     public void OnCombatDestroyed()
     {
+        CancelHover();
         ResetLaserWeapon();
         State.Departure = null;
         if (_visuals != null)
@@ -596,6 +624,8 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
 
     public void ResetToSpawn(string reason)
     {
+        CancelHover();
+        _coastScrapeCooldown = 0f;
         ResetLaserWeapon();
         if (Config == null)
         {
@@ -702,6 +732,7 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
         EnsureKeyAction("roll_left", Key.A);
         EnsureKeyAction("roll_right", Key.D);
         EnsureKeyAction("boost", Key.Shift);
+        EnsureKeyAction("flight_hover", Key.H);
         EnsureKeyAction("reset_flight", Key.R);
         EnsureKeyAction("invert_pitch_toggle", Key.I);
         EnsureKeyAction("toggle_cursor", Key.Escape);

@@ -1,5 +1,7 @@
 using Godot;
+using SkyBattle3D.Combat;
 using SkyBattle3D.Flight;
+using SkyBattle3D.Network;
 using SkyBattle3D.Settings;
 
 namespace SkyBattle3D.Camera;
@@ -35,9 +37,11 @@ public partial class ChaseCamera : Node3D
     [Export(PropertyHint.Range, "0.0,1.0,0.05")] public float CameraShakeScale { get; set; } = 0.75f;
 
     private PlayerAircraft? _target;
-    private Node3D? _spectatorTarget;
+    private RemoteAircraftProxy? _spectatorTarget;
+    private float _spectatorCameraClearance = 1f;
     private Camera3D? _camera;
     private Basis _smoothedFollowBasis = Basis.Identity;
+    private float _hoverViewBlend;
     private float _currentDynamicPullback;
     private float _shakeTrauma;
     private float _shakeClock;
@@ -75,12 +79,30 @@ public partial class ChaseCamera : Node3D
 
     public override void _PhysicsProcess(double delta)
     {
-        UpdateChaseTransform((float)delta);
+        if (!IsInstanceValid(_spectatorTarget))
+        {
+            UpdateChaseTransform((float)delta, sampleCollision: true);
+            return;
+        }
+
+        if (_spectatorTarget!.AppearanceClass == AircraftClassId.Titanclaw)
+        {
+            Vector3 origin = _spectatorTarget.GlobalPosition;
+            Vector3 offset = ComputeFollowOffset(_smoothedFollowBasis, _currentDynamicPullback, flagship: true);
+            _spectatorCameraClearance = GetFlagshipCameraClearance(origin + _smoothedFollowBasis.Y, origin + offset);
+        }
+    }
+
+    public override void _Process(double delta)
+    {
+        // RemoteAircraftProxy updates its interpolated pose earlier in this render frame.
+        if (IsInstanceValid(_spectatorTarget))
+            UpdateChaseTransform((float)delta, sampleCollision: false);
     }
 
     public void AddShakeTrauma(float amount)
     {
-        if (ReduceCameraEffects || CameraShakeScale <= 0.001f)
+        if (IsInstanceValid(_spectatorTarget) || ReduceCameraEffects || CameraShakeScale <= 0.001f)
         {
             return;
         }
@@ -121,9 +143,10 @@ public partial class ChaseCamera : Node3D
         }
 
         _currentDynamicPullback = 0.0f;
+        _hoverViewBlend = 0.0f;
         _shakeTrauma = 0.0f;
         _smoothedFollowBasis = ComputeStabilizedFollowBasis(target.GlobalTransform.Basis);
-        GlobalTransform = ComputeCameraRigTransform(target, _smoothedFollowBasis, 0.0f);
+        GlobalTransform = ComputeCameraRigTransform(target, _smoothedFollowBasis, 0.0f, sampleCollision: false);
         if (_camera != null)
         {
             _camera.Fov = BaseFov;
@@ -133,10 +156,11 @@ public partial class ChaseCamera : Node3D
         }
     }
 
-    public void SetSpectatorTarget(Node3D? target)
+    public void SetSpectatorTarget(RemoteAircraftProxy? target)
     {
         if (_spectatorTarget == target) return;
         _spectatorTarget = target;
+        _spectatorCameraClearance = 1f;
         SnapToTarget();
     }
 
@@ -159,7 +183,7 @@ public partial class ChaseCamera : Node3D
         SnapToTarget();
     }
 
-    private void UpdateChaseTransform(float dt)
+    private void UpdateChaseTransform(float dt, bool sampleCollision)
     {
         if (_target == null)
         {
@@ -174,12 +198,20 @@ public partial class ChaseCamera : Node3D
         float safeDt = Mathf.Max(dt, 0.001f);
         float effectsMult = ReduceCameraEffects ? 0.2f : Mathf.Clamp(CameraEffectsScale, 0.0f, 1.0f);
         bool boosting = target == _target && _target.State.IsBoosting && _target.CombatState.IsAlive;
+        bool hoverView = target == _target && _target.IsHovering;
+        _hoverViewBlend = Mathf.MoveToward(_hoverViewBlend, hoverView ? 1f : 0f, safeDt * 3f);
 
         float targetPullback = boosting ? BoostDistancePullback * effectsMult : 0.0f;
         float fovBlend = 1.0f - Mathf.Exp(-FovSharpness * safeDt);
         _currentDynamicPullback = Mathf.Lerp(_currentDynamicPullback, targetPullback, fovBlend);
 
         Basis desiredFollowBasis = ComputeStabilizedFollowBasis(target.GlobalTransform.Basis);
+        if (hoverView)
+        {
+            Vector2 look = _target.HoverLookRadians;
+            desiredFollowBasis = desiredFollowBasis.Rotated(Vector3.Up, -look.X);
+            desiredFollowBasis = desiredFollowBasis.Rotated(desiredFollowBasis.X, -look.Y);
+        }
         float rotBlend = 1.0f - Mathf.Exp(-RotationSharpness * safeDt);
         Quaternion curQuat = _smoothedFollowBasis.Orthonormalized().GetRotationQuaternion();
         Quaternion dstQuat = desiredFollowBasis.Orthonormalized().GetRotationQuaternion();
@@ -188,7 +220,8 @@ public partial class ChaseCamera : Node3D
         GlobalTransform = ComputeCameraRigTransform(
             target,
             _smoothedFollowBasis,
-            _currentDynamicPullback);
+            _currentDynamicPullback,
+            sampleCollision);
 
         if (_camera != null)
         {
@@ -235,42 +268,66 @@ public partial class ChaseCamera : Node3D
         return Basis.LookingAt(forward, blendedUp.Normalized());
     }
 
-    private Transform3D ComputeCameraRigTransform(Node3D target, Basis followBasis, float extraPullback)
+    private Transform3D ComputeCameraRigTransform(Node3D target, Basis followBasis, float extraPullback, bool sampleCollision)
     {
         Vector3 aircraftOrigin = target.GlobalPosition;
         bool flagship = target switch
         {
             PlayerAircraft pilot => pilot.SelectedClassId == AircraftClassId.Titanclaw,
-            SkyBattle3D.Network.RemoteAircraftProxy proxy => proxy.AppearanceClass == AircraftClassId.Titanclaw,
+            RemoteAircraftProxy proxy => proxy.AppearanceClass == AircraftClassId.Titanclaw,
             _ => false
         };
         Vector3 forward = (-followBasis.Z).Normalized();
         Vector3 up = followBasis.Y.Normalized();
 
         bool carrier = target is PlayerAircraft pilotCarrier && pilotCarrier.SelectedClassId == AircraftClassId.Colossus
-            || target is SkyBattle3D.Network.RemoteAircraftProxy remoteCarrier && remoteCarrier.AppearanceClass == AircraftClassId.Colossus;
+            || target is RemoteAircraftProxy remoteCarrier && remoteCarrier.AppearanceClass == AircraftClassId.Colossus;
         if (carrier)
         {
             Vector3 origin = aircraftOrigin - forward * 660 + Vector3.Up * 180;
             return new Transform3D(Basis.LookingAt(aircraftOrigin + Vector3.Up * 25 - origin, Vector3.Up), origin);
         }
-        float totalDistance = (FollowDistance + extraPullback) * (flagship ? 3.0f : 1f);
-        Vector3 camOrigin = aircraftOrigin - forward * totalDistance + up * FollowHeight * (flagship ? 3.2f : 1f);
-        Vector3 lookTarget = aircraftOrigin + forward * LookAheadDistance + up * LookAboveNoseOffset;
+        Vector3 camOrigin = aircraftOrigin + ComputeFollowOffset(followBasis, extraPullback, flagship);
+        Vector3 lookTarget = aircraftOrigin + forward * Mathf.Lerp(LookAheadDistance, 0f, _hoverViewBlend)
+            + up * Mathf.Lerp(LookAboveNoseOffset, 1.1f, _hoverViewBlend);
+        if (_hoverViewBlend > 0f && sampleCollision)
+        {
+            // The orbit can swing sideways into a cliff even when the aircraft is stationary.
+            Vector3 pivot = aircraftOrigin + Vector3.Up;
+            var ray = PhysicsRayQueryParameters3D.Create(pivot, camOrigin, 1u);
+            var hit = GetWorld3D().DirectSpaceState.IntersectRay(ray);
+            if (hit.TryGetValue("position", out Variant surface))
+                camOrigin = surface.AsVector3() + (pivot - camOrigin).Normalized() * 0.85f;
+        }
         if (flagship)
         {
             lookTarget += up * 1.35f;
-            if (target is SkyBattle3D.Combat.ICombatActor actor)
+            if (target is ICombatActor actor)
                 lookTarget += actor.CombatVelocity.LimitLength(350f) * 0.11f;
-            var space = GetWorld3D().DirectSpaceState;
-            var ray = PhysicsRayQueryParameters3D.Create(aircraftOrigin + up, camOrigin, 9u);
-            var hit = space.IntersectRay(ray);
-            if (hit.TryGetValue("position", out Variant hitPosition))
-                camOrigin = hitPosition.AsVector3() + (aircraftOrigin - camOrigin).Normalized() * 0.6f;
+            Vector3 pivot = aircraftOrigin + up;
+            float clearance = sampleCollision ? GetFlagshipCameraClearance(pivot, camOrigin) : _spectatorCameraClearance;
+            camOrigin = pivot.Lerp(camOrigin, clearance);
         }
         Vector3 viewDir = (lookTarget - camOrigin).Normalized();
 
         Basis camBasis = Basis.LookingAt(viewDir, up);
         return new Transform3D(camBasis, camOrigin);
+    }
+
+    private Vector3 ComputeFollowOffset(Basis followBasis, float extraPullback, bool flagship)
+    {
+        float distance = (FollowDistance + extraPullback) * (flagship ? 3f : 1f);
+        float height = FollowHeight * (flagship ? 3.2f : 1f);
+        return followBasis.Z * distance + followBasis.Y * height;
+    }
+
+    private float GetFlagshipCameraClearance(Vector3 pivot, Vector3 cameraOrigin)
+    {
+        var ray = PhysicsRayQueryParameters3D.Create(pivot, cameraOrigin, 9u);
+        var hit = GetWorld3D().DirectSpaceState.IntersectRay(ray);
+        if (!hit.TryGetValue("position", out Variant hitPosition)) return 1f;
+
+        float clearDistance = pivot.DistanceTo(hitPosition.AsVector3()) - 0.6f;
+        return Mathf.Clamp(clearDistance / Mathf.Max(pivot.DistanceTo(cameraOrigin), 0.001f), 0f, 1f);
     }
 }

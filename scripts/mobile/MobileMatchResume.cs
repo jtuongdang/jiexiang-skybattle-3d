@@ -24,7 +24,7 @@ internal sealed record MobileMatchResume(string PlayerId, string MatchId, string
         var mode = (ServerSessionMode)config.GetValue(Section, "mode", -1).AsInt32();
         var map = (BattleMapId)config.GetValue(Section, "map", -1).AsInt32();
         if (id.Length is < 1 or > 64 || session.Length is < 12 or > 64 ||
-            !Enum.IsDefined(mode) || !Enum.IsDefined(map) ||
+            !Enum.IsDefined(mode) || map != BattleMapId.Archipelago ||
             (mode == ServerSessionMode.Elimination && room.Length != 8))
             return null;
         return new MobileMatchResume(playerId, id, session, mode, map, room,

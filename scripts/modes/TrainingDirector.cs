@@ -121,22 +121,11 @@ public partial class TrainingDirector : Node
     private float _tailAccumSeconds;
     private int _trainingConfigRequestId;
 
-    private bool UsesOrbitalMap => _domSim?.OrbitalBattlefield == true;
-    private Transform3D TrainingSpawnTransform => UsesOrbitalMap
-        ? OrbitalBattlefieldLayout.GetSpawn(DominationSimulation.TeamBlue, 0) : CoastalTrainingSpawn;
-    private Transform3D FreeFlightSpawnTransform => UsesOrbitalMap
-        ? OrbitalBattlefieldLayout.GetSpawn(DominationSimulation.TeamBlue, 0) : CoastalFreeFlightSpawn;
-    private Vector3 TrainingPoint(Vector3 point) => UsesOrbitalMap
-        ? OrbitalBattlefieldLayout.BlueArrival + Basis.LookingAt(Vector3.Right) * (point - CoastalTrainingSpawn.Origin)
-        : point;
-    private Transform3D FfaSpawn(int slot)
-    {
-        if (!UsesOrbitalMap) return GetFfaRingSlotTransform(slot);
-        float angle = Mathf.Tau * slot / 8f;
-        Vector3 center = new(0, 520, 0);
-        Vector3 position = center + new Vector3(Mathf.Cos(angle) * 1800, (slot % 2) * 40, Mathf.Sin(angle) * 1800);
-        return new Transform3D(Basis.LookingAt((center - position).Normalized()), position);
-    }
+    private AzureCoastWorld? _azureCoast;
+    private AzureCoastDeparture _azureCoastDeparture;
+    public bool IsAzureCoastFreeFlight => _azureCoast != null;
+    private Transform3D FreeFlightSpawnTransform => IsAzureCoastFreeFlight
+        ? AzureCoastWorld.FreeFlightSpawn(_azureCoastDeparture) : CoastalFreeFlightSpawn;
 
     private static readonly Transform3D CoastalTrainingSpawn = new(
         Basis.Identity,
@@ -152,7 +141,9 @@ public partial class TrainingDirector : Node
         _combatSim = GetNodeOrNull<CombatSimulation>("../CombatSimulation");
         _domSim = GetNodeOrNull<DominationSimulation>("../DominationSimulation");
         _onlineClient = GetNodeOrNull<OnlineClientController>("../OnlineClientController");
-        _botScene = GD.Load<PackedScene>("res://scenes/aircraft/BotFighter.tscn");
+        _azureCoast = GetNodeOrNull<AzureCoastWorld>("../AzureCoastWorld");
+        if (!IsAzureCoastFreeFlight)
+            _botScene = GD.Load<PackedScene>("res://scenes/aircraft/BotFighter.tscn");
 
         if (_combatSim != null)
         {
@@ -197,12 +188,21 @@ public partial class TrainingDirector : Node
         bool isM09Test = args.Any(a => a == "--autotest-m09");
         bool isM10Test = args.Any(a => a == "--endless-test-role" || a == "--endless-load-clients");
         bool forceTraining = args.Any(a => a == "--start-training") || InitialMode == GameSessionMode.TrainingActive;
-        bool forceDomination = args.Any(a => a is "--start-domination" or "--start-orbital") || InitialMode == GameSessionMode.DominationActive;
+        bool forceDomination = args.Contains("--start-domination") || InitialMode == GameSessionMode.DominationActive;
         bool forceFfa = args.Any(a => a == "--start-ffa") || InitialMode == GameSessionMode.FreeForAllActive;
         bool forceTdm = args.Any(a => a == "--start-tdm") || InitialMode == GameSessionMode.TeamDeathmatchActive;
         bool forceSurvival = args.Any(a => a == "--start-survival") || InitialMode == GameSessionMode.SurvivalActive;
 
         PendingLaunchMode fromHangar = LaunchContext.ConsumePendingMode();
+        if (IsAzureCoastFreeFlight)
+        {
+            _azureCoastDeparture = LaunchContext.ConsumeAzureCoastDeparture();
+            if (_azureCoast!.IsWorldReady)
+                StartFreeFlight(captureMouse: true);
+            else
+                Callable.From(() => ReturnToHangar("Không tải được dữ liệu bản đồ Azure Coast.")).CallDeferred();
+            return;
+        }
         if (fromHangar != PendingLaunchMode.None)
         {
             switch (fromHangar)
@@ -214,7 +214,6 @@ public partial class TrainingDirector : Node
                     StartFreeFlight(captureMouse: true);
                     break;
                 case PendingLaunchMode.DominationOffline:
-                case PendingLaunchMode.OrbitalDomination:
                     StartDominationMatch(captureMouse: true);
                     break;
                 case PendingLaunchMode.FreeForAll:
@@ -237,7 +236,6 @@ public partial class TrainingDirector : Node
                     break;
 
                 case PendingLaunchMode.DominationOnline:
-                case PendingLaunchMode.OrbitalOnline:
                 case PendingLaunchMode.EndlessOnline:
                 case PendingLaunchMode.EliminationOnline:
                     OpenOnlineLobby();
@@ -257,18 +255,7 @@ public partial class TrainingDirector : Node
             return;
         }
 
-        if (_domSim?.OrbitalBattlefield == true && args.Contains("--start-orbital-online"))
-        {
-            OpenOnlineLobby();
-            string host = ReadCliValue(args, "--host") ?? NetProtocol.DefaultHost;
-            int port = int.TryParse(ReadCliValue(args, "--port"), out int selectedPort) ? selectedPort : NetProtocol.OrbitalPort;
-            if (_onlineClient != null)
-            {
-                _onlineClient.SessionToken = LaunchContext.OnlineSessionToken;
-                _onlineClient.ConnectToRoom(host, port, UserSettings.PilotCallsign, NetProtocol.OrbitalVersion);
-            }
-        }
-        else if (isLegacyAutotestOrBench || isM03Test || isM04Test || isM05Test || isM09Test || isM10Test)
+        if (isLegacyAutotestOrBench || isM03Test || isM04Test || isM05Test || isM09Test || isM10Test)
         {
             StartFreeFlight(captureMouse: false);
         }
@@ -298,16 +285,9 @@ public partial class TrainingDirector : Node
         }
     }
 
-    private static string? ReadCliValue(string[] args, string key)
-    {
-        int index = Array.IndexOf(args, key);
-        return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
-    }
-
     public override void _UnhandledInput(InputEvent @event)
     {
-        if (SessionMode == GameSessionMode.OnlineElimination) return;
-        if (_domSim?.OrbitalBattlefield == true && _onlineClient is { State: not OnlineConnectionState.Disconnected }) return;
+        if (IsAzureCoastFreeFlight || SessionMode == GameSessionMode.OnlineElimination) return;
         if (SessionMode == GameSessionMode.ModeSelect && @event is InputEventKey key && key.Pressed && !key.Echo)
         {
             if (key.PhysicalKeycode == Key.Key1 || key.PhysicalKeycode == Key.Enter || key.PhysicalKeycode == Key.KpEnter)
@@ -457,9 +437,8 @@ public partial class TrainingDirector : Node
         {
             _player.GameplayOverlayBlockingInput = true;
             _player.RestoreOfflineIdentity();
-            bool orbital = _domSim?.OrbitalBattlefield == true;
-            _player.SetSpawnTransform(orbital ? DominationSpawn(DominationSimulation.TeamBlue, 0) : FreeFlightSpawnTransform);
-            _player.ResetToSpawn(orbital ? "VÀNH ĐAI HẮC THẠCH · ĐANG KẾT NỐI" : "SẢNH DOMINATION ONLINE");
+            _player.SetSpawnTransform(FreeFlightSpawnTransform);
+            _player.ResetToSpawn("SẢNH DOMINATION ONLINE");
         }
 
         if (DisplayServer.GetName() != "headless")
@@ -591,8 +570,20 @@ public partial class TrainingDirector : Node
         }
 
         SessionMode = GameSessionMode.FreeFlight;
-        StepTitle = "BAY TỰ DO · " + BattleMaps.Name(UsesOrbitalMap ? BattleMapId.Orbital : BattleMapId.Archipelago).ToUpperInvariant();
-        StepInstruction = "Nhấn T: Bay mẫu 65s · L: Hoàng hôn · P: Preset · F1: Training · F2: Domination";
+        BattleMapId map = IsAzureCoastFreeFlight ? BattleMapId.AzureCoast
+            : BattleMapId.Archipelago;
+        StepTitle = "BAY TỰ DO · " + BattleMaps.Name(map).ToUpperInvariant();
+        if (IsAzureCoastFreeFlight)
+        {
+            StepTitle = _azureCoastDeparture switch
+            {
+                AzureCoastDeparture.SnowCanyon => "BAY TỰ DO · HẺM NÚI TUYẾT",
+                AzureCoastDeparture.Offshore => "BAY TỰ DO · QUẦN ĐẢO NGOÀI KHƠI",
+                _ => StepTitle
+            };
+        }
+        StepInstruction = IsAzureCoastFreeFlight ? "Azure Coast · Esc: Cài đặt và về Hangar"
+            : "Nhấn T: Bay mẫu 65s · L: Hoàng hôn · P: Preset · F1: Training · F2: Domination";
 
         if (_player != null)
         {
@@ -602,8 +593,9 @@ public partial class TrainingDirector : Node
             _player.SuppressNextClickFire();
             _player.SetSpawnTransform(FreeFlightSpawnTransform);
             _player.ResetToSpawn("CHẾ ĐỘ BAY TỰ DO — SẴN SÀNG");
-            if (captureMouse && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest && _player.SelectedClassId != AircraftClassId.Colossus)
-                if (!UsesOrbitalMap && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest) _player.BeginRunwayDeparture(LaunchAirfields.ForPlayer(0));
+            if (captureMouse && !IsAzureCoastFreeFlight &&
+                !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest && _player.SelectedClassId != AircraftClassId.Colossus)
+                _player.BeginRunwayDeparture(LaunchAirfields.ForPlayer(0));
         }
 
         if (captureMouse && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest && DisplayServer.GetName() != "headless")
@@ -628,7 +620,6 @@ public partial class TrainingDirector : Node
         _domSim?.StartNewMatch(customDurationSeconds);
 
         // Place Player as Blue Team Leader (Team 1, Slot 0) at West Carrier Airspace facing East toward A/B/C
-        bool orbital = _domSim?.OrbitalBattlefield == true;
         Transform3D playerSpawn = DominationSpawn(DominationSimulation.TeamBlue, 0);
         if (_player != null)
         {
@@ -637,9 +628,8 @@ public partial class TrainingDirector : Node
             _player.CombatControlsEnabled = true;
             _player.SuppressNextClickFire();
             _player.SetSpawnTransform(playerSpawn);
-            _player.ResetToSpawn(orbital ? "VÀNH ĐAI HẮC THẠCH — CHIẾM CỨ ĐIỂM A, B, C!"
-                : "DOMINATION 4v4 — CHIẾM & GIỮ CÁC CỨ ĐIỂM A, B, C!");
-            if (!orbital && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest) _player.BeginRunwayDeparture(LaunchAirfields.ForTeam(DominationSimulation.TeamBlue, 0));
+            _player.ResetToSpawn("DOMINATION 4v4 — CHIẾM & GIỮ CÁC CỨ ĐIỂM A, B, C!");
+            if (!SkyBattle3D.Mobile.MobilePlatform.IsPlaytest) _player.BeginRunwayDeparture(LaunchAirfields.ForTeam(DominationSimulation.TeamBlue, 0));
         }
 
         if (captureMouse && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest && DisplayServer.GetName() != "headless")
@@ -694,10 +684,10 @@ public partial class TrainingDirector : Node
             _player.GameplayOverlayBlockingInput = false;
             _player.CombatControlsEnabled = true;
             _player.SuppressNextClickFire();
-            _player.SetSpawnTransform(TrainingSpawnTransform);
+            _player.SetSpawnTransform(CoastalTrainingSpawn);
             _player.ResetToSpawn("BẮT ĐẦU TRAINING OFFLINE");
             if (captureMouse && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest && _player.SelectedClassId != AircraftClassId.Colossus)
-                if (!UsesOrbitalMap && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest) _player.BeginRunwayDeparture(LaunchAirfields.ForPlayer(0));
+                if (!SkyBattle3D.Mobile.MobilePlatform.IsPlaytest) _player.BeginRunwayDeparture(LaunchAirfields.ForPlayer(0));
         }
 
         if (captureMouse && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest && DisplayServer.GetName() != "headless")
@@ -708,8 +698,8 @@ public partial class TrainingDirector : Node
         SpawnBot(
             actorId: 101,
             callsign: "Crimson-01",
-            spawnPos: TrainingPoint(new Vector3(35.0f, 135.0f, -120.0f)),
-            patrolCenter: TrainingPoint(new Vector3(0.0f, 140.0f, -220.0f)),
+            spawnPos: new Vector3(35.0f, 135.0f, -120.0f),
+            patrolCenter: new Vector3(0.0f, 140.0f, -220.0f),
             allowAttack: false,
             cruiseThrottle: 0.44f);
 
@@ -777,17 +767,14 @@ public partial class TrainingDirector : Node
             actorId: actorId,
             callsign: callsign,
             spawnTransform: spawnXf,
-            patrolAnchor: _domSim?.OrbitalBattlefield == true
-                ? _domSim.Zones[slotIndex % _domSim.Zones.Count].WorldPosition
-                : DominationSimulation.ZoneACenter + new Vector3(0, 155, 0),
+            patrolAnchor: DominationSimulation.ZoneACenter + new Vector3(0, 155, 0),
             allowAttack: true,
             teamId: teamId,
             slotIndex: slotIndex,
             domSim: _domSim,
             teamBotsRef: _spawnedBots);
 
-        if (_domSim?.OrbitalBattlefield != true)
-            if (!UsesOrbitalMap) bot.BeginRunwayDeparture(LaunchAirfields.ForTeam(teamId, slotIndex));
+        bot.BeginRunwayDeparture(LaunchAirfields.ForTeam(teamId, slotIndex));
         _spawnedBots.Add(bot);
         return bot;
     }
@@ -894,8 +881,8 @@ public partial class TrainingDirector : Node
                     _combatSim.WeaponsEnabled = true;
                 }
 
-                SpawnBot(201, "Crimson-Alpha", TrainingPoint(new Vector3(-160.0f, 155.0f, -280.0f)), TrainingPoint(new Vector3(-80.0f, 155.0f, -260.0f)), allowAttack: true, cruiseThrottle: 0.54f);
-                SpawnBot(202, "Crimson-Bravo", TrainingPoint(new Vector3(185.0f, 175.0f, -420.0f)), TrainingPoint(new Vector3(90.0f, 165.0f, -340.0f)), allowAttack: true, cruiseThrottle: 0.54f);
+                SpawnBot(201, "Crimson-Alpha", new Vector3(-160.0f, 155.0f, -280.0f), new Vector3(-80.0f, 155.0f, -260.0f), allowAttack: true, cruiseThrottle: 0.54f);
+                SpawnBot(202, "Crimson-Bravo", new Vector3(185.0f, 175.0f, -420.0f), new Vector3(90.0f, 165.0f, -340.0f), allowAttack: true, cruiseThrottle: 0.54f);
                 _player?.ShowStatusMessage("ĐỢT THỰC CHIẾN — 2 Tiêm kích địch xuất hiện! Dùng Q để bật Khiên khi cần");
                 break;
 
@@ -992,10 +979,10 @@ public partial class TrainingDirector : Node
             _player.GameplayOverlayBlockingInput = false;
             _player.CombatControlsEnabled = true;
             _player.SuppressNextClickFire();
-            Transform3D pSpawn = FfaSpawn(0);
+            Transform3D pSpawn = GetFfaRingSlotTransform(0);
             _player.SetSpawnTransform(pSpawn);
             _player.ResetToSpawn($"FREE FOR ALL — ĐẠT {FfaActiveTargetScore} ĐIỂM HẠ GỤC ĐẦU TIÊN!");
-            if (!UsesOrbitalMap && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest) _player.BeginRunwayDeparture(LaunchAirfields.ForPlayer(0));
+            if (!SkyBattle3D.Mobile.MobilePlatform.IsPlaytest) _player.BeginRunwayDeparture(LaunchAirfields.ForPlayer(0));
             _ffaScores[_player.ActorId] = 0;
             _ffaNames[_player.ActorId] = _player.DisplayName;
         }
@@ -1021,8 +1008,8 @@ public partial class TrainingDirector : Node
             int ringSlot = i + 1;
             int actorId = 310 + i;
             int independentTeamId = 10 + i; // Every pilot is on their own team!
-            Transform3D spawnXf = FfaSpawn(ringSlot);
-            Vector3 patrolHub = (UsesOrbitalMap ? new Vector3(0, 520, 0) : FfaArenaCenter) + new Vector3(
+            Transform3D spawnXf = GetFfaRingSlotTransform(ringSlot);
+            Vector3 patrolHub = FfaArenaCenter + new Vector3(
                 Mathf.Cos(ringSlot * 0.9f) * 210.0f,
                 (i % 3 - 1) * 22.0f,
                 Mathf.Sin(ringSlot * 0.9f) * 210.0f);
@@ -1050,7 +1037,7 @@ public partial class TrainingDirector : Node
                     teamBotsRef: null,
                     classId: ffaBotSpecs[i].ClassId);
 
-                if (!UsesOrbitalMap) bot.BeginRunwayDeparture(LaunchAirfields.ForPlayer(ringSlot));
+                bot.BeginRunwayDeparture(LaunchAirfields.ForPlayer(ringSlot));
                 _spawnedBots.Add(bot);
                 _ffaScores[actorId] = 0;
                 _ffaNames[actorId] = ffaBotSpecs[i].Name;
@@ -1075,7 +1062,7 @@ public partial class TrainingDirector : Node
     {
         if (_combatSim == null)
         {
-            return FfaSpawn(preferredSlot);
+            return GetFfaRingSlotTransform(preferredSlot);
         }
 
         int bestSlot = preferredSlot % 8;
@@ -1084,7 +1071,7 @@ public partial class TrainingDirector : Node
         for (int s = 0; s < 8; s++)
         {
             int candidateSlot = (preferredSlot + s) % 8;
-            Transform3D xf = FfaSpawn(candidateSlot);
+            Transform3D xf = GetFfaRingSlotTransform(candidateSlot);
             float nearestEnemy = 99999.0f;
             foreach (ICombatActor actor in _combatSim.Actors.Values)
             {
@@ -1106,7 +1093,7 @@ public partial class TrainingDirector : Node
             }
         }
 
-        return FfaSpawn(bestSlot);
+        return GetFfaRingSlotTransform(bestSlot);
     }
 
     public int GetFfaScore(int actorId) => _ffaScores.TryGetValue(actorId, out int s) ? s : 0;
@@ -1200,7 +1187,7 @@ public partial class TrainingDirector : Node
             _player.SuppressNextClickFire();
             _player.SetSpawnTransform(playerSpawn);
             _player.ResetToSpawn($"TEAM DEATHMATCH 4v4 — ĐẠT {TdmActiveTargetScore} ĐIỂM HẠ GỤC ĐỘI!");
-            if (!UsesOrbitalMap && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest) _player.BeginRunwayDeparture(LaunchAirfields.ForTeam(DominationSimulation.TeamBlue, 0));
+            if (!SkyBattle3D.Mobile.MobilePlatform.IsPlaytest) _player.BeginRunwayDeparture(LaunchAirfields.ForTeam(DominationSimulation.TeamBlue, 0));
         }
 
         if (captureMouse && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest && DisplayServer.GetName() != "headless")
@@ -1208,7 +1195,7 @@ public partial class TrainingDirector : Node
             Input.MouseMode = Input.MouseModeEnum.Captured;
         }
 
-        Vector3 tdmHub = UsesOrbitalMap ? new Vector3(0, 450, 0) : new Vector3(0.0f, 168.0f, -1080.0f);
+        Vector3 tdmHub = new Vector3(0.0f, 168.0f, -1080.0f);
         (string Name, AircraftClassId ClassId)[] blueAllies =
         {
             ("Azure-Viper", AircraftClassId.ViperR),
@@ -1272,7 +1259,7 @@ public partial class TrainingDirector : Node
             teamBotsRef: _spawnedBots,
             classId: classId);
 
-        if (!UsesOrbitalMap) bot.BeginRunwayDeparture(LaunchAirfields.ForTeam(teamId, slotIndex));
+        bot.BeginRunwayDeparture(LaunchAirfields.ForTeam(teamId, slotIndex));
         _spawnedBots.Add(bot);
         return bot;
     }
@@ -1333,10 +1320,9 @@ public partial class TrainingDirector : Node
             _player.GameplayOverlayBlockingInput = false;
             _player.CombatControlsEnabled = true;
             _player.SuppressNextClickFire();
-            _player.SetSpawnTransform(UsesOrbitalMap ? OrbitalBattlefieldLayout.GetSpawn(1, 0)
-                : new Transform3D(Basis.Identity, new Vector3(0.0f, 165.0f, 440.0f)));
+            _player.SetSpawnTransform(new Transform3D(Basis.Identity, new Vector3(0.0f, 165.0f, 440.0f)));
             _player.ResetToSpawn("SURVIVAL — CHỐNG CÁC ĐỢT BOT TĂNG DẦN (1 MẠNG DUY NHẤT)!");
-            if (!UsesOrbitalMap && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest) _player.BeginRunwayDeparture(LaunchAirfields.ForPlayer(5));
+            if (!SkyBattle3D.Mobile.MobilePlatform.IsPlaytest) _player.BeginRunwayDeparture(LaunchAirfields.ForPlayer(5));
             _player.CombatState.AllowAutoRespawn = false;
         }
 
@@ -1365,13 +1351,12 @@ public partial class TrainingDirector : Node
             _ => new[] { AircraftClassId.ViperR, AircraftClassId.TitanG, AircraftClassId.PhantomV, AircraftClassId.FalconX }
         };
 
-        Vector3 hub = UsesOrbitalMap ? new Vector3(0, 480, 0) : new Vector3(0.0f, 172.0f, -860.0f);
+        Vector3 hub = new Vector3(0.0f, 172.0f, -860.0f);
         for (int i = 0; i < botCount; i++)
         {
             if (_botScene == null || _combatSim == null) break;
             float spread = (i - (botCount - 1) * 0.5f) * 210.0f;
-            Vector3 spawnPos = UsesOrbitalMap ? new Vector3(1100 + i * 80, 500 + (i % 3) * 30, spread)
-                : new Vector3(spread, 175.0f + (i % 3) * 18.0f, -840.0f - (i % 2) * 160.0f);
+            Vector3 spawnPos = new Vector3(spread, 175.0f + (i % 3) * 18.0f, -840.0f - (i % 2) * 160.0f);
             Vector3 lookTarget = _player != null ? _player.GlobalPosition : new Vector3(0, 165, 440);
             Vector3 dir = (lookTarget - spawnPos).Normalized();
             if (dir.LengthSquared() < 0.01f) dir = Vector3.Back;

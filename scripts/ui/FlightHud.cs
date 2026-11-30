@@ -118,6 +118,8 @@ public partial class FlightHud : CanvasLayer
 
     // Center Alerts & Reticle
     private Label? _statusBannerLabel;
+    private HudFrame? _hoverStrip;
+    private Label? _hoverControlsLabel;
     private HBoxContainer? _departureStrip;
     private Label? _departureMessage;
     private Label? _lockStatusLabel;
@@ -249,6 +251,7 @@ public partial class FlightHud : CanvasLayer
         CombatantState cSt = _aircraft.CombatState;
 
         UpdateTelemetryBars(fCfg, fSt, cSt);
+        UpdateHoverControls(_aircraft);
         UpdateTrainingObjectiveCard();
         UpdateDominationScoreboardAndRadar();
         bool departing = fSt.Departure.HasValue;
@@ -256,7 +259,7 @@ public partial class FlightHud : CanvasLayer
             _onlineClient.RoomCanFly;
         if (_reticleOverlay != null)
         {
-            _reticleOverlay.Visible = showFlightHud;
+            _reticleOverlay.Visible = showFlightHud && !_aircraft.IsHovering;
             if (_reticleOverlay.DepartureOnly != departing)
             {
                 _reticleOverlay.DepartureOnly = departing;
@@ -567,8 +570,8 @@ public partial class FlightHud : CanvasLayer
 
         bool blockedInRoom = _onlineClient?.ActiveSessionMode == ServerSessionMode.Elimination && !_onlineClient.RoomCanFly;
         if (_quickRestartRow != null)
-            _quickRestartRow.Visible = _onlineClient?.ActiveSessionMode != ServerSessionMode.Elimination
-                && !(_domSim?.OrbitalBattlefield == true && _onlineClient?.State == OnlineConnectionState.InMatch);
+            _quickRestartRow.Visible = _trainingDirector?.IsAzureCoastFreeFlight != true
+                && _onlineClient?.ActiveSessionMode != ServerSessionMode.Elimination;
         if (_aircraft != null)
         {
             _aircraft.GameplayOverlayBlockingInput = open || blockedInRoom;
@@ -679,10 +682,15 @@ public partial class FlightHud : CanvasLayer
              _trainingDirector.SessionMode == GameSessionMode.SurvivalCompleted);
         bool inEndless = _trainingDirector != null &&
             _trainingDirector.SessionMode == GameSessionMode.OnlineEndlessActive;
+        bool inElimination = _onlineClient is { State: OnlineConnectionState.InMatch,
+            ActiveSessionMode: ServerSessionMode.Elimination, EliminationState.Phase: RoomPhase.Playing };
+        ICombatActor? radarAnchor = inElimination && _onlineClient!.IsSpectatingElimination
+            ? _onlineClient.SpectatedAircraft : _aircraft;
 
         if (_teamModeTitle != null) _teamModeTitle.Text = inCarrier ? "CHIẾN HẠM 4v4" : "CHIẾM CỨ ĐIỂM";
         if (_captureZoneStrip != null) _captureZoneStrip.Visible = !inCarrier;
-        bool showRadar = inDomination || inFfa || inTdm || inSurvival || inEndless || (_trainingDirector?.SessionMode == GameSessionMode.TrainingActive);
+        bool showRadar = radarAnchor != null && (inDomination || inFfa || inTdm || inSurvival || inEndless || inElimination ||
+            _trainingDirector?.SessionMode == GameSessionMode.TrainingActive);
 
         if (_dominationTopBar != null)
         {
@@ -700,7 +708,7 @@ public partial class FlightHud : CanvasLayer
 
         if (inEndless && _endlessSim != null && _aircraft != null)
         {
-            EndlessZoneKind curZone = EndlessAirspaceSimulation.ClassifyZone(_aircraft.GlobalPosition, _endlessSim!.Map);
+            EndlessZoneKind curZone = EndlessAirspaceSimulation.ClassifyZone(_aircraft.GlobalPosition);
             Color zoneCol = EndlessAirspaceSimulation.GetZoneColor(curZone);
             string zoneTitle = EndlessAirspaceSimulation.GetZoneDisplayName(curZone);
             SupplyDropState drop = _endlessSim.SupplyDrop;
@@ -867,16 +875,16 @@ public partial class FlightHud : CanvasLayer
             }
         }
 
-        if (showRadar && _radarControl != null && _aircraft != null)
+        if (showRadar && _radarControl != null && radarAnchor != null)
         {
-            _radarControl.PlayerPos = _aircraft.GlobalPosition;
-            Vector3 fwd = (-_aircraft.GlobalBasis.Z).Normalized();
+            _radarControl.PlayerPos = radarAnchor.CombatPosition;
+            Vector3 fwd = (-radarAnchor.CombatBasis.Z).Normalized();
             _radarControl.PlayerHeadingRad = Mathf.Atan2(fwd.X, -fwd.Z);
             _radarControl.Zones = inDomination && !inCarrier && _domSim != null ? _domSim.Zones : null;
             _radarControl.EndlessSim = inEndless ? _endlessSim : null;
             _radarControl.Actors = _combatSim?.Actors;
-            _radarControl.PlayerActorId = _aircraft.ActorId;
-            _radarControl.PlayerTeamId = _aircraft.TeamId;
+            _radarControl.PlayerActorId = radarAnchor.ActorId;
+            _radarControl.PlayerTeamId = radarAnchor.TeamId;
             _radarControl.QueueRedraw();
         }
     }
@@ -1089,7 +1097,7 @@ public partial class FlightHud : CanvasLayer
         {
             foreach (CaptureZoneState z in _domSim.Zones)
             {
-                Vector3 markerWorld = z.WorldPosition + Vector3.Up * (_domSim.OrbitalBattlefield ? 0f : 165f);
+                Vector3 markerWorld = z.WorldPosition + Vector3.Up * 165f;
                 float dist = _aircraft.GlobalPosition.DistanceTo(markerWorld);
                 ProjectPointWithEdgeClamp(cam, vpSize, camForward, markerWorld, out Vector2 screenPos, out _);
                 DescribeZoneAccessible(z, out _, out _, out Color badgeColor);
@@ -1235,6 +1243,7 @@ public partial class FlightHud : CanvasLayer
         {
             _arenaSubLabel.Text = room.Phase != RoomPhase.Playing ? string.Empty : _onlineClient.RoomCanFly
                 ? "Phi công sống sót cuối cùng thắng"
+                : _onlineClient.SpectatedAircraft == null ? "ĐANG CHỜ PHI CÔNG ĐỂ THEO DÕI · ESC về Hangar"
                 : $"ĐANG XEM: {_onlineClient.SpectatedCallsign} · TAB đổi phi công · ESC về Hangar";
         }
 
@@ -1251,6 +1260,22 @@ public partial class FlightHud : CanvasLayer
             _eliminationTitle.Text = string.IsNullOrEmpty(winner) ? "KẾT QUẢ · HÒA" : $"CHIẾN THẮNG · {winner}";
             _eliminationStandings.Text = string.Join("\n", room.Standings.Select(pilot => $"#{pilot.Place}  {pilot.Callsign}  ·  Hạ {pilot.Kills}"));
         }
+    }
+
+    private void UpdateHoverControls(PlayerAircraft aircraft)
+    {
+        if (_hoverStrip == null || _hoverControlsLabel == null) return;
+        _hoverStrip.Visible = aircraft.CanHover && aircraft.CombatState.IsAlive && !aircraft.GameplayOverlayBlockingInput;
+        if (!_hoverStrip.Visible) return;
+        string instruction = aircraft.Hover switch
+        {
+            HoverPhase.Braking => "ĐANG GIẢM TỐC  ·  H / W BAY TIẾP",
+            HoverPhase.Holding => "ĐANG GIỮ VỊ TRÍ  ·  A/D XOAY  ·  CHUỘT NHÌN  ·  H / W BAY TIẾP",
+            HoverPhase.Accelerating => "ĐANG LẤY ĐÀ  ·  H BAY TẠI CHỖ",
+            _ => "H  BAY TẠI CHỖ"
+        };
+        if (_hoverControlsLabel.Text != instruction)
+            _hoverControlsLabel.Text = instruction;
     }
 
     private void UpdateBanner(float dt)
@@ -1473,8 +1498,7 @@ public partial class FlightHud : CanvasLayer
         lobbyBox.AddThemeConstantOverride("separation", 10);
         _onlineLobbyModal.AddChild(lobbyBox);
 
-        bool orbitalLobby = _domSim?.OrbitalBattlefield == true;
-        Label lobbyHeader = CreateLabel(orbitalLobby ? "VÀNH ĐAI HẮC THẠCH · ONLINE" : "DOMINATION ONLINE",
+        Label lobbyHeader = CreateLabel("DOMINATION ONLINE",
             19, new Color(0.45f, 0.90f, 1.0f));
         lobbyHeader.HorizontalAlignment = HorizontalAlignment.Center;
         lobbyBox.AddChild(lobbyHeader);
@@ -1498,8 +1522,7 @@ public partial class FlightHud : CanvasLayer
         btnConnectNow.Pressed += () =>
         {
             if (_onlineClient == null) return;
-            var (host, port) = SkyBattleNetwork.Resolve(ServerSessionMode.Domination,
-                orbitalLobby ? BattleMapId.Orbital : BattleMapId.Archipelago);
+            var (host, port) = SkyBattleNetwork.Resolve(ServerSessionMode.Domination);
             string callsign = BackendEconomyClient.RequiresGoogleSignIn
                 ? UserSettings.PilotCallsign : _callsignInput?.Text ?? "FalconPilot";
             if (_onlineStatusLabel != null)
@@ -1507,9 +1530,7 @@ public partial class FlightHud : CanvasLayer
                 _onlineStatusLabel.Text = $"Đang kết nối với {SkyBattleNetwork.DisplayName}…";
                 _onlineStatusLabel.AddThemeColorOverride("font_color", new Color(1.0f, 0.88f, 0.42f));
             }
-            if (orbitalLobby)
-                _onlineClient.ConnectToRoom(_onlineClient.ServerHost, _onlineClient.ServerPort, callsign, NetProtocol.OrbitalVersion);
-            else _onlineClient.ConnectToRoom(host, port, callsign);
+            _onlineClient.ConnectToRoom(host, port, callsign);
         };
         lobbyBox.AddChild(btnConnectNow);
 
