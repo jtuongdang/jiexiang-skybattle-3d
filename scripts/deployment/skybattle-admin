@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Resolve installed symlinks before locating the checkout and its private config.
+script_path=${BASH_SOURCE[0]}
+while [[ -L $script_path ]]; do
+    link_dir=$(cd -P -- "$(dirname -- "$script_path")" && pwd)
+    script_path=$(readlink "$script_path")
+    [[ $script_path == /* ]] || script_path="$link_dir/$script_path"
+done
+script_dir=$(cd -P -- "$(dirname -- "$script_path")" && pwd)
+project_dir=$(cd -- "$script_dir/../.." && pwd)
+ops_env="$project_dir/.skybattle-ops.env"
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/skybattle-admin"
+control_socket="$state_dir/ssh-control"
+local_port=${SKYBATTLE_ADMIN_LOCAL_PORT:-5181}
+admin_url="http://127.0.0.1:$local_port/admin/"
+
+usage() {
+    cat <<'EOF'
+Usage: skybattle-admin [start|status|open|stop]
+
+  start   Connect to the Azure admin portal and open it in your browser (default)
+  status  Show whether the local admin portal is reachable
+  open    Open the portal in your browser without changing the SSH tunnel
+  stop    Stop the SSH tunnel created by this command
+EOF
+}
+
+reachable() {
+    curl --silent --show-error --fail --max-time 2 --output /dev/null "$admin_url" 2>/dev/null
+}
+
+open_admin() {
+    if ! reachable; then
+        printf 'Admin portal is not reachable at %s. Start the Azure VM and try again.\n' "$admin_url" >&2
+        return 1
+    fi
+    open "$admin_url"
+    printf 'Opened SkyBattle Admin: %s\n' "$admin_url"
+}
+
+stop_tunnel() {
+    if [[ -S $control_socket ]]; then
+        ssh -S "$control_socket" -O exit "$remote" >/dev/null
+        rm -f -- "$control_socket"
+        printf 'SkyBattle admin SSH tunnel stopped.\n'
+    elif reachable; then
+        printf 'The admin page is reachable, but its tunnel was started outside skybattle-admin; leaving it untouched.\n'
+    else
+        printf 'No managed SkyBattle admin tunnel is running.\n'
+    fi
+}
+
+command_name=${1:-start}
+case $command_name in
+    -h|--help|help)
+        usage
+        exit 0
+        ;;
+    start|status|open|stop) ;;
+    *) usage >&2; exit 2 ;;
+esac
+
+if [[ $command_name == status ]]; then
+    if reachable; then
+        printf 'SkyBattle Admin is reachable: %s\n' "$admin_url"
+    else
+        printf 'SkyBattle Admin is not reachable: %s\n' "$admin_url"
+        exit 1
+    fi
+    exit 0
+fi
+
+if [[ $command_name == open ]]; then
+    open_admin
+    exit
+fi
+
+if [[ $command_name == stop ]]; then
+    if [[ ! -f $ops_env ]]; then
+        printf 'Missing %s\n' "$ops_env" >&2
+        exit 1
+    fi
+    # shellcheck disable=SC1090
+    source "$ops_env"
+    user=${SKYBATTLE_SSH_USER:-azureuser}
+    host=${SKYBATTLE_HOST:-}
+    remote="$user@$host"
+    stop_tunnel
+    exit
+fi
+
+if reachable; then
+    # A tunnel may already have been started by the existing Azure helper.
+    open_admin
+    exit
+fi
+
+if [[ ! -f $ops_env ]]; then
+    printf 'Missing %s; run this command from the configured SkyBattle checkout.\n' "$ops_env" >&2
+    exit 1
+fi
+# shellcheck disable=SC1090
+source "$ops_env"
+user=${SKYBATTLE_SSH_USER:-azureuser}
+host=${SKYBATTLE_HOST:-}
+key=${SKYBATTLE_SSH_KEY:-}
+remote="$user@$host"
+: "${host:?Set SKYBATTLE_HOST in .skybattle-ops.env}"
+: "${key:?Set SKYBATTLE_SSH_KEY in .skybattle-ops.env}"
+if [[ ! -r $key ]]; then
+    printf 'SSH key is missing or unreadable: %s\n' "$key" >&2
+    exit 1
+fi
+
+mkdir -p -- "$state_dir"
+chmod 700 "$state_dir"
+if [[ -S $control_socket ]]; then
+    if ssh -S "$control_socket" -O check "$remote" >/dev/null 2>&1; then
+        open_admin
+        exit
+    fi
+    rm -f -- "$control_socket"
+fi
+
+ssh -M -S "$control_socket" -fNT \
+    -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
+    -o ConnectTimeout=8 -o ExitOnForwardFailure=yes \
+    -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
+    -i "$key" -L "127.0.0.1:$local_port:127.0.0.1:5180" "$remote"
+
+for _ in {1..10}; do
+    if reachable; then
+        open_admin
+        exit
+    fi
+    sleep 1
+done
+printf 'SSH tunnel connected, but the admin service did not respond at %s.\n' "$admin_url" >&2
+printf 'Run `skybattle-admin stop` to close the tunnel.\n' >&2
+exit 1

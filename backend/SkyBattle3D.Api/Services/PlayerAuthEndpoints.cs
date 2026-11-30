@@ -51,6 +51,19 @@ internal static class PlayerAuthEndpoints
             return Results.Ok(await repo.SignInGooglePlayerAsync(identity, device, ct));
         }).RequireRateLimiting("player-google");
 
+        auth.MapPost("/auth/email/request",async(EmailCodeStartRequest request,EmailOtpService otp,CancellationToken ct)=>
+        {
+            var result=await otp.RequestAsync(request,ct);
+            return Results.Json(new { message=result.Message,challenge=result.Challenge },statusCode:result.Status);
+        }).RequireRateLimiting("player-email");
+        auth.MapPost("/auth/email/verify",async(EmailCodeVerifyRequest request,EmailOtpService otp,GameRepository repo,CancellationToken ct)=>
+        {
+            var result=otp.Verify(request);
+            if(result.VerifiedEmail==null) return Results.Json(new {message=result.Message},statusCode:result.Status);
+            try { return Results.Ok(await repo.SignInEmailPlayerAsync(result.VerifiedEmail,request.Device!,ct)); }
+            catch(InvalidOperationException) { return Results.Json(new {message="Tài khoản cần được kiểm tra. Hãy liên hệ quản trị viên."},statusCode:409); }
+        }).RequireRateLimiting("player-google");
+
         auth.MapGet("/profile", async (HttpContext ctx, GameRepository repo, CancellationToken ct) =>
         {
             var profile = await repo.GetSignedInPilotAsync(AdminAuthService.ExtractBearerToken(ctx), ct);
@@ -81,5 +94,9 @@ internal static class PlayerAuthEndpoints
             await repo.RevokeGoogleSessionAsync(AdminAuthService.ExtractBearerToken(ctx), ct);
             return Results.NoContent();
         });
+        auth.MapDelete("/profile", async (HttpContext ctx, GameRepository repo, CancellationToken ct) =>
+            await repo.DeletePlayerAccountAsync(AdminAuthService.ExtractBearerToken(ctx), ct)
+                ? Results.NoContent()
+                : Results.Unauthorized()).RequireRateLimiting("player-google");
     }
 }

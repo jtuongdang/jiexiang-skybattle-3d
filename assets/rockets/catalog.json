@@ -345,6 +345,20 @@
         "glow": 2.2,
         "smoke": true
       }
+    },
+    {
+      "classId": 16,
+      "defaultRocketId": "titan-heavy",
+      "allowedRocketIds": [
+        "titan-heavy"
+      ],
+      "mount": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "scale": 1,
+      "effects": null
     }
   ]
 }

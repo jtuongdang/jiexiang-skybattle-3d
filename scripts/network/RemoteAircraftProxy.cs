@@ -86,17 +86,15 @@ public partial class RemoteAircraftProxy : Node3D, ICombatActor
         _buffer.Clear();
     }
 
-    public void PushSnapshot(uint serverTick, ActorNetState net, double localNowSec)
+    public void PushSnapshot(uint serverTick, ActorNetState net, double localNowSec, bool hasSyncedClass = false)
     {
-        if (net.Titanclaw.HasValue && CombatState.AircraftClass != AircraftClassId.Titanclaw)
+        if (!hasSyncedClass && net.Titanclaw.HasValue && CombatState.Titanclaw == null)
         {
             SetAppearance(AircraftClassId.Titanclaw);
-            CombatState.ApplyAircraftSpec(AircraftCatalog.Get(AircraftClassId.Titanclaw), 0f);
         }
-        else if (!net.Titanclaw.HasValue && CombatState.AircraftClass == AircraftClassId.Titanclaw)
+        else if (!hasSyncedClass && !net.Titanclaw.HasValue && CombatState.AircraftClass == AircraftClassId.Titanclaw)
         {
             SetAppearance(AircraftClassId.FalconX);
-            CombatState.ApplyAircraftSpec(AircraftCatalog.Get(AircraftClassId.FalconX), 0f);
         }
         bool wasAlive = CombatState.IsAlive;
         DisplayName = net.Callsign;

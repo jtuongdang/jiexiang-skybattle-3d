@@ -13,6 +13,8 @@
     <Compile Include="../../scripts/combat/RocketCatalog.cs" Link="Models/RocketCatalog.cs" />
     <Compile Include="../../scripts/combat/HeavyAircraftTuning.cs" Link="Models/HeavyAircraftTuning.cs" />
     <EmbeddedResource Include="../../assets/rockets/*.glb;../../assets/rockets/catalog.json" LogicalName="RocketAssets.%(Filename)%(Extension)" />
+    <PackageReference Include="MailKit" Version="4.17.0" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.13" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="6.1.8" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.11" />
   </ItemGroup>

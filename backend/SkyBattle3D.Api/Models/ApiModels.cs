@@ -99,6 +99,10 @@ public sealed record PlayerProfileDto(
     string CreatedAtUtc,
     string LastSeenAtUtc);
 
+public sealed record AdminPlayerSummary(string PlayerId, string Callsign, int CoinBalance, string SelectedAircraftCode,
+    string CreatedAtUtc, string LastSeenAtUtc, string? Email, string? AuthProvider,
+    int DesktopApproved, int DesktopPending, int DesktopBlocked);
+
 public sealed record OwnershipRecordDto(
     string AircraftCode,
     string Source,

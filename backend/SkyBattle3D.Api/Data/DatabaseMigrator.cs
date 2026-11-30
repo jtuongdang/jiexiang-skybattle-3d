@@ -142,7 +142,7 @@ public static class DatabaseMigrator
             await createMig.ExecuteNonQueryAsync(ct);
         }
 
-        foreach (string migrationId in new[] { "001_InitialSchema", "002_GooglePlayers", "003_PlayerDevices", "004_TrainingLaserStats", "005_RocketCatalog", "006_HeavyAircraft" })
+        foreach (string migrationId in new[] { "001_InitialSchema", "002_GooglePlayers", "003_PlayerDevices", "004_TrainingLaserStats", "005_RocketCatalog", "006_HeavyAircraft", "007_DesktopAutoApproval" })
             await ApplyMigrationAsync(db, conn, migrationsTable, migrationId, logger, ct);
 
         await SeedDefaultsAsync(db, conn, logger, ct);
@@ -276,15 +276,16 @@ public static class DatabaseMigrator
             }
         }
 
-        // Add newly shipped aircraft to the active catalog without replacing existing tuning rows.
+        // Add newly shipped aircraft to the active catalog and working drafts.
         await using (DbCommand current = conn.CreateCommand())
         {
             current.Transaction = tx;
-            current.CommandText = $"SELECT VersionNumber FROM {db.T("aircraft_stats_versions")} WHERE IsActivePublished = 1;";
-            object? currentVersion = await current.ExecuteScalarAsync(ct);
-            if (currentVersion != null && currentVersion != DBNull.Value)
+            current.CommandText = $"SELECT VersionNumber FROM {db.T("aircraft_stats_versions")} WHERE IsActivePublished = 1 OR Status = 'Draft';";
+            var versions = new List<int>();
+            await using (DbDataReader reader = await current.ExecuteReaderAsync(ct))
+                while (await reader.ReadAsync(ct)) versions.Add(reader.GetInt32(0));
+            foreach (int version in versions)
             {
-                int version = Convert.ToInt32(currentVersion);
                 foreach (var seed in seeds)
                 {
                     await using DbCommand existing = conn.CreateCommand();

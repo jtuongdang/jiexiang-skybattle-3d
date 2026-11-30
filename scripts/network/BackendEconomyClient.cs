@@ -97,7 +97,8 @@ public static partial class BackendEconomyClient
 
     public static bool IsBackendDisabledByCli()
     {
-        if (SkyBattle3D.Mobile.MobilePlatform.IsPlaytest) return true;
+        if (OS.HasFeature("offline_preview")) return true;
+        if (SkyBattle3D.Mobile.MobilePlatform.IsPlaytest && !SkyBattle3D.Mobile.MobilePlatform.OnlineEnabled) return true;
         string[] args = OS.GetCmdlineUserArgs().Concat(OS.GetCmdlineArgs()).ToArray();
         return args.Any(a => a == "--no-backend");
     }
@@ -219,6 +220,7 @@ public static partial class BackendEconomyClient
             return envFile.Trim();
         }
 
+        if(SkyBattle3D.Mobile.MobilePlatform.OnlineEnabled) return ProjectSettings.GlobalizePath("user://mobile-account.cfg");
         return ProjectSettings.GlobalizePath(RequiresGoogleSignIn ? "user://google-account.cfg" : "user://account.cfg");
     }
 
@@ -239,11 +241,11 @@ public static partial class BackendEconomyClient
                 {
                     req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", PlayerToken);
                 }
-                req.Content = new StringContent(JsonSerializer.Serialize(new { callsign }, JsonOpts), Encoding.UTF8, "application/json");
+                req.Content = new StringContent(JsonSerializer.Serialize(new SessionPayload(callsign), AccountJson.Default.SessionPayload), Encoding.UTF8, "application/json");
                 using var resp = await Http.SendAsync(req, ct);
                 if (!resp.IsSuccessStatusCode) return null;
 
-                var sess = JsonSerializer.Deserialize<SessionWireDto>(await resp.Content.ReadAsStringAsync(ct), JsonOpts);
+                var sess = JsonSerializer.Deserialize(await resp.Content.ReadAsStringAsync(ct), AccountJson.Default.SessionWireDto);
                 if (sess == null) return null;
                 if (!string.IsNullOrWhiteSpace(sess.IssuedPlayerToken))
                 {
@@ -264,7 +266,7 @@ public static partial class BackendEconomyClient
                 using var resp = await Http.SendAsync(req, ct);
                 if (!resp.IsSuccessStatusCode) return null;
 
-                var state = JsonSerializer.Deserialize<HangarStateWireDto>(await resp.Content.ReadAsStringAsync(ct), JsonOpts);
+                var state = JsonSerializer.Deserialize(await resp.Content.ReadAsStringAsync(ct), AccountJson.Default.HangarStateWireDto);
                 if (state?.Player == null || state.Aircraft == null) return null;
 
                 var byClass = new Dictionary<AircraftClassId, HangarAircraftMeta>();

@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using SkyBattle3D.Combat;
 
 namespace SkyBattle3D.Rockets;
 
@@ -28,6 +29,7 @@ public sealed record RocketCatalog(int Version, RocketModel[] Rockets, AircraftW
 
     public (RocketModel Model, AircraftWeapon Weapon)? Resolve(int classId)
     {
+        if (HeavyAircraftTuning.UsesTitanclawProfile(classId)) classId = HeavyAircraftTuning.TitanclawClassId;
         var weapon = Weapons.FirstOrDefault(item => item.ClassId == classId);
         if (weapon == null) return null;
         var model = Rockets.FirstOrDefault(item => item.Enabled && item.Id == weapon.DefaultRocketId);

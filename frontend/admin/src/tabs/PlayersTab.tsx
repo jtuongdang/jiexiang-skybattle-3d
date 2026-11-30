@@ -3,11 +3,12 @@ import {
   AircraftCatalogRow,
   apiFetch,
   PlayerDetailResponse,
-  PlayerProfile
+  AdminPlayerSummary
 } from '../api';
 import { attachDialogLightDismissFallback } from '../a11yForms';
 import { useAdminRefresh } from '../commandData';
 import { DeviceAccessPanel } from './DeviceAccessPanel';
+import { EmailLoginPanel } from './EmailLoginPanel';
 
 const dateLabel = (value: string | null | undefined) => value
   ? new Date(value).toLocaleString('vi-VN')
@@ -15,7 +16,10 @@ const dateLabel = (value: string | null | undefined) => value
 
 export function PlayersTab({ active = true }: { active?: boolean }) {
   const [query, setQuery] = useState('');
-  const [players, setPlayers] = useState<PlayerProfile[]>([]);
+  const [appliedQuery, setAppliedQuery] = useState('');
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [players, setPlayers] = useState<AdminPlayerSummary[]>([]);
   const [catalog, setCatalog] = useState<AircraftCatalogRow[]>([]);
   const [detail, setDetail] = useState<PlayerDetailResponse | null>(null);
 
@@ -33,15 +37,22 @@ export function PlayersTab({ active = true }: { active?: boolean }) {
   const [banner, setBanner] = useState<{ ok: boolean; text: string } | null>(null);
 
   const revokeDialogRef = useRef<HTMLDialogElement | null>(null);
+  const playerRequest = useRef(0);
 
-  const searchPlayers = async (q: string) => {
-    const res = await apiFetch<{ items: PlayerProfile[] }>(`/api/admin/players?q=${encodeURIComponent(q)}`);
+  const searchPlayers = async (q = appliedQuery, requestedPage = page) => {
+    const request = ++playerRequest.current;
+    const params = new URLSearchParams({ q, page: String(requestedPage) });
+    const res = await apiFetch<{ items: AdminPlayerSummary[]; hasMore: boolean }>(`/api/admin/players?${params}`);
+    if (request !== playerRequest.current) return;
     setPlayers(res.items);
+    setHasMore(res.hasMore);
+    setAppliedQuery(q);
+    setPage(requestedPage);
   };
 
   useAdminRefresh(async () => {
     try {
-      await searchPlayers(query);
+      await searchPlayers();
       if (detail) await loadDetail(detail.player.playerId);
     } catch { /* The shared API error banner supplies details and retry. */ }
   }, active);
@@ -68,7 +79,7 @@ export function PlayersTab({ active = true }: { active?: boolean }) {
 
   const handleSearchSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    try { await searchPlayers(query); } catch { /* Shared API error banner. */ }
+    try { await searchPlayers(query.trim(), 1); } catch { /* Shared API error banner. */ }
   };
 
   const handleGrantSubmit = async (e: React.FormEvent) => {
@@ -86,7 +97,7 @@ export function PlayersTab({ active = true }: { active?: boolean }) {
       );
       setBanner({ ok: true, text: res.message });
       setGrantReason('');
-      await Promise.all([loadDetail(detail.player.playerId), searchPlayers(query)]);
+      await Promise.all([loadDetail(detail.player.playerId), searchPlayers()]);
     } catch (err) {
       setBanner({ ok: false, text: (err as Error).message });
     } finally {
@@ -109,7 +120,7 @@ export function PlayersTab({ active = true }: { active?: boolean }) {
       );
       setBanner({ ok: true, text: res.message });
       setCoinReason('');
-      await Promise.all([loadDetail(detail.player.playerId), searchPlayers(query)]);
+      await Promise.all([loadDetail(detail.player.playerId), searchPlayers()]);
     } catch (err) {
       setBanner({ ok: false, text: (err as Error).message });
     } finally {
@@ -136,7 +147,7 @@ export function PlayersTab({ active = true }: { active?: boolean }) {
       );
       setBanner({ ok: true, text: res.message });
       setRevokeReason('');
-      await Promise.all([loadDetail(detail.player.playerId), searchPlayers(query)]);
+      await Promise.all([loadDetail(detail.player.playerId), searchPlayers()]);
     } catch (err) {
       setBanner({ ok: false, text: (err as Error).message });
     } finally {
@@ -148,6 +159,7 @@ export function PlayersTab({ active = true }: { active?: boolean }) {
 
   return (
     <div className="panel-inner">
+      <EmailLoginPanel active={active} />
       <DeviceAccessPanel active={active} />
       {banner?.ok && (
         <div role="status" className={`alert-banner ${banner.ok ? 'alert-ok' : 'alert-err'}`}>
@@ -161,7 +173,7 @@ export function PlayersTab({ active = true }: { active?: boolean }) {
         <search>
           <form action="/api/admin/players" method="GET" onSubmit={handleSearchSubmit} className="btn-row">
             <div className="field" style={{ flex: '1 1 280px', marginBlockEnd: 0 }}>
-              <label htmlFor="player-search-q">Tìm theo tên phi công, email Google hoặc mã tài khoản</label>
+              <label htmlFor="player-search-q">Tìm theo tên phi công, email hoặc mã tài khoản</label>
               <input
                 type="search"
                 id="player-search-q"
@@ -182,17 +194,19 @@ export function PlayersTab({ active = true }: { active?: boolean }) {
         <div tabIndex={0} role="region" aria-labelledby="players-list-caption" className="table-wrapper" style={{ marginBlockStart: '1rem' }}>
           <table
             style={{
-              ['--label-2' as string]: '"Mã tài khoản"',
-              ['--label-3' as string]: '"Số dư xu"',
-              ['--label-4' as string]: '"Đang chọn"',
-              ['--label-5' as string]: '"Xem kho"'
+              ['--label-2' as string]: '"Quyền desktop"',
+              ['--label-3' as string]: '"Hoạt động gần nhất"',
+              ['--label-4' as string]: '"Số dư xu"',
+              ['--label-5' as string]: '"Đang chọn"',
+              ['--label-6' as string]: '"Xem hồ sơ"'
             }}
           >
             <caption id="players-list-caption">Danh sách tài khoản ({players.length})</caption>
             <thead>
               <tr>
-                <th scope="col">Callsign</th>
-                <th scope="col">Player ID</th>
+                <th scope="col">Tài khoản phi công</th>
+                <th scope="col">Quyền desktop</th>
+                <th scope="col">Hoạt động gần nhất</th>
                 <th scope="col">Ví Xu</th>
                 <th scope="col">Máy bay đang chọn</th>
                 <th scope="col">Chi tiết</th>
@@ -200,18 +214,20 @@ export function PlayersTab({ active = true }: { active?: boolean }) {
             </thead>
             <tbody>
               {players.length === 0 ? (
-                <tr>
-                  <th scope="row">Chưa có tài khoản</th>
-                  <td>—</td>
-                  <td>0 xu</td>
-                  <td>falcon_x</td>
-                  <td>—</td>
-                </tr>
+                <tr><td colSpan={6}>Chưa có tài khoản phù hợp.</td></tr>
               ) : (
                 players.map((p) => (
                   <tr key={p.playerId}>
-                    <th scope="row">{p.callsign || 'Chưa đặt tên'}</th>
-                    <td><code>{p.playerId}</code></td>
+                    <th scope="row">
+                      {p.callsign || 'Chưa đặt tên'}
+                      <div className="hint">{p.email ?? 'Chưa có email'}{p.authProvider && ` · ${p.authProvider === 'EmailOtp' ? 'Email OTP' : 'Google'}`}</div>
+                      <code>{p.playerId}</code>
+                    </th>
+                    <td>
+                      <div>{p.desktopApproved} đã duyệt · {p.desktopPending} chờ</div>
+                      {p.desktopBlocked > 0 && <div className="hint">{p.desktopBlocked} bị chặn</div>}
+                    </td>
+                    <td><time dateTime={p.lastSeenAtUtc}>{dateLabel(p.lastSeenAtUtc)}</time></td>
                     <td>{p.coinBalance} xu</td>
                     <td><code>{p.selectedAircraftCode}</code></td>
                     <td>
@@ -229,6 +245,13 @@ export function PlayersTab({ active = true }: { active?: boolean }) {
             </tbody>
           </table>
         </div>
+        {(page > 1 || hasMore) && <div className="btn-row">
+          <button type="button" className="btn" disabled={page === 1}
+            onClick={() => void searchPlayers(appliedQuery, page - 1).catch(() => {})}>Trang trước</button>
+          <span>Trang {page}</span>
+          <button type="button" className="btn" disabled={!hasMore}
+            onClick={() => void searchPlayers(appliedQuery, page + 1).catch(() => {})}>Trang sau</button>
+        </div>}
       </section>
 
       {/* Player Inventory, Grant/Revoke & Wallet Ledger */}
@@ -242,9 +265,9 @@ export function PlayersTab({ active = true }: { active?: boolean }) {
               <strong>Tài khoản</strong>
               {detail.googleProfile ? (
                 <>
-                  <span>{detail.googleProfile.googleName || 'Google'}</span>
+                  <span>{detail.googleProfile.googleName || 'Phi công'}</span>
                   <span>{detail.googleProfile.email || 'Chưa có email'}</span>
-                  <span className="badge badge-info">Google · {detail.googleProfile.emailVerified ? 'Email đã xác minh' : 'Email chưa xác minh'}</span>
+                  <span className="badge badge-info">{detail.googleProfile.authProvider === 'EmailOtp' ? 'Email OTP' : 'Google'} · {detail.googleProfile.emailVerified ? 'Email đã xác minh' : 'Email chưa xác minh'}</span>
                 </>
               ) : <span className="hint">Tài khoản cũ chưa đăng nhập bằng Google</span>}
             </div>

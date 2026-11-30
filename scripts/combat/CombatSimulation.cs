@@ -230,7 +230,7 @@ public partial class CombatSimulation : Node
         if (!WeaponsEnabled || IsPositionWeaponsSuppressed(source, source.CombatPosition)) return;
 
         TitanclawAbilitySpec spec = TitanclawDefinition.Ability(ability);
-        var space = GetViewport().World3D.DirectSpaceState;
+        var space = GetViewport().FindWorld3D().DirectSpaceState;
         foreach (ICombatActor target in _actors.Values)
         {
             if (target.TeamId == source.TeamId || !target.CombatState.IsAlive ||
@@ -336,7 +336,8 @@ public partial class CombatSimulation : Node
 
         _gunBarrelToggle = !_gunBarrelToggle;
         float sideSign = _gunBarrelToggle ? 1.0f : -1.0f;
-        Vector3 muzzlePos = shooter.CombatPosition + forward * (st.Titanclaw != null ? 11.8f : 4.4f) + right * (sideSign * 1.15f) - up * 0.15f;
+        float muzzleDepth = st.Titanclaw != null ? -st.SpecOverride?.TrainingLaser?.MuzzleOffset.Z ?? 11.8f : 4.4f;
+        Vector3 muzzlePos = shooter.CombatPosition + forward * muzzleDepth + right * (sideSign * 1.15f) - up * 0.15f;
         Vector3 bulletVel = forward * Config.GunMuzzleSpeed;
 
         BulletInstance bullet = new()
@@ -433,7 +434,9 @@ public partial class CombatSimulation : Node
 
         Basis b = shooter.CombatBasis.Orthonormalized();
         Vector3 forward = (-b.Z).Normalized();
-        Vector3 launchPos = shooter.CombatPosition + forward * (st.AircraftClass == AircraftClassId.Colossus ? 350 : st.Titanclaw != null ? 11.8f : 3.8f) - b.Y.Normalized() * 0.65f;
+        float launchDepth = st.AircraftClass == AircraftClassId.Colossus ? 350f
+            : st.Titanclaw != null ? -st.SpecOverride?.TrainingLaser?.MuzzleOffset.Z ?? 11.8f : 3.8f;
+        Vector3 launchPos = shooter.CombatPosition + forward * launchDepth - b.Y.Normalized() * 0.65f;
 
         MissileInstance missile = new()
         {

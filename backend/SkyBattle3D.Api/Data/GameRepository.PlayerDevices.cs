@@ -7,7 +7,7 @@ namespace SkyBattle3D.Api.Data;
 
 public sealed record PlayerDeviceRegistration(string? DeviceCode, string? DeviceProof, string? Platform)
 {
-    public bool IsValid => IsHash(DeviceCode) && IsHash(DeviceProof) && Platform is "Windows" or "macOS" or "Linux" or "Other";
+    public bool IsValid => IsHash(DeviceCode) && IsHash(DeviceProof) && Platform is "Windows" or "macOS" or "Linux" or "iOS" or "Other";
 
     private static bool IsHash(string? value)
         => value?.Length == 64 && value.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
@@ -16,12 +16,92 @@ public sealed record PlayerDeviceRegistration(string? DeviceCode, string? Device
 public sealed record PlayerDeviceStatus(string DeviceCode, string Platform, string Status, string RequestedAtUtc,
     string SessionExpiresAtUtc, string AccessId);
 public sealed record DeviceAccessReview(string? Status, string? ExpectedStatus, string? Reason);
+public sealed record DesktopDevicePolicy(bool Enabled, string? UpdatedAtUtc, string? UpdatedBy);
+public sealed record DesktopDevicePolicyUpdate(bool? Enabled);
 public sealed record AdminDeviceAccess(string Id, string PlayerId, string Callsign, string Email, string DeviceCode,
     string Platform, string Status, string RequestedAtUtc, string LastSeenAtUtc,
     string? ReviewedAtUtc, string? ReviewedBy, string? ReviewReason, bool EmailCurrent);
 
 public sealed partial class GameRepository
 {
+    private const string DesktopAutoReviewer = "DesktopAutoApproval";
+
+    public async Task<DesktopDevicePolicy> GetDesktopDevicePolicyAsync(CancellationToken ct)
+    {
+        await using var conn = await _db.OpenConnectionAsync(ct);
+        return await ReadDesktopDevicePolicyAsync(conn, null, ct);
+    }
+
+    private async Task<DesktopDevicePolicy> ReadDesktopDevicePolicyAsync(DbConnection conn, DbTransaction? tx, CancellationToken ct)
+    {
+        await using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = $"SELECT DesktopAutoApproval, UpdatedAtUtc, UpdatedBy FROM {_db.T("player_access_policy")} WHERE Id = 1;";
+        await using var row = await cmd.ExecuteReaderAsync(ct);
+        if (!await row.ReadAsync(ct)) return new(false, null, null);
+        return new(Convert.ToBoolean(row.GetValue(0)), row.IsDBNull(1) ? null : row.GetString(1),
+            row.IsDBNull(2) ? null : row.GetString(2));
+    }
+
+    public async Task<DesktopDevicePolicy> UpdateDesktopDevicePolicyAsync(
+        bool enabled, string admin, string ipAddress, CancellationToken ct)
+    {
+        await using var conn = await _db.OpenConnectionAsync(ct);
+        await using var tx = await conn.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        await using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = $"""
+            UPDATE {_db.T("player_access_policy")} SET DesktopAutoApproval = @enabled, UpdatedAtUtc = @now, UpdatedBy = @admin
+            WHERE Id = 1 AND DesktopAutoApproval <> @enabled;
+            """;
+        P(cmd, "@enabled", enabled ? 1 : 0);
+        P(cmd, "@now", DateTime.UtcNow.ToString("O"));
+        P(cmd, "@admin", admin);
+        if (await cmd.ExecuteNonQueryAsync(ct) == 1)
+        {
+            string message = enabled ? "Bật duyệt tự động cho desktop" : "Tắt duyệt tự động cho desktop";
+            await WriteAdminAuditAsync(conn, tx, admin, "UpdateDesktopAutoApproval", "PlayerAccessPolicy",
+                "desktop", message, true, message, new { enabled }, ipAddress, ct);
+        }
+        var policy = await ReadDesktopDevicePolicyAsync(conn, tx, ct);
+        await tx.CommitAsync(ct);
+        return policy;
+    }
+
+    private async Task<bool> TryAutoApproveDesktopAsync(DbConnection conn, DbTransaction tx,
+        string playerId, string email, string sessionHash, string nowUtc, CancellationToken ct)
+    {
+        string devices = _db.T("player_devices");
+        await using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = $"""
+            UPDATE {devices}
+            SET Status = 'Approved', ReviewedAtUtc = @now, ReviewedBy = @reviewer, ReviewReason = @reason
+            WHERE PlayerId = @pid AND SessionHash = @session AND Email = @email AND SessionExpiresAtUtc > @now
+                AND Platform IN ('Windows', 'macOS', 'Linux') AND Status = 'Pending'
+                AND EXISTS (SELECT 1 FROM {_db.T("player_access_policy")} WHERE Id = 1 AND DesktopAutoApproval = 1)
+                AND EXISTS (SELECT 1 FROM {_db.T("player_google")} g WHERE g.PlayerId = @pid
+                    AND LOWER(g.Email) = @email AND g.EmailVerified = 1 AND g.GoogleSubject NOT LIKE 'emailotp:%')
+                AND NOT EXISTS (
+                    SELECT 1 FROM {devices} history
+                    WHERE history.PlayerId = @pid AND history.Platform IN ('Windows', 'macOS', 'Linux')
+                        AND history.Status IN ('Rejected', 'Revoked')
+                )
+                AND NOT EXISTS (
+                    SELECT 1 FROM {devices} currentDevice JOIN {devices} other ON other.DeviceCode = currentDevice.DeviceCode
+                    WHERE currentDevice.SessionHash = @session AND other.PlayerId <> @pid
+                );
+            """;
+        const string reason = "Google đã xác minh email. Thiết bị riêng và tài khoản không có lịch sử bị chặn trên desktop.";
+        P(cmd, "@pid", playerId);
+        P(cmd, "@session", sessionHash);
+        P(cmd, "@email", email.Trim().ToLowerInvariant());
+        P(cmd, "@now", nowUtc);
+        P(cmd, "@reviewer", DesktopAutoReviewer);
+        P(cmd, "@reason", reason);
+        return await cmd.ExecuteNonQueryAsync(ct) == 1;
+    }
+
     private async Task RegisterDeviceSessionAsync(DbConnection conn, DbTransaction tx, string playerId,
         string email, PlayerDeviceRegistration device, string token, string nowUtc, string expiresUtc, CancellationToken ct)
     {

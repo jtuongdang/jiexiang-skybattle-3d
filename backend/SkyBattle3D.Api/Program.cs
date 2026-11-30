@@ -41,6 +41,9 @@ builder.Services.AddSingleton<AdminAuthService>();
 builder.Services.AddSingleton<ServerOperationsService>();
 builder.Services.AddSingleton<PlayerAuthSettings>();
 builder.Services.AddSingleton<PlayerJoinTickets>();
+builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
+builder.Services.AddSingleton<ILoginEmailSender,SmtpLoginEmailSender>();
+builder.Services.AddSingleton<EmailOtpService>();
 builder.Services.AddHttpClient<GooglePlayerAuth>(client => client.Timeout = TimeSpan.FromSeconds(10))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
@@ -48,10 +51,18 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("player-email", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions
+        { PermitLimit=12,Window=TimeSpan.FromMinutes(10),QueueLimit=0,AutoReplenishment=true }));
     options.AddPolicy("player-google", context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions
         {
             PermitLimit = 24, Window = TimeSpan.FromMinutes(1), QueueLimit = 0, AutoReplenishment = true
+        }));
+    options.AddPolicy("admin-login", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 5, Window = TimeSpan.FromMinutes(5), QueueLimit = 0, AutoReplenishment = true
         }));
 });
 
@@ -80,6 +91,17 @@ if (migrateOnly)
 
 // Serve static assets (including built React SPA under wwwroot/admin)
 app.UseForwardedHeaders();
+app.Use(async (context, next) =>
+{
+    var path = context.Request.Path;
+    if ((path.StartsWithSegments("/admin") || path.StartsWithSegments("/api/admin")) &&
+        (context.Connection.RemoteIpAddress is not { } address || !System.Net.IPAddress.IsLoopback(address)))
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        return;
+    }
+    await next();
+});
 app.UseRateLimiter();
 app.UseDefaultFiles();
 app.UseStaticFiles();
@@ -314,7 +336,7 @@ app.MapPost("/api/admin/auth/login", async (
         token = login.Value.SessionToken,
         user = login.Value.User
     });
-});
+}).RequireRateLimiting("admin-login");
 
 var adminGroup = app.MapGroup("/api/admin")
     .AddEndpointFilter(async (efiContext, next) =>
@@ -361,6 +383,13 @@ adminGroup.MapPost("/auth/logout", async (
     await repo.RecordAuditAsync(admin, "AdminLogout", "Session", admin, "Đăng xuất", true, "Đã đăng xuất.", null, ClientIp(ctx), ct);
     return Results.Ok(new { ok = true });
 });
+
+adminGroup.MapGet("/email-login/status",(EmailOtpService otp,IConfiguration config)=>Results.Ok(new
+{
+    configured=otp.Configured,senderAddress=config["EmailLogin:FromAddress"]??"",
+    expiresInSeconds=EmailOtpService.LifetimeSeconds,resendAfterSeconds=EmailOtpService.ResendSeconds,
+    maxAttempts=EmailOtpService.MaxAttempts
+}));
 
 // Phase 1.2: Dashboard Telemetry
 adminGroup.MapGet("/dashboard", async (
@@ -539,10 +568,13 @@ adminGroup.MapPut("/economy/rewards", async (
     return ok ? Results.Ok(new { ok = true, message }) : Results.BadRequest(new { ok = false, message });
 });
 
-adminGroup.MapGet("/players", async (string? q, int? limit, GameRepository repo, CancellationToken ct) =>
+adminGroup.MapGet("/players", async (string? q, int? limit, int? page, HttpContext ctx, GameRepository repo, CancellationToken ct) =>
 {
-    var items = await repo.SearchPlayersAsync(q, limit ?? 50, ct);
-    return Results.Ok(new { items });
+    ctx.Response.Headers.CacheControl = "no-store";
+    int pageSize = Math.Clamp(limit ?? 50, 1, 200);
+    int pageNumber = Math.Clamp(page ?? 1, 1, 10000);
+    var items = await repo.SearchPlayersAsync(q, pageSize, ct, pageNumber);
+    return Results.Ok(new { items = items.Take(pageSize), hasMore = pageNumber < 10000 && items.Count > pageSize });
 });
 
 adminGroup.MapGet("/device-access", async (string? q, string? status, int? page, HttpContext ctx, GameRepository repo, CancellationToken ct) =>
@@ -553,6 +585,21 @@ adminGroup.MapGet("/device-access", async (string? q, string? status, int? page,
     int pageNumber = Math.Clamp(page ?? 1, 1, 10000);
     var rows = await repo.ListDeviceAccessAsync(q, status, null, ct, pageNumber);
     return Results.Ok(new { items = rows.Take(50), hasMore = rows.Count > 50 });
+});
+
+adminGroup.MapGet("/device-access/desktop-policy", async (HttpContext ctx, GameRepository repo, CancellationToken ct) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    return Results.Ok(await repo.GetDesktopDevicePolicyAsync(ct));
+});
+
+adminGroup.MapPut("/device-access/desktop-policy", async (
+    DesktopDevicePolicyUpdate update, HttpContext ctx, GameRepository repo, CancellationToken ct) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    if (update.Enabled is not bool enabled)
+        return Results.BadRequest(new { message = "Hãy chọn bật hoặc tắt duyệt tự động." });
+    return Results.Ok(await repo.UpdateDesktopDevicePolicyAsync(enabled, CurrentAdmin(ctx), ClientIp(ctx), ct));
 });
 
 adminGroup.MapPut("/device-access/{id}", async (

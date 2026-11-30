@@ -65,7 +65,7 @@ public sealed partial class GameRepository
             WHERE (p.TokenHash = @th AND g.PlayerId IS NULL AND @legacy = 1)
                 OR (d.SessionExpiresAtUtc > @now AND d.Email = LOWER(g.Email) AND g.EmailVerified = 1
                     AND (d.Status = 'Approved' OR @review = 1)
-                    AND (g.LastCallsignAtUtc IS NOT NULL OR @unnamed = 1));";
+                    AND (p.Callsign <> '' OR @unnamed = 1));";
         P(cmd, "@th", tokenAlreadyHashed ? rawToken : AdminAuthService.Sha256Hex(rawToken));
         P(cmd, "@now", DateTime.UtcNow.ToString("O"));
         P(cmd, "@legacy", _playerAuth.AllowLegacySessions ? 1 : 0);
@@ -864,34 +864,47 @@ public sealed partial class GameRepository
         return (true, "Đã cập nhật mức thưởng xu trận Domination.");
     }
 
-    public async Task<IReadOnlyList<PlayerProfileDto>> SearchPlayersAsync(string? query, int limit = 50, CancellationToken ct = default)
+    public async Task<IReadOnlyList<AdminPlayerSummary>> SearchPlayersAsync(
+        string? query, int limit = 50, CancellationToken ct = default, int page = 1)
     {
         int safeLimit = Math.Clamp(limit, 1, 200);
         string q = (query ?? string.Empty).Trim();
+        if (q.Length > 320) q = q[..320];
         await using DbConnection conn = await _db.OpenConnectionAsync(ct);
         await using DbCommand cmd = conn.CreateCommand();
 
-        if (string.IsNullOrEmpty(q))
-        {
-            cmd.CommandText = SelectTopSql(safeLimit,
-                $"PlayerId, Callsign, CoinBalance, SelectedAircraftCode, CreatedAtUtc, LastSeenAtUtc FROM {_db.T("players")} ORDER BY LastSeenAtUtc DESC");
-        }
-        else
-        {
-            cmd.CommandText = SelectTopSql(safeLimit,
-                $@"p.PlayerId, p.Callsign, p.CoinBalance, p.SelectedAircraftCode, p.CreatedAtUtc, p.LastSeenAtUtc
-                  FROM {_db.T("players")} p LEFT JOIN {_db.T("player_google")} g ON g.PlayerId = p.PlayerId
-                  WHERE p.Callsign LIKE @q OR p.PlayerId LIKE @q OR g.Email LIKE @q OR g.GoogleName LIKE @q
-                  ORDER BY p.LastSeenAtUtc DESC");
-            P(cmd, "@q", $"%{q}%");
-        }
+        string paging = _db.Options.Provider == DatabaseProviderKind.SqlServer
+            ? "OFFSET @offset ROWS FETCH NEXT @take ROWS ONLY" : "LIMIT @take OFFSET @offset";
+        string devices = _db.T("player_devices");
+        const string desktop = "d.Platform IN ('Windows', 'macOS', 'Linux')";
+        cmd.CommandText = $"""
+            SELECT p.PlayerId, p.Callsign, p.CoinBalance, p.SelectedAircraftCode, p.CreatedAtUtc, p.LastSeenAtUtc,
+                g.Email, CASE WHEN g.GoogleSubject LIKE 'emailotp:%' THEN 'EmailOtp'
+                              WHEN g.GoogleSubject IS NOT NULL THEN 'Google' ELSE NULL END,
+                (SELECT COUNT(*) FROM {devices} d WHERE d.PlayerId=p.PlayerId AND d.Email=LOWER(g.Email)
+                    AND g.EmailVerified=1 AND {desktop} AND d.Status='Approved'),
+                (SELECT COUNT(*) FROM {devices} d WHERE d.PlayerId=p.PlayerId AND d.Email=LOWER(g.Email)
+                    AND {desktop} AND d.Status='Pending'),
+                (SELECT COUNT(*) FROM {devices} d WHERE d.PlayerId=p.PlayerId
+                    AND {desktop} AND d.Status IN ('Rejected', 'Revoked'))
+            FROM {_db.T("players")} p LEFT JOIN {_db.T("player_google")} g ON g.PlayerId = p.PlayerId
+            WHERE @query='' OR p.Callsign LIKE @pattern OR p.PlayerId LIKE @pattern
+                OR g.Email LIKE @pattern OR g.GoogleName LIKE @pattern
+            ORDER BY p.LastSeenAtUtc DESC, p.PlayerId {paging};
+            """;
+        P(cmd, "@query", q);
+        P(cmd, "@pattern", $"%{q}%");
+        P(cmd, "@offset", (Math.Clamp(page, 1, 10000) - 1) * safeLimit);
+        P(cmd, "@take", safeLimit + 1);
 
-        var list = new List<PlayerProfileDto>();
+        var list = new List<AdminPlayerSummary>();
         await using DbDataReader r = await cmd.ExecuteReaderAsync(ct);
         while (await r.ReadAsync(ct))
         {
-            list.Add(new PlayerProfileDto(
-                r.GetString(0), r.GetString(1), r.GetInt32(2), r.GetString(3), r.GetString(4), r.GetString(5)));
+            list.Add(new AdminPlayerSummary(r.GetString(0), r.GetString(1), r.GetInt32(2), r.GetString(3),
+                r.GetString(4), r.GetString(5), r.IsDBNull(6) ? null : r.GetString(6),
+                r.IsDBNull(7) ? null : r.GetString(7), Convert.ToInt32(r.GetValue(8)),
+                Convert.ToInt32(r.GetValue(9)), Convert.ToInt32(r.GetValue(10))));
         }
         return list;
     }
@@ -1205,7 +1218,8 @@ public sealed partial class GameRepository
         var result = new List<StatsVersionFullDto>(headers.Count);
         foreach (var h in headers)
         {
-            var items = await ReadStatsItemsInternalAsync(conn, null, h.VersionNumber, ct);
+            var items = await ReadStatsItemsInternalAsync(conn, null, h.VersionNumber, ct,
+                applySharedProfile: h.IsActivePublished || h.Status == "Draft");
             result.Add(new StatsVersionFullDto(h, items));
         }
         return result;
@@ -1222,7 +1236,9 @@ public sealed partial class GameRepository
             return (false, $"Bản nháp phải chứa đầy đủ thông số mô phỏng của cả {expectedCount} máy bay trong danh mục.", null);
         }
 
-        foreach (var item in req.Items)
+        var draftItems = req.Items.ToList();
+        AircraftSeedCatalog.ApplyTitanclawProfile(draftItems);
+        foreach (var item in draftItems)
         {
             string? err = AircraftSeedCatalog.ValidateSimulationStats(item);
             if (err != null) return (false, err, null);
@@ -1248,7 +1264,7 @@ public sealed partial class GameRepository
         // An older admin client may save a draft without the laser fields.
         var savedLaser = new Dictionary<string, AircraftLaserStatsDto>();
         var savedHeavy = new Dictionary<string, HeavyAircraftTuning>();
-        if (req.Items.Any(item => item.Laser == null || item.Heavy == null))
+        if (draftItems.Any(item => item.Laser == null || item.Heavy == null))
         {
             int sourceVersion = draftVer != 0 ? draftVer : await GetActivePublishedVersionNumberInternalAsync(conn, tx, ct);
             foreach (var item in await ReadStatsItemsInternalAsync(conn, tx, sourceVersion, ct))
@@ -1306,7 +1322,7 @@ public sealed partial class GameRepository
             await delItems.ExecuteNonQueryAsync(ct);
         }
 
-        foreach (var item in req.Items.OrderBy(i => i.ClassId))
+        foreach (var item in draftItems.OrderBy(i => i.ClassId))
         {
             var laser = item.Laser ?? savedLaser.GetValueOrDefault(item.AircraftCode);
             await DatabaseMigrator.InsertStatsItemAsync(_db, conn, tx, draftVer, item with { Laser = laser, Heavy = item.Heavy ?? savedHeavy.GetValueOrDefault(item.AircraftCode) }, ct);
@@ -1668,7 +1684,8 @@ public sealed partial class GameRepository
             }
         }
         if (header == null) return null;
-        var items = await ReadStatsItemsInternalAsync(conn, tx, versionNumber, ct);
+        var items = await ReadStatsItemsInternalAsync(conn, tx, versionNumber, ct,
+            applySharedProfile: header.IsActivePublished || header.Status == "Draft");
         return new StatsVersionFullDto(header, items);
     }
 
@@ -1715,7 +1732,8 @@ public sealed partial class GameRepository
         DbConnection conn,
         DbTransaction? tx,
         int versionNumber,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool applySharedProfile = true)
     {
         await using DbCommand cmd = conn.CreateCommand();
         cmd.Transaction = tx;
@@ -1770,6 +1788,7 @@ public sealed partial class GameRepository
                 r.IsDBNull(30) ? HeavyAircraftTuning.DefaultFor(r.GetInt32(1))
                     : JsonSerializer.Deserialize<HeavyAircraftTuning>(r.GetString(30), HeavyAircraftTuning.JsonOptions)));
         }
+        if (applySharedProfile) AircraftSeedCatalog.ApplyTitanclawProfile(items);
         return items;
     }
 

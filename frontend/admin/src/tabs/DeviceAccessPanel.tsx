@@ -27,12 +27,14 @@ const badge: Record<Status, string> = {
 };
 const date = (iso: string) => new Date(iso).toLocaleString('vi-VN');
 type Review = { entry: Entry; status: keyof typeof actionLabels };
+interface DesktopPolicy { enabled: boolean; updatedAtUtc: string | null; updatedBy: string | null }
+const desktopPolicyPath = '/api/admin/device-access/desktop-policy';
 
 export function DeviceAccessPanel({ active }: { active: boolean }) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
-  const [status, setStatus] = useState<Status | ''>('Pending');
+  const [status, setStatus] = useState<Status | ''>('');
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -40,7 +42,10 @@ export function DeviceAccessPanel({ active }: { active: boolean }) {
   const [review, setReview] = useState<Review | null>(null);
   const [reason, setReason] = useState('');
   const [notice, setNotice] = useState('');
+  const [policy, setPolicy] = useState<DesktopPolicy | null>(null);
+  const [savingPolicy, setSavingPolicy] = useState(false);
   const sequence = useRef(0);
+  const policySequence = useRef(0);
   const dialog = useRef<HTMLDialogElement>(null);
 
   const load = async (signal?: AbortSignal) => {
@@ -64,7 +69,35 @@ export function DeviceAccessPanel({ active }: { active: boolean }) {
     void load(request.signal);
     return () => request.abort();
   }, [active, query, status, page]);
-  useAdminRefresh(() => load(), active);
+  const loadPolicy = async (signal?: AbortSignal) => {
+    const request = ++policySequence.current;
+    try {
+      const next = await apiFetch<DesktopPolicy>(desktopPolicyPath, { signal });
+      if (request === policySequence.current) setPolicy(next);
+    } catch { /* The shared API banner displays the request error. */ }
+  };
+
+  useEffect(() => {
+    if (!active) return;
+    const request = new AbortController();
+    void loadPolicy(request.signal);
+    return () => request.abort();
+  }, [active]);
+  useAdminRefresh(async () => { await Promise.all([load(), loadPolicy()]); }, active);
+
+  const changePolicy = async (enabled: boolean) => {
+    setSavingPolicy(true);
+    setNotice('');
+    try {
+      const next = await apiFetch<DesktopPolicy>(desktopPolicyPath, {
+        method: 'PUT', body: JSON.stringify({ enabled })
+      });
+      ++policySequence.current;
+      setPolicy(next);
+      setNotice(enabled ? 'Đã bật duyệt tự động cho desktop.' : 'Đã tắt duyệt tự động cho desktop.');
+    } catch { /* The shared API banner displays the request error. */ }
+    finally { setSavingPolicy(false); }
+  };
 
   useEffect(() => {
     if (review && !dialog.current?.open) dialog.current?.showModal();
@@ -94,6 +127,17 @@ export function DeviceAccessPanel({ active }: { active: boolean }) {
 
   return <section className="card" aria-labelledby="device-access-heading">
     <h2 id="device-access-heading">Duyệt thiết bị chơi game</h2>
+    <div className="field">
+      <label className="checkbox-row">
+        <input type="checkbox" checked={policy?.enabled ?? false} disabled={policy === null || savingPolicy}
+          onChange={event => void changePolicy(event.currentTarget.checked)} />
+        Duyệt tự động desktop
+      </label>
+      <p className="hint">Áp dụng khi đăng nhập Google bằng email đã xác minh trên Windows, macOS hoặc Linux. Thiết bị từng gắn với tài khoản khác và tài khoản có thiết bị desktop bị từ chối hoặc thu hồi sẽ chờ admin duyệt.</p>
+      {policy?.updatedAtUtc && <p className="hint">
+        Cập nhật bởi {policy.updatedBy} · <time dateTime={policy.updatedAtUtc}>{date(policy.updatedAtUtc)}</time>
+      </p>}
+    </div>
     <p className="hint">Mỗi dòng là quyền của một email trên một máy. Lọc theo mã thiết bị để xem các email dùng chung máy.</p>
     <form className="btn-row" role="search" onSubmit={event => {
       event.preventDefault();
@@ -115,7 +159,7 @@ export function DeviceAccessPanel({ active }: { active: boolean }) {
     {notice && <p role="status" className="alert-banner alert-ok">{notice}</p>}
     <div className="table-wrapper" role="region" aria-label="Danh sách quyền theo thiết bị" tabIndex={0} aria-busy={loading}>
       <table>
-        <thead><tr><th>Email Google</th><th>Thiết bị</th><th>Trạng thái</th><th>Yêu cầu / gần nhất</th><th>Đã xử lý</th><th>Thao tác</th></tr></thead>
+        <thead><tr><th>Email tài khoản</th><th>Thiết bị</th><th>Trạng thái</th><th>Yêu cầu / gần nhất</th><th>Đã xử lý</th><th>Thao tác</th></tr></thead>
         <tbody>
           {entries.length === 0 && <tr><td colSpan={6}>{loading ? 'Đang tải…' : 'Chưa có yêu cầu phù hợp.'}</td></tr>}
           {entries.map(entry => <tr key={entry.id}>
@@ -133,7 +177,8 @@ export function DeviceAccessPanel({ active }: { active: boolean }) {
               {!entry.emailCurrent && <div className="hint">Email cũ</div>}</td>
             <td><time dateTime={entry.requestedAtUtc}>{date(entry.requestedAtUtc)}</time><br />
               <time className="hint" dateTime={entry.lastSeenAtUtc}>{date(entry.lastSeenAtUtc)}</time></td>
-            <td>{entry.reviewedBy || '—'}{entry.reviewedAtUtc && <> · <time dateTime={entry.reviewedAtUtc}>{date(entry.reviewedAtUtc)}</time></>}
+            <td>{entry.reviewedBy === 'DesktopAutoApproval' ? 'Tự động · Google' : entry.reviewedBy || '—'}
+              {entry.reviewedAtUtc && <> · <time dateTime={entry.reviewedAtUtc}>{date(entry.reviewedAtUtc)}</time></>}
               {entry.reviewReason && <div className="hint" title={entry.reviewReason}>{entry.reviewReason.slice(0, 42)}</div>}</td>
             <td><div className="btn-row">
               {entry.status !== 'Approved' && entry.emailCurrent && <button className="btn btn-primary" onClick={() => openReview(entry, 'Approved')}>Duyệt</button>}

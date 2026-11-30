@@ -10,6 +10,9 @@ namespace SkyBattle3D.Mobile;
 /// <summary>The offline iPhone prototype is an explicit export feature; desktop login stays unchanged.</summary>
 public static class MobilePlatform
 {
+    public static bool OnlineEnabled => IsPlaytest &&
+        (ProjectSettings.GetSetting("skybattle/mobile/online_enabled",false).AsBool() ||
+         (OS.HasFeature("editor") && OS.GetCmdlineUserArgs().Contains("--mobile-online")));
     public static bool IsPlaytest => OS.HasFeature("mobile_playtest") ||
         (OS.HasFeature("editor") && OS.GetCmdlineUserArgs().Contains("--mobile-playtest"));
 }

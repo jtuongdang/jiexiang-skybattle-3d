@@ -8,6 +8,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using Godot;
@@ -16,7 +17,7 @@ using RandomNumberGenerator = System.Security.Cryptography.RandomNumberGenerator
 namespace SkyBattle3D.Network;
 
 internal sealed record GooglePilotProfile(string Email, bool EmailVerified, string GoogleName,
-    string LastSignInAtUtc, string? LastCallsignAtUtc, string? NextCallsignChangeAtUtc);
+    string LastSignInAtUtc, string? LastCallsignAtUtc, string? NextCallsignChangeAtUtc, string AuthProvider="Google");
 internal sealed record ProfilePlayer(string PlayerId, string Callsign, int CoinBalance, string SelectedAircraftCode);
 internal sealed record PilotDeviceStatus(string DeviceCode, string Platform, string Status, string? AccessId);
 internal sealed record SignedInPilot(ProfilePlayer Player, GooglePilotProfile Google, string SessionExpiresAtUtc,
@@ -38,16 +39,40 @@ public static partial class BackendEconomyClient
     private sealed record CallsignReply(string Message, SignedInPilot? Profile);
     private sealed record ErrorReply(string Message);
     private sealed record JoinTicketReply(string Ticket);
+    private sealed record GoogleStartPayload(int Port,string State,string CodeChallenge);
+    private sealed record GoogleExchangePayload(int Port,string Code,string CodeVerifier,PilotDeviceIdentity Device);
+    private sealed record CallsignPayload(string Callsign);
+    private sealed record SessionPayload(string Callsign);
+
+    [JsonSourceGenerationOptions(PropertyNamingPolicy=JsonKnownNamingPolicy.CamelCase,PropertyNameCaseInsensitive=true)]
+    [JsonSerializable(typeof(GoogleStartReply))]
+    [JsonSerializable(typeof(GoogleExchangeReply))]
+    [JsonSerializable(typeof(CallsignReply))]
+    [JsonSerializable(typeof(ErrorReply))]
+    [JsonSerializable(typeof(JoinTicketReply))]
+    [JsonSerializable(typeof(SignedInPilot))]
+    [JsonSerializable(typeof(GoogleStartPayload))]
+    [JsonSerializable(typeof(GoogleExchangePayload))]
+    [JsonSerializable(typeof(CallsignPayload))]
+    [JsonSerializable(typeof(SessionPayload))]
+    [JsonSerializable(typeof(SessionWireDto))]
+    [JsonSerializable(typeof(HangarStateWireDto))]
+    [JsonSerializable(typeof(EmailLoginReply))]
+    [JsonSerializable(typeof(EmailStartPayload))]
+    [JsonSerializable(typeof(EmailVerifyPayload))]
+    private partial class AccountJson : JsonSerializerContext { }
 
 
     internal static bool RequiresGoogleSignIn =>
+        !OS.HasFeature("offline_preview") &&
         !(OS.HasFeature("editor") && (DisplayServer.GetName() == "headless" ||
             OS.GetCmdlineUserArgs().Contains("--dev-player-session")));
 
     internal static async Task<(string? Ticket, string Message)> GetJoinTicketAsync(CancellationToken ct)
     {
         EnsureAccountLoaded();
-        if (string.IsNullOrWhiteSpace(PlayerToken)) return (null, "Hãy đăng nhập Google trước khi vào trận.");
+        if (string.IsNullOrWhiteSpace(PlayerToken)) return (null, SkyBattle3D.Mobile.MobilePlatform.OnlineEnabled
+            ? "Hãy đăng nhập bằng email trước khi vào trận." : "Hãy đăng nhập Google trước khi vào trận.");
         try
         {
             using var response = await SendAccountRequestAsync(HttpMethod.Post, "/api/player/auth/join-ticket", null, PlayerToken, ct);
@@ -56,7 +81,7 @@ public static partial class BackendEconomyClient
                 var error = await ReadAccountErrorAsync(response, ct);
                 return (null, error.Message);
             }
-            var reply = JsonSerializer.Deserialize<JoinTicketReply>(await response.Content.ReadAsStringAsync(ct), JsonOpts);
+            var reply = JsonSerializer.Deserialize(await response.Content.ReadAsStringAsync(ct), AccountJson.Default.JoinTicketReply);
             return reply?.Ticket?.StartsWith("join_", StringComparison.Ordinal) == true
                 ? (reply.Ticket, "") : (null, "Chưa nhận được quyền vào trận. Hãy thử lại.");
         }
@@ -75,7 +100,7 @@ public static partial class BackendEconomyClient
             using HttpResponseMessage response = await SendAccountRequestAsync(
                 HttpMethod.Get, "/api/player/profile", null, PlayerToken, ct);
             if (!response.IsSuccessStatusCode) return await ReadAccountErrorAsync(response, ct);
-            var profile = JsonSerializer.Deserialize<SignedInPilot>(await response.Content.ReadAsStringAsync(ct), JsonOpts);
+            var profile = JsonSerializer.Deserialize(await response.Content.ReadAsStringAsync(ct), AccountJson.Default.SignedInPilot);
             return new(profile, profile == null ? "Không đọc được hồ sơ phi công." : "");
         }
         catch (Exception ex) when (IsAccountRequestError(ex, ct))
@@ -105,9 +130,9 @@ public static partial class BackendEconomyClient
             string challenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
 
             using var start = await SendAccountRequestAsync(HttpMethod.Post, "/api/player/auth/google/start",
-                new { port, state, codeChallenge = challenge }, null, wait);
+                new GoogleStartPayload(port,state,challenge), null, wait);
             if (!start.IsSuccessStatusCode) return await ReadAccountErrorAsync(start, wait);
-            var browser = JsonSerializer.Deserialize<GoogleStartReply>(await start.Content.ReadAsStringAsync(wait), JsonOpts);
+            var browser = JsonSerializer.Deserialize(await start.Content.ReadAsStringAsync(wait), AccountJson.Default.GoogleStartReply);
             if (!Uri.TryCreate(browser?.AuthorizationUrl, UriKind.Absolute, out var url) ||
                 url.Scheme != Uri.UriSchemeHttps || url.Host != "accounts.google.com" ||
                 !url.IsDefaultPort || url.UserInfo.Length != 0 || url.AbsolutePath != "/o/oauth2/v2/auth")
@@ -119,9 +144,9 @@ public static partial class BackendEconomyClient
             listener.Stop();
             if (code == null) return new(null, "Bạn đã hủy đăng nhập Google.");
             using var exchange = await SendAccountRequestAsync(HttpMethod.Post, "/api/player/auth/google/exchange",
-                new { port, code, codeVerifier = verifier, device }, null, wait);
+                new GoogleExchangePayload(port,code,verifier,device), null, wait);
             if (!exchange.IsSuccessStatusCode) return await ReadAccountErrorAsync(exchange, wait);
-            var result = JsonSerializer.Deserialize<GoogleExchangeReply>(await exchange.Content.ReadAsStringAsync(wait), JsonOpts);
+            var result = JsonSerializer.Deserialize(await exchange.Content.ReadAsStringAsync(wait), AccountJson.Default.GoogleExchangeReply);
             if (result?.Profile?.Player == null || string.IsNullOrWhiteSpace(result.PlayerToken))
                 return new(null, "Máy chủ chưa cấp được phiên đăng nhập.");
             ProfileLoginSucceeded(result);
@@ -142,8 +167,8 @@ public static partial class BackendEconomyClient
         try
         {
             using var response = await SendAccountRequestAsync(HttpMethod.Put, "/api/player/profile/callsign",
-                new { callsign }, PlayerToken, ct);
-            var reply = JsonSerializer.Deserialize<CallsignReply>(await response.Content.ReadAsStringAsync(ct), JsonOpts);
+                new CallsignPayload(callsign), PlayerToken, ct);
+            var reply = JsonSerializer.Deserialize(await response.Content.ReadAsStringAsync(ct), AccountJson.Default.CallsignReply);
             return new(reply?.Profile, reply?.Message ?? "Không lưu được tên phi công.",
                 response.StatusCode == HttpStatusCode.Unauthorized);
         }
@@ -190,7 +215,15 @@ public static partial class BackendEconomyClient
             throw new HttpRequestException("Account API requires HTTPS or local loopback.");
         using var request = new HttpRequestMessage(method, api + path);
         if (!string.IsNullOrWhiteSpace(token)) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        if (data != null) request.Content = new StringContent(JsonSerializer.Serialize(data, JsonOpts), Encoding.UTF8, "application/json");
+        if (data != null) request.Content = new StringContent(data switch
+        {
+            GoogleStartPayload start=>JsonSerializer.Serialize(start,AccountJson.Default.GoogleStartPayload),
+            GoogleExchangePayload exchange=>JsonSerializer.Serialize(exchange,AccountJson.Default.GoogleExchangePayload),
+            EmailStartPayload email=>JsonSerializer.Serialize(email,AccountJson.Default.EmailStartPayload),
+            EmailVerifyPayload verify=>JsonSerializer.Serialize(verify,AccountJson.Default.EmailVerifyPayload),
+            CallsignPayload callsign=>JsonSerializer.Serialize(callsign,AccountJson.Default.CallsignPayload),
+            _=>throw new InvalidOperationException("Unknown account request payload.")
+        }, Encoding.UTF8, "application/json");
         return await AccountHttp.SendAsync(request, ct);
     }
 
@@ -199,7 +232,7 @@ public static partial class BackendEconomyClient
         string message = "Dịch vụ tài khoản chưa phản hồi. Hãy thử lại.";
         try
         {
-            var error = JsonSerializer.Deserialize<ErrorReply>(await response.Content.ReadAsStringAsync(ct), JsonOpts);
+            var error = JsonSerializer.Deserialize(await response.Content.ReadAsStringAsync(ct), AccountJson.Default.ErrorReply);
             if (!string.IsNullOrWhiteSpace(error?.Message)) message = error.Message;
         }
         catch (JsonException) { }

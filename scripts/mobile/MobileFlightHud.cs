@@ -5,13 +5,15 @@ using SkyBattle3D.Combat;
 using SkyBattle3D.Flight;
 using SkyBattle3D.Modes;
 using SkyBattle3D.Domination;
+using SkyBattle3D.Network;
 
 namespace SkyBattle3D.Mobile;
 
 /// <summary>Safe-area-aware multi-touch HUD for the offline iPhone prototype.</summary>
 public partial class MobileFlightHud : Control
 {
-    private enum Action { Steer, SwipeSteer, Fire, Rocket, Shield, Boost, ThrottleUp, ThrottleDown, RollLeft, RollRight, Pause, Resume, Restart, FreeFlight, Lobby }
+    private enum Action { Steer, SwipeSteer, Fire, Rocket, Shield, Boost, ThrottleUp, ThrottleDown, RollLeft, RollRight,
+        Carrier, Spectate, Crown, Singularity, Pause, Resume, Restart, FreeFlight, Lobby }
     private readonly Dictionary<int, Action> _fingers = new();
     private readonly HashSet<int> _inside = new();
     private readonly Dictionary<Action, Rect2> _buttons = new();
@@ -40,6 +42,8 @@ public partial class MobileFlightHud : Control
         _director = scene.GetNode<TrainingDirector>("TrainingDirector");
         _domination=scene.GetNodeOrNull<DominationSimulation>("DominationSimulation");
         _combat=scene.GetNode<CombatSimulation>("CombatSimulation");
+        _online=scene.GetNodeOrNull<OnlineClientController>("OnlineClientController");
+        _endless=scene.GetNodeOrNull<SkyBattle3D.Endless.EndlessAirspaceSimulation>("EndlessAirspaceSimulation");
         _player.TouchInput.Enabled = true;
         _player.Respawned += OnRespawned;
         Layout();
@@ -83,6 +87,10 @@ public partial class MobileFlightHud : Control
         _buttons[Action.Shield] = new Rect2(r - 178*u, y - 390*u, 164*u, 94*u);
         _buttons[Action.Boost] = new Rect2(r - 356*u, y - 126*u, 164*u, 112*u);
         _buttons[Action.Pause] = new Rect2(r - 146*u, _safe.Position.Y, 146*u, 96*u);
+        _buttons[Action.Carrier] = new Rect2(r - 356*u, y - 390*u, 164*u, 94*u);
+        _buttons[Action.Spectate] = new Rect2(r - 356*u, y - 284*u, 164*u, 94*u);
+        _buttons[Action.Crown] = new Rect2(x + 12*u, y - 500*u, 164*u, 94*u);
+        _buttons[Action.Singularity] = new Rect2(x + 190*u, y - 500*u, 164*u, 94*u);
         Vector2 center = Size / 2;
         _buttons[Action.Resume] = new Rect2(center + new Vector2(-200,-65)*u, new Vector2(400,86)*u);
         _buttons[Action.Restart] = new Rect2(center + new Vector2(-200,38)*u, new Vector2(400,86)*u);
@@ -93,7 +101,14 @@ public partial class MobileFlightHud : Control
     public override void _Process(double delta)
     {
         Layout();
-        if (!_paused && MobileGameModes.Completed(_director.SessionMode)) Pause(true);
+        if (_online is { State: not OnlineConnectionState.Disconnected }) _onlineSession=true;
+        if(IsOnlineSession)
+        {
+            if(OnlineCompleted && !_onlineResultShown) { _onlineResultShown=true; Pause(true); }
+            if(!OnlineCompleted && _onlineResultShown) { _onlineResultShown=false; Pause(false); }
+            if(_paused) _player.GameplayOverlayBlockingInput=true;
+        }
+        else if (!_paused && MobileGameModes.Completed(_director.SessionMode)) Pause(true);
         QueueRedraw();
     }
 
@@ -109,8 +124,10 @@ public partial class MobileFlightHud : Control
     {
         _paused = value;
         ResetTouches();
-        _player.GameplayOverlayBlockingInput = value;
-        GetTree().Paused = value;
+        _player.GameplayOverlayBlockingInput = value || (IsOnlineSession &&
+            (_online?.State!=OnlineConnectionState.InMatch || OnlineCompleted ||
+             (_online.ActiveSessionMode==ServerSessionMode.Elimination && !_online.RoomCanFly)));
+        GetTree().Paused = !IsOnlineSession && value;
     }
 
     private void OnRespawned(string reason) => ResetTouches();
@@ -148,6 +165,14 @@ public partial class MobileFlightHud : Control
     {
         if (_paused)
         {
+            if(IsOnlineSession)
+            {
+                if(!OnlineCompleted && _buttons[Action.Resume].HasPoint(position)) Pause(false);
+                else if(OnlineCompleted && _online?.ActiveSessionMode!=ServerSessionMode.Elimination &&
+                    _buttons[Action.Restart].HasPoint(position)) _online?.RequestMatchReplay();
+                else if(_buttons[Action.Lobby].HasPoint(position)) { Pause(false); _director.ReturnToHangar(); }
+                return;
+            }
             if (!MobileGameModes.Completed(_director.SessionMode) && _buttons[Action.Resume].HasPoint(position)) Pause(false);
             else if (_buttons[Action.Restart].HasPoint(position)) { Pause(false); MobileGameModes.Start(_director,MobileGameModes.FromSession(_director.SessionMode)); }
             else if (_buttons[Action.FreeFlight].HasPoint(position)) { Pause(false); _director.StartFreeFlight(captureMouse: false); }
@@ -162,11 +187,23 @@ public partial class MobileFlightHud : Control
         if (_buttons[Action.Pause].HasPoint(position)) { Pause(true); return; }
         foreach (var (action, rect) in _buttons)
         {
-            if (action >= Action.Pause || !rect.HasPoint(position)) continue;
+            if (action >= Action.Pause || !ActionVisible(action) || !rect.HasPoint(position)) continue;
             _fingers[id] = action;
             _inside.Add(id);
             if (action == Action.Rocket) _player.TouchInput.RequestMissile();
             if (action == Action.Shield) _player.TouchInput.RequestAbility();
+            if (action == Action.Carrier) _online?.RequestCarrierControl();
+            if (action == Action.Spectate) _online?.CycleSpectator();
+            if (action == Action.Crown)
+            {
+                if (IsOnlineSession) _online?.RequestFlagshipAbility(InputButtons.DragonCrown);
+                else _player.TryActivateReactorAbility(TitanclawAbility.Crown);
+            }
+            if (action == Action.Singularity)
+            {
+                if (IsOnlineSession) _online?.RequestFlagshipAbility(InputButtons.OmegaSingularity);
+                else _player.TryActivateReactorAbility(TitanclawAbility.Singularity);
+            }
             UpdateHeld();
             return;
         }
@@ -274,23 +311,22 @@ public partial class MobileFlightHud : Control
         int marked=combat.CandidateTargetId;
         float closest=float.PositiveInfinity;
         if(marked<0 && camera!=null)
-        foreach(var bot in _director.SpawnedBots)
+        foreach(var bot in TargetActors)
         {
-            if(!IsInstanceValid(bot) || !bot.CombatState.IsAlive || bot.TeamId==_player.TeamId ||
-                bot.CombatState.IsStealthCloaked || camera.IsPositionBehind(bot.GlobalPosition)) continue;
-            float distance=bot.GlobalPosition.DistanceTo(_player.GlobalPosition);
+            if(!bot.CombatState.IsAlive || bot.TeamId==_player.TeamId ||
+                bot.CombatState.IsStealthCloaked || camera.IsPositionBehind(bot.CombatPosition)) continue;
+            float distance=bot.CombatPosition.DistanceTo(_player.GlobalPosition);
             if(distance<closest && distance<=_combat.Config.MissileLockRange*1.25f) { closest=distance; marked=bot.ActorId; }
         }
-        foreach (var bot in _director.SpawnedBots)
+        foreach (var bot in TargetActors)
         {
-            if (!IsInstanceValid(bot) || !bot.CombatState.IsAlive || camera == null || camera.IsPositionBehind(bot.GlobalPosition)) continue;
+            if (!bot.CombatState.IsAlive || camera == null || camera.IsPositionBehind(bot.CombatPosition)) continue;
             bool ally=bot.TeamId==_player.TeamId;
             if(!ally && bot.CombatState.IsStealthCloaked) continue;
-            float distance=bot.GlobalPosition.DistanceTo(_player.GlobalPosition);
+            float distance=bot.CombatPosition.DistanceTo(_player.GlobalPosition);
             if(distance>_combat.Config.MissileLockRange*1.25f) continue;
-            Vector2 point=camera.UnprojectPosition(bot.GlobalPosition);
-            if(!_safe.HasPoint(point) || (point.X<_safe.Position.X+440*u && point.Y<_safe.Position.Y+180*u) ||
-                (point.X>_safe.End.X-400*u && point.Y<_safe.Position.Y+260*u)) continue;
+            Vector2 point=camera.UnprojectPosition(bot.CombatPosition);
+            if (!CanShowTargetBracket(point)) continue;
             if(ally) DrawArc(point,9*u,0,Mathf.Pi,12,_cyan,2*u,true);
             else
             {
@@ -299,6 +335,7 @@ public partial class MobileFlightHud : Control
                 if(bot.ActorId==marked) Text(point+new Vector2(30,-25)*u,$"{distance:0} m",22,_gold);
             }
         }
+        if(camera!=null) DrawOffscreenTargetGuide(camera,aim,u);
         float progress = combat.LockProgress01;
         Text(aim+new Vector2(-70,62)*u,$"KHÓA {progress*100:0}%",24,progress>=1 ? _gold : _cyan);
         DrawCircle(_stick,Radius,new Color(0.02f,0.06f,0.09f,0.65f));
@@ -306,17 +343,85 @@ public partial class MobileFlightHud : Control
         DrawCircle(_stick+_player.TouchInput.StickAim*Radius,38*u,new Color(_cyan,0.65f));
         Button(Action.ThrottleDown,"GA −"); Button(Action.ThrottleUp,"GA +");
         Button(Action.RollLeft,"LĂN ←"); Button(Action.RollRight,"LĂN →");
-        Button(Action.Fire,_combat.CanUseTrainingLaser(_player)?"LASER":"BẮN",_gold); Button(Action.Rocket,$"ROCKET {combat.MissileCharges}",_gold);
+        Button(Action.Fire,(_online?.UsesOnlineLaser==true || _combat.CanUseTrainingLaser(_player))?"LASER":"BẮN",_gold); Button(Action.Rocket,$"ROCKET {combat.MissileCharges}",_gold);
         Button(Action.Shield,combat.AbilityCooldownTimer>0?$"HỒI {combat.AbilityCooldownTimer:0.0}s":AircraftCatalog.Get(_player.SelectedClassId).AbilityHudShortName); Button(Action.Boost,"BOOST"); Button(Action.Pause,"DỪNG");
+        if(ActionVisible(Action.Carrier)) Button(Action.Carrier,"ĐỔI VAI TRÒ");
+        if(ActionVisible(Action.Spectate)) Button(Action.Spectate,"XEM TIẾP");
+        if(ActionVisible(Action.Crown)) { Button(Action.Crown,"LONG MIỆN",_gold); Button(Action.Singularity,"KỲ DỊ Ω",_gold); }
         DrawRadar();
         DrawWarnings();
         if (_paused)
         {
             DrawRect(new Rect2(Vector2.Zero,Size),new Color(0.01f,0.025f,0.045f,0.92f));
+            if(IsOnlineSession) { DrawOnlineMenu(); return; }
             Text(Size/2+new Vector2(-190,-115)*u,MobileGameModes.Completed(_director.SessionMode)?"KẾT QUẢ TRẬN ĐẤU":"SKYBATTLE · TẠM DỪNG",30,_gold);
             if(MobileGameModes.Completed(_director.SessionMode)) DrawResult();
             if (!MobileGameModes.Completed(_director.SessionMode)) Button(Action.Resume,"TIẾP TỤC");
             Button(Action.Restart,"CHƠI LẠI"); Button(Action.FreeFlight,"BAY TỰ DO"); Button(Action.Lobby,"VỀ SẢNH");
         }
+    }
+
+    private bool CanShowTargetBracket(Vector2 point)
+    {
+        if (!_safe.Grow(-24 * _unit).HasPoint(point)) return false;
+        if (point.X < _safe.Position.X + 440 * _unit && point.Y < _safe.Position.Y + 180 * _unit) return false;
+        if (point.X > _safe.End.X - 400 * _unit && point.Y < _safe.Position.Y + 260 * _unit) return false;
+        return !_buttons.Any(pair => pair.Key <= Action.Pause && ActionVisible(pair.Key) && pair.Value.HasPoint(point)) &&
+            point.DistanceSquaredTo(_stick) > Radius * Radius;
+    }
+
+    private void DrawOffscreenTargetGuide(Camera3D camera, Vector2 aim, float unit)
+    {
+        float nearestDistance = float.PositiveInfinity;
+        Vector2 direction = Vector2.Zero;
+        Transform3D cameraTransform = camera.GetCameraTransform();
+        Basis worldToCamera = cameraTransform.Basis.Inverse();
+        foreach (ICombatActor actor in TargetActors)
+        {
+            if (actor.ActorId == _player.ActorId || actor.TeamId == _player.TeamId || !actor.CombatState.IsAlive) continue;
+            Vector3 worldPosition = actor.CombatPosition;
+            float distance = _player.GlobalPosition.DistanceTo(worldPosition);
+            if (!float.IsFinite(distance) || distance >= nearestDistance ||
+                (actor.CombatState.IsStealthCloaked && distance > CombatSimulation.StealthDetectionRangeMeters)) continue;
+
+            Vector3 local = worldToCamera * (worldPosition - cameraTransform.Origin);
+            bool inFront = local.Normalized().Z < -0.05f;
+            Vector2 projected = inFront ? camera.UnprojectPosition(worldPosition) : aim;
+            if (inFront && !actor.CombatState.IsStealthCloaked &&
+                distance <= _combat.Config.MissileLockRange * 1.25f && CanShowTargetBracket(projected)) continue;
+
+            Vector2 screenDirection = inFront ? projected - aim : new Vector2(local.X, -local.Y);
+            if (!screenDirection.IsFinite() || screenDirection.LengthSquared() < 0.001f)
+            {
+                if (inFront) continue;
+                screenDirection = Vector2.Up;
+            }
+            nearestDistance = distance;
+            direction = screenDirection.Normalized();
+        }
+
+        if (!float.IsFinite(nearestDistance)) return;
+        // A ring around the aim point keeps the cue clear of touch controls and the radar.
+        Vector2 marker = aim + direction * (155 * unit);
+        Vector2 perpendicular = new(-direction.Y, direction.X);
+        Vector2 tip = marker + direction * (12 * unit);
+        Vector2 firstWing = marker - direction * (7 * unit) + perpendicular * (10 * unit);
+        Vector2 secondWing = marker - direction * (7 * unit) - perpendicular * (10 * unit);
+        Color shadow = new(0.01f, 0.025f, 0.04f, 0.92f);
+        Color accent = new(1f, 0.43f, 0.28f);
+        DrawLine(tip, firstWing, shadow, 7 * unit, true);
+        DrawLine(tip, secondWing, shadow, 7 * unit, true);
+        DrawLine(tip, firstWing, accent, 3 * unit, true);
+        DrawLine(tip, secondWing, accent, 3 * unit, true);
+
+        string label = $"{nearestDistance:0} m";
+        Font font = ThemeDB.FallbackFont;
+        int fontSize = Mathf.RoundToInt(22 * unit);
+        float width = font.GetStringSize(label, fontSize: fontSize).X;
+        Vector2 textCenter = marker - direction * (36 * unit);
+        Vector2 baseline = textCenter + new Vector2(-width * 0.5f, fontSize * 0.35f);
+        DrawStringOutline(font, baseline, label, HorizontalAlignment.Left, -1, fontSize,
+            Mathf.Max(2, Mathf.RoundToInt(4 * unit)), shadow);
+        DrawString(font, baseline, label, HorizontalAlignment.Left, -1, fontSize, Colors.White);
     }
 }

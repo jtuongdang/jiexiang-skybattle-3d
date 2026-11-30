@@ -20,12 +20,9 @@ public sealed record HeavyAircraftTuning(
     float BoostMultiplier = 1.8f)
 {
     public static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-    public static HeavyAircraftTuning? DefaultFor(int classId) => classId switch
-    {
-        10 => new(),
-        12 => new(Color: "#FF224C", NozzleScale: 1.5f, PlumeScale: 2.5f),
-        _ => null
-    };
+    public const int TitanclawClassId = 10;
+    public static bool UsesTitanclawProfile(int classId) => classId is TitanclawClassId or 12 or 16;
+    public static HeavyAircraftTuning? DefaultFor(int classId) => UsesTitanclawProfile(classId) ? new() : null;
 
     public bool IsValid() => InRange(LockSeconds, .01f, 2f)
         && InRange(RocketDamageMultiplier, .1f, 10f) && InRange(CooldownSeconds, .2f, 30f)

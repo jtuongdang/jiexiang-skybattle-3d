@@ -6,7 +6,7 @@
 
 Created by **J TUONG** · JIEXIANGTECH (杰祥科技)
 
-SkyBattle 3D is an arcade aerial combat game for macOS and Windows. Learn to fly over Archipelago Frontier, choose from 15 aircraft, command a flying carrier, and take the same controls into online battles run by a dedicated server.
+SkyBattle 3D is an arcade aerial combat game for macOS and Windows with an iPhone playtest. Learn to fly over Archipelago Frontier, choose from the aircraft roster, command a flying carrier, and take the same controls into online battles run by a dedicated server.
 
 ## Download
 
@@ -28,8 +28,8 @@ Sign in with Google, choose an online mode, and select **Archipelago Frontier** 
 - **Offline battles.** Capture three zones in Domination 4v4, fight in Team Deathmatch or Free for All, or stay alive through waves in Survival.
 - **Online battles.** Contest objectives in Domination, patrol and claim supply drops in Endless Airspace, or join a private Elimination room by code.
 - **Carrier Battle 4v4.** Each team has one Colossus commander and three pilots. Fighters travel in the mother ship’s side bays and launch with Shift. Destroy the enemy carrier to win. Pilots respawn at their carrier, and a teammate can take over an uncrewed carrier with R.
-- **Aircraft and weapons.** Fly 15 aircraft with different handling and abilities, including Astra S-7, Ravager Midnight, VX-97 Lancer, and Xerathon H-9 Mk II. Supported models have charge-and-hold lasers in Training and online sessions. Five GLB rocket models provide missile bodies, exhaust, and smoke. Preview and select aircraft in the hangar, and manage unlocks through your pilot profile.
-- **Pilot progression.** Sign in with Google to use your online profile. Domination results contribute to match history and coin rewards.
+- **Aircraft and weapons.** Fly aircraft with different handling and abilities, including Astra S-7, Ravager Midnight, VX-97 Lancer, and Xerathon H-9 Mk II. Supported models have charge-and-hold lasers in Training and online sessions. Five GLB rocket models provide missile bodies, exhaust, and smoke. Preview and select aircraft in the hangar, and manage unlocks through your pilot profile.
+- **Pilot progression.** Sign in with Google on desktop or with an email code on iPhone. Domination results contribute to match history and coin rewards.
 
 | Control | Action |
 | --- | --- |
@@ -115,6 +115,49 @@ Build outputs, signing credentials, provisioning profiles and device installatio
 
 Validation covered all 12 mode/map routes, eight combat-result/replay routes, multi-touch flight controls, seven master-model selections and near/far switches, and Titanclaw/Ravager laser damage and rocket hits in a 4v4 scene with seven bots. Diagnostic scenes live under `scenes/mobile/` and run with `--mobile-playtest`; use an isolated `--settings-file` when running them. Automated diagnostics report ObjectDB instances at shutdown; sustained device memory behavior has not been profiled.
 
+## iPhone online playtest
+
+1. In the iPhone lobby, open **PHI CÔNG**, enter your email address, and request a code. Enter the six-digit code from your inbox and confirm sign-in.
+2. Choose **CHƠI ONLINE** and select Domination 4v4, Endless Airspace, private Elimination, or Carrier Battle 4v4. Choose **Archipelago Frontier** or **Vành Đai Hắc Thạch**. For Carrier Battle, select the pilot or captain role.
+3. For a private match, select **PHÒNG RIÊNG · SINH TỒN**, choose the map the host used, enter the eight-character invite code, and tap **VÀO TRẬN ONLINE**. An administrator starts the match once at least two pilots have joined.
+
+The flight HUD shows a small arrow around the aiming reticle with the distance to the nearest detected enemy outside the camera view or whose target bracket cannot be drawn. Touch controls support steering from both sides, weapons, boost, abilities, carrier roles and spectator cycling. You can open the in-flight menu while the server keeps the match running.
+
+If the iPhone loses the connection during a match, it tries to reconnect up to three times. With the updated dedicated server, authenticated iPhone players have a 90-second window after the server detects the disconnection. After reopening the app, choose **VÀO LẠI TRẬN ĐANG CHƠI** in the online menu. The server checks the account, original session and running match before restoring the slot. An elimination already recorded by the server still applies.
+
+The **PHI CÔNG** panel lets signed-in iPhone players request permanent account deletion. The API removes the player's sessions, inventory, balance history and personal match rows after confirmation.
+
+Email codes expire after five minutes and work once on the installation that requested them. Verified email addresses reuse the existing pilot account and inventory. The client uses a short-lived join ticket, and device access rules still apply. Outstanding codes are stored in the API process and expire if it restarts.
+
+The online build with the updated HUD and reconnect behavior was installed and opened on an iPhone XS. A rendered HUD check confirmed the arrow and distance in both directions. Local tests with two ENet clients passed all eight mode/map routes, including dropping the connection during Elimination and rejoining the original room and slot. A full match from the updated iPhone build against Azure remains unverified.
+
+Build and install the online playtest from a Mac with Xcode, the matching Godot .NET iOS templates, and a trusted iPhone:
+
+```sh
+SKYBATTLE_MOBILE_ONLINE=1 GODOT_BIN=/path/to/Godot scripts/deployment/package-ios-playtest.sh
+scripts/deployment/install-ios-playtest.sh APPLE_TEAM_ID IPHONE_UDID
+```
+
+`SKYBATTLE_MOBILE_API_URL` and `SKYBATTLE_MOBILE_GAME_HOST` override the playtest endpoints when needed. The account API requires HTTPS. Email delivery requires a server-side SMTP configuration.
+
+Run the local multiplayer check and the isolated email/account tests:
+
+```sh
+godot --headless --path . res://scenes/mobile/MobileOnlineFlowAutotest.tscn -- \
+  --mobile-playtest --mobile-online --no-backend --port 17785
+godot --headless --path . res://scenes/mobile/MobileOnlineFlowAutotest.tscn -- \
+  --mobile-playtest --mobile-online --resume-qa --port 17785 --settings-file /tmp/skybattle-resume-qa.cfg
+dotnet run --project backend/SkyBattle3D.Api.Tests/SkyBattle3D.Api.Tests.csproj
+```
+
+## Admin and private rooms
+
+On a configured operator checkout, run `skybattle-ops admin` or `scripts/deployment/skybattle-ops admin` from the repository root. The command opens the loopback-only admin website through a local SSH tunnel. Use `skybattle-ops help` for VM status, service logs, room commands and admin tunnel controls.
+
+In the admin UI, open **Vận hành & Phòng riêng**, apply a capacity of 2–8, then select **Tạo phòng nhanh**. Share the invite code with the pilots and select **Bắt đầu trận** once at least two have joined. This panel manages the Archipelago private room; the operator CLI also accepts `--map orbital` on a configured Orbital server.
+
+In **Tài khoản & Kho**, the account list shows email, last activity and desktop access status. Under **Duyệt thiết bị chơi game**, admins can enable automatic approval for verified Google sign-ins on Windows, macOS and Linux. Devices previously registered to another account and accounts with a rejected or revoked desktop device require manual review. Existing eligible requests are checked when the client refreshes its profile. Each automatic approval shows its source in the device list.
+
 ## Technology and architecture
 
 Godot .NET and C# provide the 3D client and flight simulation. Online matches use ENet over UDP. The client predicts local movement for responsive controls and reconciles it with snapshots from the server. ASP.NET Core provides the profile, economy, and configuration API. The React and Vite Admin interface uses the same API. SQLite supports local testing, and SQL Server supports hosted data storage.
@@ -123,7 +166,7 @@ Godot .NET and C# provide the 3D client and flight simulation. Online matches us
 
 ```mermaid
 flowchart LR
-    Client["Windows and macOS game client"]
+    Client["Windows, macOS and iPhone game clients"]
     Admin["Admin web console"]
 
     subgraph Azure["Azure VM"]
@@ -132,7 +175,7 @@ flowchart LR
         Database[("SQL Server")]
     end
 
-    Client <-->|HTTPS · sign-in, join tickets, hangar| API
+    Client <-->|HTTPS · Google or email sign-in, join tickets, hangar| API
     Client <-->|ENet over UDP · input, snapshots, events| Workers
     Admin <-->|SSH tunnel · room control and tuning| API
     Workers <-->|Join verification, published settings, results| API

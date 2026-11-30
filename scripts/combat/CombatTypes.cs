@@ -99,7 +99,7 @@ public sealed class CombatantState
     {
         SpecOverride = spec;
         AircraftClass = spec.ClassId;
-        Titanclaw = spec.ClassId == AircraftClassId.Titanclaw ? new TitanclawReactorState() : null;
+        Titanclaw = TitanclawDefinition.UsesReactor(spec.ClassId) ? new TitanclawReactorState() : null;
         AbilityKind = spec.AbilityKind;
         MaxHealth = spec.MaxHealth;
         MaxShield = spec.MaxShield;

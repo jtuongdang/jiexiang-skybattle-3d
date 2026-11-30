@@ -10,12 +10,14 @@ public partial class HeavyEngineEffects : Node3D
     private readonly List<(Node3D Nozzle, MeshInstance3D Flame, MeshInstance3D Core)> _engines = new();
     private StandardMaterial3D _plasma = null!;
     private HeavyAircraftTuning _tuning = new();
+    private Color? _exhaustTint;
     private float _power;
     private float _time;
 
-    public void Configure(Node3D imported, HeavyAircraftTuning tuning)
+    public void Configure(Node3D imported, HeavyAircraftTuning tuning, Color? exhaustTint = null)
     {
         _tuning = tuning;
+        _exhaustTint = exhaustTint;
         var metal = new StandardMaterial3D { AlbedoColor = new Color("25303C"), Metallic = .85f, Roughness = .25f };
         _plasma = new StandardMaterial3D
         {
@@ -71,7 +73,7 @@ public partial class HeavyEngineEffects : Node3D
         float power = hangar ? .08f : Mathf.Lerp(.25f, 1f, Mathf.Clamp(throttle, 0, 1));
         if (boost && !hangar) power *= _tuning.BoostMultiplier;
         _power = Mathf.Lerp(_power, power, 1 - Mathf.Exp(-7 * dt));
-        Color tint = new(_tuning.Color);
+        Color tint = _exhaustTint ?? new Color(_tuning.Color);
         _plasma.AlbedoColor = new Color(tint, .75f);
         _plasma.Emission = tint;
         _plasma.EmissionEnergyMultiplier = 3f + _power * 3f;

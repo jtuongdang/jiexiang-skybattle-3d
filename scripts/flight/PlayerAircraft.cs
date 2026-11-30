@@ -99,9 +99,16 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
     {
         SetTrainingLaser(spec.TrainingLaser);
         bool wasFlagship = SelectedClassId == AircraftClassId.Titanclaw;
+        bool wasOverlord = SelectedClassId == AircraftClassId.RavagerReaperOverlord;
         CollisionMask = spec.ClassId == AircraftClassId.Colossus ? 9u : CombatSimulation.FlightCollisionMask;
         SelectedClassId = spec.ClassId;
         bool flagship = spec.ClassId == AircraftClassId.Titanclaw;
+        bool overlord = spec.ClassId == AircraftClassId.RavagerReaperOverlord;
+        if (wasOverlord && !overlord)
+        {
+            foreach (Node child in GetChildren())
+                if (child.Name.ToString().StartsWith("Overlord")) { RemoveChild(child); child.QueueFree(); }
+        }
         if (GetNodeOrNull("CarrierHull") != null && spec.ClassId != AircraftClassId.Colossus)
         {
             foreach (Node child in GetChildren())
@@ -113,8 +120,16 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
             GetNode<CollisionShape3D>("FuselageCollision").Disabled = true;
             GetNode<CollisionShape3D>("WingsCollision").Disabled = true;
         }
-        else if (wasFlagship != flagship || GetNode<CollisionShape3D>("FuselageCollision").Disabled)
+        else if (wasFlagship != flagship || overlord || GetNode<CollisionShape3D>("FuselageCollision").Disabled)
+        {
             ApplyFlagshipCollision(flagship);
+            if (overlord)
+            {
+                GetNode<CollisionShape3D>("FuselageCollision").Disabled = true;
+                GetNode<CollisionShape3D>("WingsCollision").Disabled = true;
+                if (GetNodeOrNull("OverlordHull") == null) TitanclawDefinition.AddOverlordCollisionShapes(this);
+            }
+        }
         Config = spec.BuildFlightConfig(InvertVerticalAxis);
         float invuln = _combatSim?.Config.SpawnInvulnerabilitySeconds ?? 1.8f;
         CombatState.ApplyAircraftSpec(spec, invuln, clearStats: false);
@@ -305,7 +320,7 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
             }
         }
 
-        if (!OnlineNetworkControlled && SelectedClassId == AircraftClassId.Titanclaw &&
+        if (!OnlineNetworkControlled && CombatState.Titanclaw != null &&
             @event is InputEventKey { Pressed: true, Echo: false } flagshipKey)
         {
             Key key = flagshipKey.PhysicalKeycode == Key.None ? flagshipKey.Keycode : flagshipKey.PhysicalKeycode;
@@ -318,13 +333,12 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
             };
             if (ability is { } request)
             {
-                if (CombatControlsEnabled && _combatSim?.TryActivateTitanclaw(ActorId, State, request) == true)
-                    LastStatusMessage = $"OMEGA REACTOR · {request.ToString().ToUpperInvariant()}";
+                TryActivateReactorAbility(request);
                 return;
             }
         }
 
-        if (!OnlineNetworkControlled && SelectedClassId != AircraftClassId.Titanclaw && @event.IsActionPressed("reset_flight"))
+        if (!OnlineNetworkControlled && CombatState.Titanclaw == null && @event.IsActionPressed("reset_flight"))
         {
             if (CombatState.IsAlive)
             {
@@ -344,7 +358,7 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
             return;
         }
 
-        if (!OnlineNetworkControlled && SelectedClassId != AircraftClassId.Titanclaw &&
+        if (!OnlineNetworkControlled && CombatState.Titanclaw == null &&
             @event.IsActionPressed("shield_ability") && CombatControlsEnabled && _combatSim != null)
         {
             if (_combatSim.TryActivateAbility(ActorId))
@@ -472,7 +486,11 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
             if (!GameplayOverlayBlockingInput && CombatControlsEnabled && _hasWindowFocus && CombatState.IsAlive)
             {
                 if (missile) _combatSim?.TryFireMissile(ActorId);
-                if (ability) _combatSim?.TryActivateAbility(ActorId);
+                if (ability)
+                {
+                    if (CombatState.Titanclaw != null) TryActivateReactorAbility(TitanclawAbility.Dominion);
+                    else _combatSim?.TryActivateAbility(ActorId);
+                }
             }
         }
 
@@ -481,6 +499,13 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
         UpdateAircraftEffects();
         _visuals?.UpdateVisualState(State.Throttle, State.IsBoosting || State.IsHyperDashActive, normRoll, normPitch, dt);
         if (!ExternalInputOverrideActive) StepPrimaryWeapon(triggerHeld, dt);
+    }
+
+    internal void TryActivateReactorAbility(TitanclawAbility ability)
+    {
+        if (!OnlineNetworkControlled && CombatControlsEnabled && !GameplayOverlayBlockingInput
+            && _combatSim?.TryActivateTitanclaw(ActorId, State, ability) == true)
+            LastStatusMessage = $"OMEGA REACTOR · {ability.ToString().ToUpperInvariant()}";
     }
 
     internal void StepPrimaryWeapon(bool held, float dt)

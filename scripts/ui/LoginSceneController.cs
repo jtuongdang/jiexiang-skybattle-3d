@@ -577,7 +577,7 @@ public partial class LoginSceneController : Control
                 ? "Gửi email và mã yêu cầu cho admin để kiểm tra quyền chơi trên máy này."
                 : naming
                 ? "Tên này sẽ hiển thị trong trận đấu. Bạn có thể đổi tên sau mỗi 7 ngày."
-                : "Đăng nhập Google để gửi email đã xác minh và mã thiết bị đã băm cho admin duyệt.";
+                : "Đăng nhập Google bằng email đã xác minh để kiểm tra quyền chơi trên thiết bị này.";
         }
 
         if (_deviceLabel != null)

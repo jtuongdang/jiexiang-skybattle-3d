@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Resolve installed symlinks before locating the checkout and its private config.
+script_path=${BASH_SOURCE[0]}
+while [[ -L $script_path ]]; do
+    link_dir=$(cd -P -- "$(dirname -- "$script_path")" && pwd)
+    script_path=$(readlink "$script_path")
+    [[ $script_path == /* ]] || script_path="$link_dir/$script_path"
+done
+script_dir=$(cd -P -- "$(dirname -- "$script_path")" && pwd)
+project_dir=$(cd -- "$script_dir/../.." && pwd)
+vm_tool="$script_dir/azure-vm.sh"
+admin_tool="$script_dir/skybattle-admin"
+room_tool="$script_dir/azure-vm.sh"
+ops_env="$project_dir/.skybattle-ops.env"
+
+usage() {
+    cat <<'EOF'
+SkyBattle server control
+
+Usage: skybattle-ops <group> <action> [arguments]
+
+Azure VM:
+  vm status | start | stop | restart
+
+Server and API services (VM must be running):
+  server health
+  server status [game|api|elimination|endless|carrier|orbital]
+  server start|stop|restart <service>
+  server logs [service] [line-count]
+
+Online private rooms:
+  room create [--max-players 2..8] [--map archipelago|orbital]
+  room status <code> [--map archipelago|orbital]
+  room start  <code> [--map archipelago|orbital]
+  room close  <code> [--map archipelago|orbital]
+
+Admin portal:
+  admin [start|status|open|stop]
+
+Deployment and configuration:
+  deploy [linux-build-directory]
+  idle-stop enable
+
+Examples:
+  skybattle-ops vm status
+  skybattle-ops vm start
+  skybattle-ops server health
+  skybattle-ops room create --max-players 8 --map orbital
+  skybattle-ops admin
+
+The admin web page is tunneled to 127.0.0.1 on this Mac. It is not exposed publicly.
+EOF
+}
+
+fail() { printf 'SkyBattle: %s\n' "$*" >&2; exit 2; }
+
+load_connection() {
+    [[ -f $ops_env ]] || fail "Missing private config: $ops_env"
+    # shellcheck disable=SC1090
+    source "$ops_env"
+    host=${SKYBATTLE_HOST:-}
+    user=${SKYBATTLE_SSH_USER:-azureuser}
+    key=${SKYBATTLE_SSH_KEY:-}
+    [[ -n $host ]] || fail 'Set SKYBATTLE_HOST in .skybattle-ops.env'
+    [[ -n $key && -r $key ]] || fail 'Set SKYBATTLE_SSH_KEY to a readable SSH private key in .skybattle-ops.env'
+    remote="$user@$host"
+    ssh_options=(-o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o ConnectTimeout=8 -i "$key")
+}
+
+service_name() {
+    case ${1:-} in
+        game) printf '%s' skybattle-server ;;
+        api) printf '%s' skybattle-api ;;
+        elimination) printf '%s' skybattle-elimination ;;
+        endless) printf '%s' skybattle-endless ;;
+        carrier) printf '%s' skybattle-carrier ;;
+        orbital) printf '%s' 'skybattle-orbital@orbital' ;;
+        *) fail 'Service must be game, api, elimination, endless, carrier, or orbital' ;;
+    esac
+}
+
+remote_service() {
+    local action=$1 service=$2
+    shift 2
+    load_connection
+    case $action in
+        start|stop|restart)
+            ssh "${ssh_options[@]}" "$remote" sudo -n systemctl "$action" "$service"
+            ;;
+        status)
+            ssh "${ssh_options[@]}" "$remote" sudo -n systemctl status --no-pager "$service"
+            ;;
+        logs)
+            local count=${1:-100}
+            [[ $count =~ ^[0-9]{1,4}$ ]] || fail 'Log line count must be between 1 and 9999'
+            ssh "${ssh_options[@]}" "$remote" sudo -n journalctl --no-pager -u "$service" -n "$count"
+            ;;
+        *) fail "Unsupported service action: $action" ;;
+    esac
+}
+
+group=${1:-help}
+[[ $# -eq 0 ]] || shift
+case $group in
+    help|-h|--help)
+        usage
+        ;;
+    vm)
+        action=${1:-status}
+        case $action in status|start|stop|restart) exec "$vm_tool" "$action" ;; *) fail 'VM action must be status, start, stop, or restart' ;; esac
+        ;;
+    server)
+        action=${1:-health}
+        [[ $# -eq 0 ]] || shift
+        case $action in
+            health) exec "$vm_tool" health ;;
+            status)
+                if [[ $# -eq 0 ]]; then
+                    load_connection
+                    ssh "${ssh_options[@]}" "$remote" 'for unit in skybattle-server skybattle-api skybattle-elimination skybattle-endless skybattle-carrier; do printf "%-28s " "$unit"; systemctl is-active "$unit" 2>/dev/null || true; done; systemctl list-units --no-legend "skybattle-orbital@*" 2>/dev/null || true'
+                else
+                    service=$(service_name "$1")
+                    remote_service status "$service"
+                fi
+                ;;
+            start|stop|restart)
+                [[ $# -eq 1 ]] || fail "Usage: skybattle-ops server $action <service>"
+                service=$(service_name "$1")
+                remote_service "$action" "$service"
+                ;;
+            logs)
+                service=$(service_name "${1:-game}")
+                count=${2:-100}
+                remote_service logs "$service" "$count"
+                ;;
+            *) fail 'Server action must be health, status, start, stop, restart, or logs' ;;
+        esac
+        ;;
+    room)
+        [[ $# -gt 0 ]] || fail 'Use room create|status|start|close; see skybattle-ops help'
+        exec "$room_tool" room "$@"
+        ;;
+    admin)
+        exec "$admin_tool" "${1:-start}"
+        ;;
+    deploy)
+        exec "$vm_tool" deploy "${1:-}"
+        ;;
+    idle-stop)
+        [[ ${1:-} == enable ]] || fail 'Usage: skybattle-ops idle-stop enable'
+        exec "$vm_tool" enable-idle-stop
+        ;;
+    *) usage >&2; fail "Unknown command group: $group" ;;
+esac

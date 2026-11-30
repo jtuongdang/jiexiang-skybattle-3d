@@ -79,3 +79,14 @@ artifacts/
 *.xcuserstate
 xcuserdata/
 /output/
+
+mobile-account.cfg
+
+# Local signing keys and exported archives
+*.xcarchive/
+*.cer
+*.der
+*.crt
+*.jks
+*.keystore
+*.p8

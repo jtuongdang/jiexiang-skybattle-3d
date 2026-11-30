@@ -131,6 +131,8 @@ for provider in sqlserver sqlite; do
         fail "Missing rocket catalog migration for $provider."
     test -s "$api/Migrations/006_HeavyAircraft.$provider.sql" ||
         fail "Missing heavy aircraft migration for $provider."
+    test -s "$api/Migrations/007_DesktopAutoApproval.$provider.sql" ||
+        fail "Missing desktop approval migration for $provider."
 done
 
 forbidden=$(find "$mac" "$windows" "$game" "$api" -type f \( \

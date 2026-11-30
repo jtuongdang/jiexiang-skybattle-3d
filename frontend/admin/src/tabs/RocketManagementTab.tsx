@@ -48,6 +48,7 @@ export function RocketManagementTab({ active }: { active: boolean }) {
   const [file, setFile] = useState<File | null>(null);
   const [motion, setMotion] = useState(false);
   const [classId, setClassId] = useState(0);
+  const sharesTitanclawProfile = classId === 12 || classId === 16;
   const [weapon, setWeapon] = useState<Weapon | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
@@ -76,8 +77,8 @@ export function RocketManagementTab({ active }: { active: boolean }) {
   }, [active]);
 
   useEffect(() => {
-    setWeapon(catalog?.weapons.find(item => item.classId === classId) ?? null);
-  }, [catalog, classId]);
+    setWeapon(catalog?.weapons.find(item => item.classId === (sharesTitanclawProfile ? 10 : classId)) ?? null);
+  }, [catalog, classId, sharesTitanclawProfile]);
 
   const removeAssignment = (entry: Weapon, id: string): Weapon => {
     const remaining = entry.allowedRocketIds.filter(item => item !== id);
@@ -201,11 +202,13 @@ export function RocketManagementTab({ active }: { active: boolean }) {
           {aircraft.map(item => <option value={item.classId} key={item.classId}>{item.displayName}</option>)}
         </select>
       </label>
+      {sharesTitanclawProfile && <p className="hint">Mẫu này dùng rocket của TITANCLAW-X Ω. Chọn TITANCLAW-X Ω để chỉnh cấu hình chung.</p>}
       {weapon && catalog && <form onSubmit={event => {
         event.preventDefault();
+        if (sharesTitanclawProfile) return;
         void save(async () => ({ ...catalog, weapons: catalog.weapons.map(item => item.classId === classId ? weapon : item) }), editingId);
       }}>
-        <fieldset disabled={busy}>
+        <fieldset disabled={busy || sharesTitanclawProfile}>
           <fieldset><legend>Mẫu được phép sử dụng</legend><div className="field-grid">
             {available.map(item => <label className="checkbox-row" key={item.id}>
               <input type="checkbox" checked={weapon.allowedRocketIds.includes(item.id)} onChange={event => {

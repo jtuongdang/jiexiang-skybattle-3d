@@ -5,6 +5,7 @@ using SkyBattle3D.Flight;
 using SkyBattle3D.Modes;
 using SkyBattle3D.Settings;
 using SkyBattle3D.World;
+using SkyBattle3D.Network;
 
 namespace SkyBattle3D.Mobile;
 
@@ -16,6 +17,12 @@ public partial class MobileLobby : Control
     private readonly AircraftClassSpec[] _aircraft=AircraftCatalog.All.Where(a=>a.ClassId!=AircraftClassId.Colossus).ToArray();
     private int _selected, _page, _modePage;
     private bool _launching;
+    private MobileEmailLogin? _emailLogin;
+    private MobileOnlineMenu? _onlineMenu;
+    private string _onlineAlert = "";
+    private SignedInPilot? _signedIn;
+    private ConfirmationDialog? _deleteAccountDialog;
+    private bool _deletingAccount;
     private Panel _panel;
     private Texture2D _wordmark=null!;
     private MobileHangarShowcase _showcase=null!;
@@ -34,6 +41,7 @@ public partial class MobileLobby : Control
     public override void _Ready()
     {
         Name="MobileLobby";
+        _onlineAlert=LaunchContext.ConsumeHangarOnlineAlert();
         MouseFilter=MouseFilterEnum.Ignore;
         _selected=Array.FindIndex(_aircraft,a=>a.ClassId==UserSettings.SelectedAircraft);
         if(_selected<0) _selected=0;
@@ -85,6 +93,7 @@ public partial class MobileLobby : Control
     }
     public override void _Input(InputEvent ev)
     {
+        if(IsInstanceValid(_emailLogin) || IsInstanceValid(_onlineMenu)) return;
         switch(ev)
         {
             case InputEventScreenTouch touch:
@@ -108,7 +117,7 @@ public partial class MobileLobby : Control
     }
     private void Press(Vector2 p,int finger)
     {
-        if(_launching) return;
+        if(_launching || _deletingAccount || _deleteAccountDialog?.Visible == true) return;
         bool Hit(float x,float y,float w,float h)=>Rect(x,y,w,h).HasPoint(p);
         if(Hit(0,205,250,90)) _panel=Panel.Home;
         else if(Hit(0,315,250,90)) { _panel=Panel.Hangar; _page=_selected/4; }
@@ -117,17 +126,57 @@ public partial class MobileLobby : Control
         else if(Hit(0,645,250,90)) { _panel=Panel.Collection; _page=_selected/4; }
         else if(Hit(0,745,250,75)) { _panel=Panel.Modes; _modePage=System.Array.IndexOf(MobileGameModes.All,_mode)/4; }
         else if(Hit(1320,15,180,80)) _panel=_panel==Panel.Settings?Panel.Home:Panel.Settings;
-        else if(Hit(1515,15,245,80)) _panel=_panel==Panel.Pilot?Panel.Home:Panel.Pilot;
+        else if(Hit(1515,15,245,80))
+        {
+            if(MobilePlatform.OnlineEnabled && _signedIn==null)
+            {
+                OpenEmailLogin(false);
+            }
+            else _panel=_panel==Panel.Pilot?Panel.Home:Panel.Pilot;
+        }
         else if(HasPanel && Hit(1640,165,90,70)) _panel=Panel.Home;
         else if(HasPanel && Rect(1210,145,550,580).HasPoint(p)) HandlePanel(p);
         else if(Hit(290,535,105,78)) Select(_selected-1);
         else if(Hit(HasPanel?1055:1635,535,105,78)) Select(_selected+1);
         else if(Hit(300,625,430,90)) { _mode=PendingLaunchMode.TrainingOffline; _panel=Panel.Home; }
-        else if(Hit(750,625,430,90)) { _mode=PendingLaunchMode.FreeFlight; _panel=Panel.Home; }
+        else if(Hit(750,625,430,90))
+        {
+            if(MobilePlatform.OnlineEnabled) OpenOnlineMenu();
+            else { _mode=PendingLaunchMode.FreeFlight; _panel=Panel.Home; }
+        }
         else if(Hit(1200,625,540,90)) _panel=Panel.Maps;
         else if(Hit(680,730,660,88)) Launch();
         else if((HasPanel?Rect(285,150,880,375):Rect(280,150,1460,375)).HasPoint(p) && _dragFinger==null)
         { _dragFinger=finger; _dragPosition=p; }
+    }
+    private void OpenEmailLogin(bool returnToOnline)
+    {
+        if(IsInstanceValid(_emailLogin)) return;
+        _dragFinger=null;
+        _emailLogin=new MobileEmailLogin();
+        bool approved=false;
+        _emailLogin.SignedIn+=profile=>{_signedIn=profile;_panel=Panel.Pilot;approved=profile.DeviceApproved;};
+        if(returnToOnline) _emailLogin.TreeExited+=()=>
+        {
+            if(approved && IsInsideTree()) Callable.From(OpenOnlineMenu).CallDeferred();
+        };
+        AddChild(_emailLogin);
+    }
+    private void OpenOnlineMenu()
+    {
+        if(!MobilePlatform.OnlineEnabled || IsInstanceValid(_onlineMenu)) return;
+        BackendEconomyClient.EnsureAccountLoaded();
+        if(string.IsNullOrWhiteSpace(BackendEconomyClient.PlayerToken)) { OpenEmailLogin(true); return; }
+        _dragFinger=null;
+        _onlineAlert="";
+        _onlineMenu=new MobileOnlineMenu();
+        bool loginRequired=false;
+        _onlineMenu.LoginRequired+=()=>loginRequired=true;
+        _onlineMenu.TreeExited+=()=>
+        {
+            if(loginRequired && IsInsideTree()) Callable.From(()=>OpenEmailLogin(true)).CallDeferred();
+        };
+        AddChild(_onlineMenu);
     }
     private void HandlePanel(Vector2 p)
     {
@@ -166,6 +215,63 @@ public partial class MobileLobby : Control
             else if(Hit(1240,515,490,80)) UserSettings.SetInvertPitch(!UserSettings.InvertPitch);
             else if(Hit(1240,620,490,80)) UserSettings.SetReduceCameraEffects(!UserSettings.ReduceCameraEffects);
         }
+        else if (_panel == Panel.Pilot && _signedIn != null && Hit(1240, 620, 490, 80))
+        {
+            ShowDeleteAccountConfirmation();
+        }
+    }
+
+    private void ShowDeleteAccountConfirmation()
+    {
+        if (!MobilePlatform.OnlineEnabled || _deletingAccount) return;
+        if (!IsInstanceValid(_deleteAccountDialog))
+        {
+            _deleteAccountDialog = new ConfirmationDialog
+            {
+                Title = "Xóa tài khoản SkyBattle",
+                DialogText = "Tài khoản, chiến cơ đã mở khóa và tiến trình online sẽ bị xóa vĩnh viễn.",
+                OkButtonText = "Xóa vĩnh viễn",
+                CancelButtonText = "Hủy",
+                Exclusive = true
+            };
+            AddChild(_deleteAccountDialog);
+            _deleteAccountDialog.Confirmed += DeleteAccount;
+        }
+        bool previousMouseEmulation = Input.EmulateMouseFromTouch;
+        Input.EmulateMouseFromTouch = true;
+        void RestoreTouch()
+        {
+            if (_deleteAccountDialog!.Visible) return;
+            Input.EmulateMouseFromTouch = previousMouseEmulation;
+            _deleteAccountDialog.VisibilityChanged -= RestoreTouch;
+        }
+        _deleteAccountDialog!.VisibilityChanged += RestoreTouch;
+        _deleteAccountDialog.PopupCentered(new Vector2I(620, 175));
+    }
+
+    private async void DeleteAccount()
+    {
+        if (_deletingAccount) return;
+        _deletingAccount = true;
+        _panel = Panel.Home;
+        _onlineAlert = "Đang xóa tài khoản…";
+        using var timeout = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(15));
+        try
+        {
+            string? error = await BackendEconomyClient.DeleteMobileAccountAsync(timeout.Token);
+            if (!IsInstanceValid(this)) return;
+            _onlineAlert = error ?? "Đã xóa tài khoản SkyBattle.";
+            if (error == null || string.IsNullOrWhiteSpace(BackendEconomyClient.PlayerToken))
+            {
+                MobileMatchResume.Clear();
+                _signedIn = null;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            if (IsInstanceValid(this)) _onlineAlert = "Hết thời gian chờ xác nhận. Hãy kiểm tra lại tài khoản.";
+        }
+        finally { _deletingAccount = false; }
     }
     private void Launch()
     {
@@ -213,7 +319,7 @@ public partial class MobileLobby : Control
         DrawTextureRect(_wordmark,Rect(650,-5,480,160),false);
         Button(1320,15,180,80,"⚙ CÀI ĐẶT",_panel==Panel.Settings,25);
         Button(1515,15,245,80,"✦ PHI CÔNG",_panel==Panel.Pilot,26);
-        Text(1375,125,"●  OFFLINE · iPHONE",23,_gold);
+        Text(1375,125,MobilePlatform.OnlineEnabled?"●  ONLINE + OFFLINE · iPHONE":"●  OFFLINE · iPHONE",23,_gold,380);
         Button(0,205,250,90,"⌂ SẢNH CHÍNH",_panel==Panel.Home);
         Button(0,315,250,90,"✦ HANGAR",_panel==Panel.Hangar);
         Button(0,425,250,90,"◇ HUẤN LUYỆN",_panel==Panel.Home && _mode==PendingLaunchMode.TrainingOffline);
@@ -226,10 +332,11 @@ public partial class MobileLobby : Control
         Text(plateX+25,597,HasPanel?$"Tốc độ {Selected.SpeedRating} · Hỏa lực {Selected.FirepowerRating} · Giáp {Selected.DefenseRating}":MobileGameModes.Name(_mode)+" · Kéo để xoay chiến cơ",22,_muted,plateW-50);
         Button(290,535,105,78,"◀"); Button(HasPanel?1055:1635,535,105,78,"▶");
         if(_previewPending!=null) Text(HasPanel?500:830,480,"ĐANG CHUẨN BỊ CHIẾN CƠ...",23,_gold);
+        if(_onlineAlert.Length>0) Text(340,520,_onlineAlert,24,new Color("FF9D7D"),1350);
         if(HasPanel) DrawPanel();
         // A side panel owns the space above this row, so its touch targets never overlap map/mode buttons.
         Button(300,625,430,90,"◇ HUẤN LUYỆN",_mode==PendingLaunchMode.TrainingOffline);
-        Button(750,625,430,90,"↗ BAY TỰ DO",_mode==PendingLaunchMode.FreeFlight);
+        Button(750,625,430,90,MobilePlatform.OnlineEnabled?"◎ CHƠI ONLINE":"↗ BAY TỰ DO",!MobilePlatform.OnlineEnabled && _mode==PendingLaunchMode.FreeFlight);
         if(!HasPanel) Button(1200,625,540,90,"BẢN ĐỒ · "+(UserSettings.MapFor(_mode)==BattleMapId.Orbital?"VÀNH ĐAI":"QUẦN ĐẢO"),false,27);
         Button(680,730,660,88,_launching?"ĐANG TẢI...":"❯❯  VÀO TRẬN",true,40);
     }
@@ -280,13 +387,18 @@ public partial class MobileLobby : Control
         }
         else
         {
-            Text(1240,285,"J TUONG",40,_gold);
+            Text(1240,285,_signedIn?.Player.Callsign??"J TUONG",40,_gold,490);
             Text(1240,345,"SKYBATTLE NEXUS",28);
-            Text(1240,410,"Phi công offline",28,_muted);
+            Text(1240,410,_signedIn?.Google.Email??"Phi công offline",28,_muted,490);
             Text(1240,475,$"{_aircraft.Length} chiến cơ · 2 bản đồ",28);
             Text(1240,540,"Joystick trái + vuốt phải để lái",25,_muted,490);
-            Text(1240,600,"Giữ BẮN · Khóa rồi ROCKET",25,_muted,490);
-            Text(1240,660,"DỪNG → VỀ SẢNH để đổi máy bay",24,_muted,490);
+            if (MobilePlatform.OnlineEnabled && _signedIn != null)
+                Button(1240,620,490,80,"XÓA TÀI KHOẢN",false,25);
+            else
+            {
+                Text(1240,600,"Giữ BẮN · Khóa rồi ROCKET",25,_muted,490);
+                Text(1240,660,"DỪNG → VỀ SẢNH để đổi máy bay",24,_muted,490);
+            }
         }
     }
 }

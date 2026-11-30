@@ -52,6 +52,7 @@ public partial class OnlineClientController : Node
     [Export(PropertyHint.Range, "0,300,10")] public int SimulatedLatencyRttMs { get; set; } = 0;
 
     public OnlineConnectionState State { get; private set; } = OnlineConnectionState.Disconnected;
+    public bool IsReconnecting => _reconnectAttempts > 0;
     public ServerSessionMode ActiveSessionMode { get; private set; } = ServerSessionMode.Domination;
     public string ServerHost { get; private set; } = NetProtocol.DefaultHost;
     public int ServerPort { get; private set; } = NetProtocol.DefaultPort;
@@ -101,6 +102,9 @@ public partial class OnlineClientController : Node
     private readonly Queue<DelayedPacket> _outboundDelayQueue = new();
 
     private float _connectTimeoutTimer;
+    private const int MaxMobileReconnectAttempts = 3;
+    private int _reconnectAttempts;
+    private float _reconnectDelay;
     private uint _inputSeq;
     private uint _clientTick;
     private bool _pendingMissilePress;
@@ -112,6 +116,8 @@ public partial class OnlineClientController : Node
     public bool CarrierBoarding { get; private set; }
     private bool _forceSnapNextSnapshot;
     private string _roomCode = string.Empty;
+    private string _resumeMatchId = string.Empty;
+    private string _serverMatchId = string.Empty;
     private int _spectatedSlot = -1;
 
     public override void _Ready()
@@ -144,7 +150,7 @@ public partial class OnlineClientController : Node
         if (ActiveSessionMode == ServerSessionMode.Elimination && EliminationState.Phase == RoomPhase.Playing &&
             !RoomCanFly && @event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Tab })
         {
-            UpdateSpectatorTarget(cycle: true);
+            CycleSpectator();
             GetViewport().SetInputAsHandled();
             return;
         }
@@ -154,7 +160,7 @@ public partial class OnlineClientController : Node
             return;
         }
 
-        if (_localPlayer.SelectedClassId == AircraftClassId.Titanclaw &&
+        if (_localPlayer.CombatState.Titanclaw != null &&
             @event is InputEventKey { Pressed: true, Echo: false } flagshipKey)
         {
             Key key = flagshipKey.PhysicalKeycode == Key.None ? flagshipKey.Keycode : flagshipKey.PhysicalKeycode;
@@ -167,7 +173,7 @@ public partial class OnlineClientController : Node
 
         if (ActiveSessionMode == ServerSessionMode.CarrierBattle && @event.IsActionPressed("reset_flight"))
         {
-            SendPacketToServer(0, [(byte)NetMsgType.C2S_RequestCarrierControl], (int)ENetPacketPeer.FlagReliable);
+            RequestCarrierControl();
             return;
         }
         if (@event.IsActionPressed("fire_missile") &&
@@ -188,7 +194,8 @@ public partial class OnlineClientController : Node
     private int _connectionAttempt;
     private string _joinTicket = "";
 
-    public bool ConnectToRoom(string host, int port, string callsign, string? customVersionOverride = null, string roomCode = "")
+    public bool ConnectToRoom(string host, int port, string callsign, string? customVersionOverride = null,
+        string roomCode = "", string resumeMatchId = "")
     {
         DisconnectFromServer(notifyServer: false, reason: string.Empty);
 
@@ -197,6 +204,7 @@ public partial class OnlineClientController : Node
         PlayerCallsign = string.IsNullOrWhiteSpace(callsign) ? "FalconPilot" : callsign.Trim();
         _customProtocolVersion = customVersionOverride ?? NetProtocol.CurrentVersion;
         _roomCode = roomCode;
+        _resumeMatchId = resumeMatchId;
         LastErrorMessage = string.Empty;
         if (BackendEconomyClient.RequiresGoogleSignIn)
         {
@@ -230,18 +238,21 @@ public partial class OnlineClientController : Node
         if (err != Error.Ok)
         {
             GD.PushWarning($"[CLIENT] Network setup failed: {err}");
-            FailConnection("Không thể bắt đầu kết nối. Hãy thử lại.");
+            HandleTransportLoss("Không thể bắt đầu kết nối. Hãy thử lại.");
             return false;
         }
 
         _serverPeer = _enet.ConnectToHost(ServerHost, ServerPort, channels: 2);
         if (_serverPeer == null)
         {
-            FailConnection($"Không thể kết nối với {SkyBattleNetwork.DisplayName}.");
+            HandleTransportLoss($"Không thể kết nối với {SkyBattleNetwork.DisplayName}.");
             return false;
         }
 
-        _serverPeer.SetTimeout(16, 3500, 7500);
+        if (SkyBattle3D.Mobile.MobilePlatform.IsPlaytest)
+            _serverPeer.SetTimeout(16, 6000, 12000);
+        else
+            _serverPeer.SetTimeout(16, 3500, 7500);
         State = OnlineConnectionState.Connecting;
         _connectTimeoutTimer = 4.5f;
         GD.Print($"[CLIENT] Connecting to ENet server {ServerHost}:{ServerPort} as '{PlayerCallsign}'...");
@@ -250,21 +261,34 @@ public partial class OnlineClientController : Node
 
     private string _customProtocolVersion = NetProtocol.CurrentVersion;
 
-    public void DisconnectFromServer(bool notifyServer, string reason)
+    public void DisconnectFromServer(bool notifyServer, string reason) =>
+        ResetConnection(notifyServer, reason, reconnecting: false);
+
+    private void ResetConnection(bool notifyServer, string reason, bool reconnecting)
     {
+        if (!reconnecting)
+        {
+            _reconnectAttempts = 0;
+            _reconnectDelay = 0;
+        }
         _connectionAttempt++;
         _joinTicket = "";
+        _serverMatchId = "";
+        if (notifyServer) ClearMobileMatch();
         if (notifyServer && _serverPeer != null && State == OnlineConnectionState.InMatch)
         {
             _serverPeer.Send(0, NetProtocol.WriteSimple(NetMsgType.C2S_LeaveRoom), (int)ENetPacketPeer.FlagReliable);
             _enet?.Flush();
-            _serverPeer.PeerDisconnectNow(0);
+            _serverPeer.PeerDisconnectNow(NetProtocol.IntentionalLeave);
         }
 
         _enet?.Destroy();
         _enet = null;
         _serverPeer = null;
         _outboundDelayQueue.Clear();
+        _localPlayer?.TouchInput.Reset();
+        _pendingMissilePress=_pendingShieldPress=_pendingResetPress=false;
+        _pendingFlagshipAbilities=InputButtons.None;
         _unackedInputs.Clear();
         _serverDepartureActive = false;
         if (_localPlayer != null) _localPlayer.State.Departure = null;
@@ -276,9 +300,9 @@ public partial class OnlineClientController : Node
         ClearRemoteProxies();
 
         bool wasActive = State != OnlineConnectionState.Disconnected;
-        State = OnlineConnectionState.Disconnected;
+        State = reconnecting ? OnlineConnectionState.Connecting : OnlineConnectionState.Disconnected;
         ServerSupportsLaser = false;
-        ActiveSessionMode = ServerSessionMode.Domination;
+        if (!reconnecting) ActiveSessionMode = ServerSessionMode.Domination;
         CarrierBoarding = false;
         AssignedSlot = -1;
         AssignedActorId = -1;
@@ -307,7 +331,7 @@ public partial class OnlineClientController : Node
             LastErrorMessage = reason;
             ConnectionError?.Invoke(reason);
         }
-        else if (wasActive)
+        else if (wasActive && !reconnecting)
         {
             LeftOnlineMatch?.Invoke();
         }
@@ -321,8 +345,38 @@ public partial class OnlineClientController : Node
         }
     }
 
+    public void CycleSpectator()
+    {
+        if (State == OnlineConnectionState.InMatch && ActiveSessionMode == ServerSessionMode.Elimination && !RoomCanFly)
+            UpdateSpectatorTarget(cycle: true);
+    }
+
+    public void RequestCarrierControl()
+    {
+        if (State == OnlineConnectionState.InMatch && ActiveSessionMode == ServerSessionMode.CarrierBattle &&
+            _localPlayer?.GameplayOverlayBlockingInput == false)
+            SendPacketToServer(0, [(byte)NetMsgType.C2S_RequestCarrierControl], (int)ENetPacketPeer.FlagReliable);
+    }
+
+    public void RequestFlagshipAbility(InputButtons ability)
+    {
+        if (State == OnlineConnectionState.InMatch && _localPlayer is { CombatState.Titanclaw: not null,
+                GameplayOverlayBlockingInput: false } && !_serverDepartureActive)
+            _pendingFlagshipAbilities |= ability & (InputButtons.DragonCrown | InputButtons.OmegaSingularity);
+    }
+
     public override void _PhysicsProcess(double delta)
     {
+        if (IsReconnecting && _reconnectDelay > 0)
+        {
+            _reconnectDelay = Mathf.Max(0, _reconnectDelay - (float)delta);
+            if (_reconnectDelay == 0)
+            {
+                if (BackendEconomyClient.RequiresGoogleSignIn) _ = ConnectWithTicketAsync(_connectionAttempt);
+                else OpenRoomConnection();
+            }
+            return;
+        }
         if (State == OnlineConnectionState.Disconnected || _enet == null)
         {
             return;
@@ -339,7 +393,7 @@ public partial class OnlineClientController : Node
             _connectTimeoutTimer -= dt;
             if (_connectTimeoutTimer <= 0.0f)
             {
-                FailConnection("Hết thời gian chờ. Hãy thử kết nối lại.");
+                HandleTransportLoss("Hết thời gian chờ. Hãy thử kết nối lại.");
             }
             return;
         }
@@ -349,6 +403,7 @@ public partial class OnlineClientController : Node
             CurrentPingMs = (int)_serverPeer.GetStatistic(ENetPacketPeer.PeerStatistic.RoundTripTime) + SimulatedLatencyRttMs;
             if (ActiveSessionMode == ServerSessionMode.Elimination && !RoomCanFly)
             {
+                _localPlayer.TouchInput.Reset();
                 _pendingMissilePress = _pendingShieldPress = _pendingResetPress = false;
                 _pendingFlagshipAbilities = InputButtons.None;
                 UpdateSpectatorTarget(cycle: false);
@@ -365,6 +420,9 @@ public partial class OnlineClientController : Node
             return;
         }
 
+        InputButtons touchActions=_localPlayer.TouchInput.ConsumeNetworkActions(
+            !_serverDepartureActive && !TestAgentOverrideActive && _localPlayer.CombatState.IsAlive &&
+            !_localPlayer.GameplayOverlayBlockingInput && _localPlayer.CombatControlsEnabled);
         FlightInputSample sample;
         InputButtons buttons = InputButtons.None;
 
@@ -385,7 +443,7 @@ public partial class OnlineClientController : Node
             if (_pendingMissilePress) buttons |= InputButtons.FireMissile;
             if (_pendingShieldPress) buttons |= InputButtons.ShieldAbility;
             if (_pendingResetPress) buttons |= InputButtons.ManualReset;
-            buttons |= _pendingFlagshipAbilities;
+            buttons |= _pendingFlagshipAbilities | touchActions;
         }
 
         _pendingMissilePress = false;
@@ -514,7 +572,8 @@ public partial class OnlineClientController : Node
                                 ? CarrierDefinition.Code : AircraftCatalog.Get(UserSettings.SelectedAircraft).CodeId,
                             supportsTitanclaw: true,
                             supportsLaser: true,
-                            map: _domSim?.OrbitalBattlefield == true ? BattleMapId.Orbital : BattleMapId.Archipelago);
+                            map: _domSim?.OrbitalBattlefield == true ? BattleMapId.Orbital : BattleMapId.Archipelago,
+                            resumeMatchId: SkyBattle3D.Mobile.MobilePlatform.OnlineEnabled ? _resumeMatchId : null);
                     peer?.Send(0, helloBytes, (int)ENetPacketPeer.FlagReliable);
                     _enet?.Flush();
                     break;
@@ -523,7 +582,7 @@ public partial class OnlineClientController : Node
                     string err = string.IsNullOrEmpty(LastErrorMessage)
                         ? "Mất kết nối tới máy chủ phòng đấu"
                         : LastErrorMessage;
-                    FailConnection(err);
+                    HandleTransportLoss(err);
                     return;
 
                 case ENetConnection.EventType.Receive:
@@ -554,16 +613,31 @@ public partial class OnlineClientController : Node
             case NetMsgType.S2C_JoinRejected:
                 string rejectReason = NetProtocol.ReadJoinRejected(br);
                 GD.Print($"[CLIENT REJECTED] {rejectReason}");
-                FailConnection(rejectReason);
+                if (rejectReason == "Phiên vào lại đã hết hạn hoặc trận đã kết thúc.") ClearMobileMatch();
+                if (IsReconnecting && rejectReason == "Phi công này đang kết nối. Hãy thử lại khi phiên cũ đã ngắt.")
+                    HandleTransportLoss(rejectReason);
+                else
+                    FailConnection(rejectReason);
                 break;
 
             case NetMsgType.S2C_SessionMode:
                 ActiveSessionMode = NetProtocol.ReadSessionMode(br);
                 break;
 
+            case NetMsgType.S2C_ResumeMatch:
+                _serverMatchId = br.ReadString();
+                break;
+
             case NetMsgType.S2C_Welcome:
                 var welcome = NetProtocol.ReadWelcome(br);
+                if (_resumeMatchId.Length != 0 && _resumeMatchId != _serverMatchId)
+                {
+                    ClearMobileMatch();
+                    FailConnection("Máy chủ không xác nhận được trận cũ.");
+                    break;
+                }
                 EnterMatchFromWelcome(welcome.SlotIndex, welcome.ActorId, welcome.TeamId, welcome.Roster, welcome.Snapshot);
+                SaveMobileMatch(_serverMatchId);
                 break;
 
             case NetMsgType.S2C_AircraftAppearance:
@@ -615,12 +689,13 @@ public partial class OnlineClientController : Node
             case NetMsgType.S2C_RoomState when ActiveSessionMode == ServerSessionMode.Elimination:
                 bool wasFlying = RoomCanFly;
                 EliminationState = NetProtocol.ReadRoomState(br);
+                if (EliminationState.Phase is RoomPhase.Finished or RoomPhase.Closed) ClearMobileMatch();
                 if (wasFlying != RoomCanFly && _localPlayer != null)
                 {
                     bool capture = RoomCanFly && GetNodeOrNull<SkyBattle3D.UI.FlightHud>("../FlightHud")?.SettingsMenuOpen != true;
                     _localPlayer.GameplayOverlayBlockingInput = !capture;
                     if (capture) _localPlayer.SuppressNextClickFire();
-                    if (!TestAgentOverrideActive && DisplayServer.GetName() != "headless")
+                    if (!TestAgentOverrideActive && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest && DisplayServer.GetName() != "headless")
                         Input.MouseMode = capture ? Input.MouseModeEnum.Captured : Input.MouseModeEnum.Visible;
                 }
                 UpdateSpectatorTarget(cycle: false);
@@ -631,6 +706,7 @@ public partial class OnlineClientController : Node
                 break;
 
             case NetMsgType.S2C_RoomClosed when ActiveSessionMode == ServerSessionMode.Elimination:
+                ClearMobileMatch();
                 FailConnection("Quản trị viên đã đóng phòng.");
                 break;
         }
@@ -662,6 +738,7 @@ public partial class OnlineClientController : Node
         AssignedActorId = actorId;
         AssignedTeamId = teamId;
         State = OnlineConnectionState.InMatch;
+        _reconnectAttempts = 0;
         _unackedInputs.Clear();
 
         if (_combatSim != null)
@@ -692,8 +769,14 @@ public partial class OnlineClientController : Node
 
         if (_localPlayer != null)
         {
-            bool flagship = initialSnapshot.Actors.Exists(actor => actor.ActorId == actorId && actor.Titanclaw.HasValue);
-            _localPlayer.ApplyAircraftClass(flagship ? AircraftClassId.Titanclaw : AircraftClassId.FalconX);
+            bool reactor = initialSnapshot.Actors.Exists(actor => actor.ActorId == actorId && actor.Titanclaw.HasValue);
+            AircraftClassId initialClass = AircraftClassId.FalconX;
+            if (reactor)
+                initialClass = TitanclawDefinition.UsesReactor(_localPlayer.SelectedClassId)
+                    ? _localPlayer.SelectedClassId
+                    : AircraftClassId.Titanclaw;
+            _localPlayer.ApplyAircraftClass(initialClass);
+            _localPlayer.TouchInput.Reset();
             _localPlayer.OnlineNetworkControlled = true;
             _localPlayer.GameplayOverlayBlockingInput = ActiveSessionMode == ServerSessionMode.Elimination;
             _localPlayer.CombatControlsEnabled = true;
@@ -705,7 +788,7 @@ public partial class OnlineClientController : Node
 
         ApplyRosterUpdate(roster);
         ApplyWorldSnapshot(initialSnapshot, forceSnapLocal: true);
-        if (_customProtocolVersion != NetProtocol.CarrierVersion && _localPlayer != null && string.IsNullOrEmpty(BackendEconomyClient.PlayerToken) && _localPlayer.SelectedClassId != AircraftClassId.Titanclaw)
+        if (_customProtocolVersion != NetProtocol.CarrierVersion && _localPlayer is { CombatState.Titanclaw: null } && string.IsNullOrEmpty(BackendEconomyClient.PlayerToken))
         {
             byte[] appearance = UserSettings.SelectedAircraft == AircraftClassId.KittyNeon
                 ? NetProtocol.WriteExclusiveAppearance(true, AssignedSlot, (byte)AircraftClassId.KittyNeon)
@@ -875,7 +958,7 @@ public partial class OnlineClientController : Node
             }
             else if (_slotProxies.TryGetValue(a.SlotIndex, out RemoteAircraftProxy? proxy))
             {
-                proxy.PushSnapshot(snap.ServerTick, a, localNow);
+                proxy.PushSnapshot(snap.ServerTick, a, localNow, _configSyncedSlots.Contains(proxy.SlotIndex));
             }
         }
 
@@ -1058,6 +1141,7 @@ public partial class OnlineClientController : Node
 
             case CombatNetEventKind.MatchReset:
                 uint tick = br.ReadUInt32();
+                if (br.BaseStream.Position < br.BaseStream.Length) SaveMobileMatch(br.ReadString());
                 LatestServerTick = tick;
                 _forceSnapNextSnapshot = true;
                 _combatSim.ClearRemoteArena();
@@ -1070,6 +1154,7 @@ public partial class OnlineClientController : Node
                 break;
 
             case CombatNetEventKind.MatchEnded:
+                ClearMobileMatch();
                 MatchOutcome outcome = (MatchOutcome)br.ReadByte();
                 int bScore = br.ReadInt32();
                 int rScore = br.ReadInt32();
@@ -1087,8 +1172,13 @@ public partial class OnlineClientController : Node
         SendPacketToServer(channel, rawBytes, flags);
     }
 
-    public void SimulateAbruptSocketDropForTest()
+    public void SimulateAbruptSocketDropForTest(bool reconnect = false)
     {
+        if (reconnect)
+        {
+            HandleTransportLoss("Mất kết nối giả lập trong kiểm thử.");
+            return;
+        }
         // Destroy local socket without sending C2S_LeaveRoom to simulate sudden network drop
         _enet?.Destroy();
         _enet = null;
@@ -1101,6 +1191,40 @@ public partial class OnlineClientController : Node
 
     private void FailConnection(string reason)
     {
+        GD.Print($"[CLIENT DISCONNECT] {reason}");
         DisconnectFromServer(notifyServer: false, reason: reason);
+    }
+
+    private void HandleTransportLoss(string reason)
+    {
+        if (!SkyBattle3D.Mobile.MobilePlatform.IsPlaytest ||
+            (State != OnlineConnectionState.InMatch && !IsReconnecting) ||
+            _reconnectAttempts >= MaxMobileReconnectAttempts)
+        {
+            FailConnection(reason);
+            return;
+        }
+
+        _reconnectAttempts++;
+        _reconnectDelay = 2f * _reconnectAttempts;
+        GD.Print($"[CLIENT RECONNECT] {reason}; attempt {_reconnectAttempts}/{MaxMobileReconnectAttempts}");
+        ResetConnection(notifyServer: false, reason: string.Empty, reconnecting: true);
+        if (_localPlayer != null) _localPlayer.GameplayOverlayBlockingInput = true;
+    }
+
+    private void SaveMobileMatch(string matchId)
+    {
+        if (!SkyBattle3D.Mobile.MobilePlatform.OnlineEnabled || matchId.Length is < 1 or > 64 ||
+            BackendEconomyClient.PlayerId.Length == 0) return;
+        _resumeMatchId = matchId;
+        BattleMapId map = _domSim?.OrbitalBattlefield == true ? BattleMapId.Orbital : BattleMapId.Archipelago;
+        new SkyBattle3D.Mobile.MobileMatchResume(BackendEconomyClient.PlayerId, matchId, SessionToken,
+            ActiveSessionMode, map, _roomCode, LaunchContext.CarrierCaptainRequested).Save();
+    }
+
+    private void ClearMobileMatch()
+    {
+        _resumeMatchId = string.Empty;
+        if (SkyBattle3D.Mobile.MobilePlatform.OnlineEnabled) SkyBattle3D.Mobile.MobileMatchResume.Clear();
     }
 }

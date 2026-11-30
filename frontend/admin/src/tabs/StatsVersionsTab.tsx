@@ -65,7 +65,9 @@ export function StatsVersionsTab({ active = true }: { active?: boolean }) {
   useEffect(() => attachDialogLightDismissFallback(publishDialogRef.current), []);
   useAdminRefresh(() => loadVersions().catch(() => {}), active);
 
-  const currentAircraft = workingItems.find((i) => i.aircraftCode === selectedAircraftCode);
+  const sharesTitanclawProfile = ['ravager_midnight', 'ravager_reaper_overlord'].includes(selectedAircraftCode);
+  const currentAircraft = workingItems.find((i) =>
+    i.aircraftCode === (sharesTitanclawProfile ? titanclawCode : selectedAircraftCode));
   const currentLaser = currentAircraft?.laser;
   const currentHeavy = currentAircraft?.heavy;
   const draftVersion = versions.find((v) => v.header.status === 'Draft');
@@ -257,6 +259,9 @@ export function StatsVersionsTab({ active = true }: { active?: boolean }) {
 
             <AircraftIdentity code={selectedAircraftCode}
               name={catalog.find((entry) => entry.aircraftCode === selectedAircraftCode)?.displayName} />
+            {sharesTitanclawProfile && (
+              <p className="hint">Mẫu này dùng thông số của TITANCLAW-X Ω. Chọn TITANCLAW-X Ω để chỉnh thông số chung.</p>
+            )}
 
             {selectedAircraftCode === titanclawCode && (
               <fieldset>
@@ -281,7 +286,7 @@ export function StatsVersionsTab({ active = true }: { active?: boolean }) {
               </fieldset>
             )}
 
-            <fieldset>
+            <fieldset disabled={sharesTitanclawProfile}>
               <legend>Chiến đấu, Máu, Khiên &amp; Hồi chiêu Kỹ năng [Q] ({currentAircraft.aircraftCode})</legend>
               <div className="field-grid">
                 <div className="field">
@@ -320,7 +325,7 @@ export function StatsVersionsTab({ active = true }: { active?: boolean }) {
             </fieldset>
 
             {currentHeavy && (
-              <fieldset>
+              <fieldset disabled={sharesTitanclawProfile}>
                 <legend>Laser bám mục tiêu và động cơ · {currentAircraft.aircraftCode}</legend>
                 <p className="hint">Giữ chuột trái để khóa và bắn một phát. E hoặc chuột phải phóng rocket. Titanclaw dùng F cho Dragon Crown.</p>
                 <div className="field-grid">
@@ -342,7 +347,7 @@ export function StatsVersionsTab({ active = true }: { active?: boolean }) {
               </fieldset>
             )}
             {currentLaser && !currentHeavy && (
-              <fieldset>
+              <fieldset disabled={sharesTitanclawProfile}>
                 <legend>Laser trong trận online và Huấn luyện Offline</legend>
                 <div className="field-grid">
                   {laserFields.map(({ key, label, min, max, step }) => (
@@ -358,7 +363,7 @@ export function StatsVersionsTab({ active = true }: { active?: boolean }) {
               </fieldset>
             )}
 
-            <fieldset>
+            <fieldset disabled={sharesTitanclawProfile}>
               <legend>Tham số Vật lý Bay &amp; Độ cơ động ({currentAircraft.aircraftCode})</legend>
               <div className="field-grid">
                 <div className="field">

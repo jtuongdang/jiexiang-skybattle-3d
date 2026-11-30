@@ -78,6 +78,10 @@ public partial class ServerPlayerAircraft : CharacterBody3D, ICombatActor
             TitanclawDefinition.AddCollisionShapes(this);
             AllowManualReset = false;
         }
+        else if (classId == AircraftClassId.RavagerReaperOverlord)
+        {
+            TitanclawDefinition.AddOverlordCollisionShapes(this);
+        }
         else
         {
             AddChild(new CollisionShape3D

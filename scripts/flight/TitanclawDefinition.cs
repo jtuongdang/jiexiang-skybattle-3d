@@ -25,6 +25,24 @@ public static class TitanclawDefinition
     public const float SingularityRelease = 0.65f;
     public const string Motto = "BORN FROM DARKNESS. FORGED IN MAGMA.";
 
+    public static bool UsesReactor(AircraftClassId classId) => HeavyAircraftTuning.UsesTitanclawProfile((int)classId);
+
+    internal static AircraftClassSpec WithAirframe(AircraftClassSpec profile, AircraftClassSpec airframe) =>
+        profile with
+        {
+            ClassId = airframe.ClassId,
+            CodeId = airframe.CodeId,
+            DisplayName = airframe.DisplayName,
+            RoleSubtitle = airframe.RoleSubtitle,
+            AccentColor = airframe.AccentColor,
+            ImportedModelPath = airframe.ImportedModelPath,
+            HangarModelPath = airframe.HangarModelPath,
+            ImportedModelScale = airframe.ImportedModelScale,
+            TrainingLaser = profile.TrainingLaser is { } laser && airframe.TrainingLaser is { } mount
+                ? laser with { MuzzleOffset = mount.MuzzleOffset }
+                : profile.TrainingLaser
+        };
+
     public static TitanclawAbilitySpec Ability(TitanclawAbility ability) => ability switch
     {
         TitanclawAbility.Dominion => new(2500f, 6f, 10f, 250f, 350f),
@@ -89,6 +107,13 @@ public static class TitanclawDefinition
             AddBox(body, "TitanclawEngine", new(side * 2.2f, 0.12f, 9f),
                 new(1.45f, 1.6f, 4.7f));
         }
+    }
+
+    internal static void AddOverlordCollisionShapes(CharacterBody3D body)
+    {
+        AddBox(body, "OverlordHull", new(0f, -0.12f, 0.15f), new(2.0f, 1.28f, 7.1f));
+        foreach (int side in new[] { -1, 1 })
+            AddBox(body, "OverlordWing", new(side * 2.9f, -0.02f, 1.0f), new(5.2f, 0.38f, 2.65f), side * -21f);
     }
 
     private static void AddBox(CharacterBody3D body, string name, Vector3 position, Vector3 size, float sweep = 0f)

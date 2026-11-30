@@ -88,6 +88,14 @@ export interface PlayerProfile {
   lastSeenAtUtc: string;
 }
 
+export interface AdminPlayerSummary extends PlayerProfile {
+  email: string | null;
+  authProvider: 'Google' | 'EmailOtp' | null;
+  desktopApproved: number;
+  desktopPending: number;
+  desktopBlocked: number;
+}
+
 export interface OwnershipRecord {
   aircraftCode: string;
   source: string;
@@ -119,6 +127,7 @@ export interface PlayerDetailResponse {
   googleProfile?: {
     email: string;
     emailVerified: boolean;
+    authProvider?: 'Google' | 'EmailOtp';
     googleName: string;
     lastSignInAtUtc: string;
     lastCallsignAtUtc: string | null;

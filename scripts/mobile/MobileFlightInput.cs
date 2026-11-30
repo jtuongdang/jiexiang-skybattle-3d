@@ -1,5 +1,6 @@
 using Godot;
 using SkyBattle3D.Flight;
+using SkyBattle3D.Network;
 
 namespace SkyBattle3D.Mobile;
 
@@ -29,6 +30,14 @@ public sealed class MobileFlightInput
     public void RequestAbility() => _ability = true;
     public bool ConsumeMissile() { bool value = _missile; _missile = false; return value; }
     public bool ConsumeAbility() { bool value = _ability; _ability = false; return value; }
+    /// <summary>Transfer one-shot touch weapons to an online packet; blocked presses are discarded.</summary>
+    public InputButtons ConsumeNetworkActions(bool permitted)
+    {
+        bool missile=ConsumeMissile(), ability=ConsumeAbility();
+        if(!permitted || !Enabled) return InputButtons.None;
+        return (missile?InputButtons.FireMissile:InputButtons.None) |
+            (ability?InputButtons.ShieldAbility:InputButtons.None);
+    }
     public FlightInputSample Sample(bool inverted) => new(Throttle, Aim.Y * (inverted ? 1 : -1), Aim.X, Roll, Boost);
     public void Reset()
     {

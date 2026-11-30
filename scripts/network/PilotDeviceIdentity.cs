@@ -20,6 +20,7 @@ internal sealed record PilotDeviceIdentity(string DeviceCode, string DeviceProof
             "Windows" => "Windows",
             "macOS" => "macOS",
             "Linux" => "Linux",
+            "iOS" => "iOS",
             _ => "Other"
         };
         string installSecret = ReadOrCreateInstallSecret();

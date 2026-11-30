@@ -156,9 +156,11 @@ public partial class AircraftVisuals : Node3D
         PlaceEngineEffects(pivot, importedModel);
         if (spec.TrainingLaser?.Heavy is { } tuning && importedModel != null && DisplayServer.GetName() != "headless")
         {
+            bool overlord = classId == AircraftClassId.RavagerReaperOverlord;
             _heavyEngines = new HeavyEngineEffects { Name = "HeavyEngineEffects" };
             pivot.AddChild(_heavyEngines);
-            _heavyEngines.Configure(importedModel, tuning);
+            if (overlord) _heavyEngines.Scale = Vector3.One * 0.42f;
+            _heavyEngines.Configure(importedModel, tuning, overlord ? spec.AccentColor : null);
             if (_thrusterLeft != null) _thrusterLeft.Hide();
             if (_thrusterRight != null) _thrusterRight.Hide();
         }

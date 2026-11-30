@@ -22,7 +22,8 @@ public enum AircraftClassId
     RavagerMidnight = 12,
     Vx97Lancer = 13,
     XerathonMkII = 14,
-    Colossus = 15
+    Colossus = 15,
+    RavagerReaperOverlord = 16
 }
 
 public enum AircraftAbilityKind
@@ -114,11 +115,11 @@ public sealed record AircraftClassSpec
             Acceleration = Acceleration,
             Deceleration = Deceleration,
             BoostAcceleration = BoostAcceleration,
-            MaxBoostEnergy = ClassId == AircraftClassId.Titanclaw ? TitanclawDefinition.ReactorCapacity : 100f,
-            BoostDrainPerSecond = ClassId == AircraftClassId.Titanclaw ? TitanclawDefinition.ReactorDrain : 28f,
-            BoostRegenPerSecond = ClassId == AircraftClassId.Titanclaw ? TitanclawDefinition.ReactorRegen : 20f,
-            VelocityResponse = ClassId == AircraftClassId.Titanclaw ? 2.45f : 0f,
-            MinBoostEnergyToActivate = ClassId == AircraftClassId.Titanclaw ? 520f : 12f,
+            MaxBoostEnergy = TitanclawDefinition.UsesReactor(ClassId) ? TitanclawDefinition.ReactorCapacity : 100f,
+            BoostDrainPerSecond = TitanclawDefinition.UsesReactor(ClassId) ? TitanclawDefinition.ReactorDrain : 28f,
+            BoostRegenPerSecond = TitanclawDefinition.UsesReactor(ClassId) ? TitanclawDefinition.ReactorRegen : 20f,
+            VelocityResponse = TitanclawDefinition.UsesReactor(ClassId) ? 2.45f : 0f,
+            MinBoostEnergyToActivate = TitanclawDefinition.UsesReactor(ClassId) ? 520f : 12f,
             HudSpeedMultiplier = 3.6f,
             PitchSpeedDeg = PitchSpeedDeg,
             YawSpeedDeg = YawSpeedDeg,
@@ -153,11 +154,11 @@ public sealed record AircraftClassSpec
         target.Acceleration = Acceleration;
         target.Deceleration = Deceleration;
         target.BoostAcceleration = BoostAcceleration;
-        target.MaxBoostEnergy = ClassId == AircraftClassId.Titanclaw ? TitanclawDefinition.ReactorCapacity : 100f;
-        target.BoostDrainPerSecond = ClassId == AircraftClassId.Titanclaw ? TitanclawDefinition.ReactorDrain : 28f;
-        target.BoostRegenPerSecond = ClassId == AircraftClassId.Titanclaw ? TitanclawDefinition.ReactorRegen : 20f;
-        target.VelocityResponse = ClassId == AircraftClassId.Titanclaw ? 2.45f : 0f;
-        target.MinBoostEnergyToActivate = ClassId == AircraftClassId.Titanclaw ? 520f : 12f;
+        target.MaxBoostEnergy = TitanclawDefinition.UsesReactor(ClassId) ? TitanclawDefinition.ReactorCapacity : 100f;
+        target.BoostDrainPerSecond = TitanclawDefinition.UsesReactor(ClassId) ? TitanclawDefinition.ReactorDrain : 28f;
+        target.BoostRegenPerSecond = TitanclawDefinition.UsesReactor(ClassId) ? TitanclawDefinition.ReactorRegen : 20f;
+        target.VelocityResponse = TitanclawDefinition.UsesReactor(ClassId) ? 2.45f : 0f;
+        target.MinBoostEnergyToActivate = TitanclawDefinition.UsesReactor(ClassId) ? 520f : 12f;
         target.HudSpeedMultiplier = 3.6f;
         target.PitchSpeedDeg = PitchSpeedDeg;
         target.YawSpeedDeg = YawSpeedDeg;
@@ -179,8 +180,21 @@ public sealed class AircraftConfigSnapshot
     public AircraftConfigSnapshot(int versionNumber, IReadOnlyList<AircraftClassSpec> specs)
     {
         VersionNumber = versionNumber <= 0 ? 1 : versionNumber;
-        Specs = specs;
+        var resolved = new AircraftClassSpec[specs.Count];
+        for (int i = 0; i < resolved.Length; i++)
+        {
+            AircraftClassSpec spec = specs[i];
+            resolved[i] = TitanclawDefinition.UsesReactor(spec.ClassId) && spec.ClassId != AircraftClassId.Titanclaw
+                ? TitanclawDefinition.WithAirframe(GetTitanclawProfile(specs), spec)
+                : spec;
+        }
+        Specs = resolved;
     }
+
+    private static AircraftClassSpec GetTitanclawProfile(IReadOnlyList<AircraftClassSpec> specs) =>
+        (int)AircraftClassId.Titanclaw < specs.Count
+            ? specs[(int)AircraftClassId.Titanclaw]
+            : AircraftCatalog.Get(AircraftClassId.Titanclaw);
 
     public AircraftClassSpec Get(AircraftClassId id)
     {
@@ -370,6 +384,8 @@ public static class AircraftCatalog
         }
     };
 
+    private static readonly AircraftClassSpec TitanclawSpec = TitanclawDefinition.CreateSpec();
+
     private static readonly AircraftClassSpec[] AllSpecs =
     [
         .. OriginalSpecs,
@@ -455,7 +471,7 @@ public static class AircraftCatalog
             ImportedModelScale = 0.24f,
             TrainingLaser = new(new Vector3(0.005f, -0.028f, -3.78f), new Color(1.0f, 0.18f, 0.55f))
         },
-        TitanclawDefinition.CreateSpec(),
+        TitanclawSpec,
         OriginalSpecs[(int)AircraftClassId.FalconX] with
         {
             ClassId = AircraftClassId.AstraS7,
@@ -467,7 +483,7 @@ public static class AircraftCatalog
             ImportedModelScale = 0.28f,
             TrainingLaser = new(new Vector3(0, 0, -3.8f), new Color("74DFFF"))
         },
-        OriginalSpecs[(int)AircraftClassId.TitanG] with
+        TitanclawSpec with
         {
             ClassId = AircraftClassId.RavagerMidnight,
             CodeId = "ravager_midnight", DisplayName = "Ravager Midnight",
@@ -476,7 +492,7 @@ public static class AircraftCatalog
             ImportedModelPath = "res://assets/aircraft/ravager_midnight/Ravager_Midnight_Game.glb",
             HangarModelPath = "res://assets/aircraft/ravager_midnight/Ravager_Midnight.glb",
             ImportedModelScale = 0.2f,
-            TrainingLaser = new(new Vector3(0, 0, -3.8f), new Color("EF344A"), Heavy: HeavyAircraftTuning.DefaultFor(12))
+            TrainingLaser = TitanclawSpec.TrainingLaser!.Value with { MuzzleOffset = new(0, 0, -3.8f) }
         },
         OriginalSpecs[(int)AircraftClassId.ViperR] with
         {
@@ -500,7 +516,17 @@ public static class AircraftCatalog
             ImportedModelScale = 0.19f,
             TrainingLaser = new(new Vector3(0, 0, -3.8f), new Color("6EC7FF"))
         },
-        CarrierDefinition.CreateSpec(OriginalSpecs[0])
+        CarrierDefinition.CreateSpec(OriginalSpecs[0]),
+        TitanclawSpec with
+        {
+            ClassId = AircraftClassId.RavagerReaperOverlord,
+            CodeId = "ravager_reaper_overlord", DisplayName = "Ravager Reaper Overlord",
+            RoleSubtitle = "Cường kích Overlord", AccentColor = new Color("C484FF"),
+            ImportedModelPath = "res://assets/aircraft/ravager_reaper_overlord/Ravager_Overlord_Game.glb",
+            HangarModelPath = "res://assets/aircraft/ravager_reaper_overlord/Ravager_Overlord.glb",
+            ImportedModelScale = 0.14f,
+            TrainingLaser = TitanclawSpec.TrainingLaser!.Value with { MuzzleOffset = new(0, 0, -3.42f) }
+        }
     ];
 
     public static IReadOnlyList<AircraftClassSpec> All => AllSpecs;

@@ -23,10 +23,17 @@ public partial class MobileDetailCombatAutotestRunner : Node
             var director=scene.GetNode<TrainingDirector>("TrainingDirector");
             var combat=scene.GetNode<CombatSimulation>("CombatSimulation");
             Check(director.ActiveBotCount==7,"4v4 session contains seven AI aircraft");
-            foreach(var id in new[]{AircraftClassId.Titanclaw,AircraftClassId.RavagerMidnight})
+            var omega = AircraftCatalog.Get(AircraftClassId.Titanclaw);
+            foreach(var id in new[]{AircraftClassId.Titanclaw,AircraftClassId.RavagerMidnight,AircraftClassId.RavagerReaperOverlord})
             {
                 player.ApplyAircraftClass(id);
                 player.ResetToSpawn("Detail combat QA");
+                Check(player.CombatState.Titanclaw != null &&
+                    player.CombatState.MaxHealth == omega.MaxHealth &&
+                    player.CombatState.MaxShield == omega.MaxShield &&
+                    player.CombatState.MaxMissileCharges == omega.MaxMissileCharges &&
+                    player.Config!.MaxThrottleSpeed == omega.MaxThrottleSpeed &&
+                    player.TrainingLaser?.Heavy == omega.TrainingLaser?.Heavy, "Omega flight and combat profile: "+id);
                 for(int i=0;i<40;i++) await ToSignal(GetTree(),SceneTree.SignalName.PhysicsFrame);
                 var detail=player.GetNode<MobileFlightDetail>("MobileFlightDetail");
                 Check(detail.UsingMaster,"Master active during 4v4 flight: "+id);
@@ -41,22 +48,27 @@ public partial class MobileDetailCombatAutotestRunner : Node
                 target.CombatState.InvulnerableTimer=0;
                 await ToSignal(GetTree(),SceneTree.SignalName.PhysicsFrame);
                 float health=target.CombatState.Health;
+                int shots=player.CombatState.ShotsFired;
                 for(int i=0;i<30;i++)
                 {
                     player.StepPrimaryWeapon(true,1f/60);
                     await ToSignal(GetTree(),SceneTree.SignalName.PhysicsFrame);
                 }
                 player.StepPrimaryWeapon(false,1f/60);
-                Check(target.CombatState.Health<health && player.CombatState.ShotsFired>0,"Laser fires and damages enemy with Master hull: "+id);
-                player.CombatState.CandidateTargetId=target.ActorId;
-                player.CombatState.LockProgress01=1;
-                player.CombatState.MissileCharges=2;
+                Check(target.CombatState.Health<health && player.CombatState.ShotsFired==shots+1,"Laser fires and damages enemy with Master hull: "+id);
+                for (int i=0; i<90 && !player.CombatState.HasFullLock; i++)
+                    await ToSignal(GetTree(),SceneTree.SignalName.PhysicsFrame);
+                Check(player.CombatState.HasFullLock && player.CombatState.CandidateTargetId==target.ActorId,
+                    "Rocket acquires a real lock: "+id);
                 int missiles=player.CombatState.MissilesFired;
+                int hits=player.CombatState.MissilesHit;
                 Check(combat.TryFireMissile(player.ActorId) && player.CombatState.MissilesFired==missiles+1,
                     "Rocket still launches independently with Master hull: "+id);
                 Check(combat.ActiveMissiles.Any(m=>m.OwnerId==player.ActorId),"Live rocket exists in simulation");
                 for(int i=0;i<120;i++) await ToSignal(GetTree(),SceneTree.SignalName.PhysicsFrame);
-                Check(player.CombatState.MissilesHit>0,"Rocket reaches its target with Master hull: "+id);
+                Check(player.CombatState.MissilesHit>hits,"Rocket reaches its target with Master hull: "+id);
+                player.TryActivateReactorAbility(TitanclawAbility.Dominion);
+                Check(player.CombatState.Titanclaw?.Timers.Dominion>0,"Q activates the Omega reactor: "+id);
                 player.SetPhysicsProcess(true);
                 target.SetPhysicsProcess(true);
             }
@@ -64,7 +76,7 @@ public partial class MobileDetailCombatAutotestRunner : Node
             await Frame(); await Frame();
             Check(player.GetNode<MobileFlightDetail>("MobileFlightDetail").MasterRoot==null,
                 "Switching to a placeholder aircraft releases the previous Master");
-            GD.Print("MOBILE DETAIL COMBAT QA PASS — seven bots, Titanclaw/Ravager master hulls, laser damage and rocket hits");
+            GD.Print("MOBILE DETAIL COMBAT QA PASS — three Omega hulls, laser damage, rocket lock and hits");
             GetTree().Quit();
         }
         catch(Exception ex) { GD.PushError(ex.ToString()); GetTree().Quit(1); }

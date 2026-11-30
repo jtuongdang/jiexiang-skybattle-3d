@@ -9,11 +9,11 @@ using SkyBattle3D.Api.Services;
 namespace SkyBattle3D.Api.Data;
 
 public sealed record GoogleProfileDto(string Email, bool EmailVerified, string GoogleName,
-    string LastSignInAtUtc, string? LastCallsignAtUtc, string? NextCallsignChangeAtUtc);
+    string LastSignInAtUtc, string? LastCallsignAtUtc, string? NextCallsignChangeAtUtc, string AuthProvider = "Google");
 public sealed record SignedInPilotDto(PlayerProfileDto Player, GoogleProfileDto Google, string SessionExpiresAtUtc,
     PlayerDeviceStatus? Device = null)
 {
-    public bool NeedsCallsign => Google.LastCallsignAtUtc == null;
+    public bool NeedsCallsign => string.IsNullOrWhiteSpace(Player.Callsign);
 }
 public sealed record PilotLoginResult(string PlayerToken, SignedInPilotDto Profile);
 public sealed record CallsignUpdate(string? Callsign);
@@ -22,8 +22,14 @@ public sealed partial class GameRepository
 {
     private const int CallsignCooldownDays = 7;
 
-    public async Task<PilotLoginResult> SignInGooglePlayerAsync(
-        GoogleIdentity identity, PlayerDeviceRegistration device, CancellationToken ct)
+    public Task<PilotLoginResult> SignInGooglePlayerAsync(GoogleIdentity identity, PlayerDeviceRegistration device, CancellationToken ct)
+        => SignInIdentityAsync(identity,device,false,ct);
+
+    public Task<PilotLoginResult> SignInEmailPlayerAsync(string verifiedEmail,PlayerDeviceRegistration device,CancellationToken ct)
+        => SignInIdentityAsync(new GoogleIdentity("emailotp:"+AdminAuthService.Sha256Hex(verifiedEmail),verifiedEmail,true,"Phi công SkyBattle"),device,true,ct);
+
+    private async Task<PilotLoginResult> SignInIdentityAsync(
+        GoogleIdentity identity,PlayerDeviceRegistration device,bool emailLogin,CancellationToken ct)
     {
         DateTime now = DateTime.UtcNow;
         string nowUtc = now.ToString("O");
@@ -37,9 +43,14 @@ public sealed partial class GameRepository
         {
             find.Transaction = tx;
             string updateLock = SqlWriteLock;
-            find.CommandText = $"SELECT PlayerId FROM {_db.T("player_google")}{updateLock} WHERE GoogleSubject = @subject;";
+            find.CommandText = emailLogin
+                ? $"SELECT PlayerId FROM {_db.T("player_google")}{updateLock} WHERE LOWER(Email) = @email AND EmailVerified = 1;"
+                : $"SELECT PlayerId FROM {_db.T("player_google")}{updateLock} WHERE GoogleSubject = @subject OR (GoogleSubject LIKE 'emailotp:%' AND LOWER(Email) = @email AND EmailVerified = 1);";
+            P(find,"@email",identity.Email.Trim().ToLowerInvariant());
             P(find, "@subject", identity.Subject);
-            playerId = (string?)await find.ExecuteScalarAsync(ct);
+            await using var found=await find.ExecuteReaderAsync(ct);
+            playerId=await found.ReadAsync(ct)?found.GetString(0):null;
+            if(await found.ReadAsync(ct)) throw new InvalidOperationException("Account identity requires review.");
         }
 
         bool isNew = playerId == null;
@@ -49,8 +60,9 @@ public sealed partial class GameRepository
             player.Transaction = tx;
             player.CommandText = isNew
                 ? $@"INSERT INTO {_db.T("players")} (PlayerId, TokenHash, Callsign, CoinBalance, SelectedAircraftCode, CreatedAtUtc, UpdatedAtUtc, LastSeenAtUtc)
-                    VALUES (@id, @hash, '', 0, 'falcon_x', @now, @now, @now);"
-                : $@"UPDATE {_db.T("players")} SET TokenHash = @hash, UpdatedAtUtc = @now, LastSeenAtUtc = @now WHERE PlayerId = @id;";
+                    VALUES (@id, @hash, @initialCallsign, 0, 'falcon_x', @now, @now, @now);"
+                : $@"UPDATE {_db.T("players")} SET TokenHash = @hash, Callsign = CASE WHEN Callsign = '' AND @initialCallsign <> '' THEN @initialCallsign ELSE Callsign END, UpdatedAtUtc = @now, LastSeenAtUtc = @now WHERE PlayerId = @id;";
+            P(player, "@initialCallsign", emailLogin?"Pilot-"+playerId[^6..]:"");
             P(player, "@id", playerId);
             P(player, "@hash", AdminAuthService.Sha256Hex(NewPlayerToken()));
             P(player, "@now", nowUtc);
@@ -65,10 +77,14 @@ public sealed partial class GameRepository
                     (PlayerId, GoogleSubject, Email, EmailVerified, GoogleName, LastSignInAtUtc, SessionExpiresAtUtc)
                     VALUES (@id, @subject, @email, @verified, @name, @now, @expires);"
                 : $@"UPDATE {_db.T("player_google")}
-                    SET Email = @email, EmailVerified = @verified, GoogleName = @name, LastSignInAtUtc = @now, SessionExpiresAtUtc = @expires
+                    SET Email = @email, EmailVerified = @verified,
+                        GoogleSubject = CASE WHEN @emailLogin = 1 THEN GoogleSubject ELSE @subject END,
+                        GoogleName = CASE WHEN @emailLogin = 1 THEN GoogleName ELSE @name END,
+                        LastSignInAtUtc = @now, SessionExpiresAtUtc = @expires
                     WHERE PlayerId = @id;";
             P(google, "@id", playerId);
-            if (isNew) P(google, "@subject", identity.Subject);
+            P(google, "@subject", identity.Subject);
+            P(google,"@emailLogin",emailLogin?1:0);
             P(google, "@email", identity.Email);
             P(google, "@verified", identity.EmailVerified ? 1 : 0);
             P(google, "@name", identity.Name);
@@ -79,6 +95,21 @@ public sealed partial class GameRepository
 
         if (isNew) await EnsureFreeAircraftOwnedInternalAsync(conn, tx, playerId, nowUtc, ct);
         await RegisterDeviceSessionAsync(conn, tx, playerId, identity.Email, device, token, nowUtc, expiresUtc, ct);
+        if(emailLogin)
+        {
+            await using var approve=conn.CreateCommand(); approve.Transaction=tx;
+            approve.CommandText=$@"UPDATE {_db.T("player_devices")}
+                SET Status='Approved', ReviewedAtUtc=@now, ReviewedBy='Email OTP', ReviewReason='Mailbox verified by single-use code'
+                WHERE PlayerId=@pid AND DeviceCode=@code AND ProofHash=@proof AND Email=@email AND Status='Pending';";
+            P(approve,"@now",nowUtc);P(approve,"@pid",playerId);P(approve,"@code",device.DeviceCode!);
+            P(approve,"@proof",AdminAuthService.Sha256Hex(device.DeviceProof!));P(approve,"@email",identity.Email.ToLowerInvariant());
+            await approve.ExecuteNonQueryAsync(ct);
+        }
+        else if (identity.EmailVerified && device.Platform is ("Windows" or "macOS" or "Linux"))
+        {
+            await TryAutoApproveDesktopAsync(conn, tx, playerId, identity.Email,
+                AdminAuthService.Sha256Hex(token + "." + device.DeviceProof), nowUtc, ct);
+        }
         var profile = await ReadSignedInPilotAsync(conn, tx, playerId, ct, token + "." + device.DeviceProof);
         await tx.CommitAsync(ct);
         return new PilotLoginResult(token, profile!);
@@ -90,8 +121,19 @@ public sealed partial class GameRepository
         await using DbConnection conn = await _db.OpenConnectionAsync(ct);
         var player = await ReadPlayerByTokenInternalAsync(conn, null, token, ct, allowUnnamed: true, allowDeviceReview: true);
         if (player == null) return null;
-        await TouchDeviceSessionAsync(conn, null, token, DateTime.UtcNow.ToString("O"), ct);
+        string nowUtc = DateTime.UtcNow.ToString("O");
+        await TouchDeviceSessionAsync(conn, null, token, nowUtc, ct);
         var profile = await ReadSignedInPilotAsync(conn, null, player.PlayerId, ct, token);
+        if (profile is { Device.Status: "Pending", Device.Platform: "Windows" or "macOS" or "Linux",
+                Google.EmailVerified: true, Google.AuthProvider: "Google" } &&
+            (await ReadDesktopDevicePolicyAsync(conn, null, ct)).Enabled)
+        {
+            await using DbTransaction tx = await conn.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+            bool approved = await TryAutoApproveDesktopAsync(conn, tx, player.PlayerId, profile.Google.Email,
+                AdminAuthService.Sha256Hex(token), nowUtc, ct);
+            await tx.CommitAsync(ct);
+            if (approved) profile = await ReadSignedInPilotAsync(conn, null, player.PlayerId, ct, token);
+        }
         return profile?.Device == null ? null : profile;
     }
 
@@ -104,6 +146,41 @@ public sealed partial class GameRepository
         P(cmd, "@replacement", AdminAuthService.Sha256Hex(NewPlayerToken()));
         P(cmd, "@hash", AdminAuthService.Sha256Hex(token));
         await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    public async Task<bool> DeletePlayerAccountAsync(string? token, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(token)) return false;
+        await using DbConnection conn = await _db.OpenConnectionAsync(ct);
+        await using DbTransaction tx = await conn.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        var player = await ReadPlayerByTokenInternalAsync(conn, tx, token, ct, allowUnnamed: true,
+            lockGoogle: true, allowDeviceReview: true);
+        if (player == null) return false;
+
+        await using DbCommand audit = conn.CreateCommand();
+        audit.Transaction = tx;
+        audit.CommandText = $"""
+            DELETE FROM {_db.T("admin_audit_logs")}
+            WHERE TargetId = @playerId OR
+              (TargetType = 'PlayerDevice' AND TargetId IN (
+                SELECT DeviceAccessId FROM {_db.T("player_devices")} WHERE PlayerId = @playerId));
+            """;
+        P(audit, "@playerId", player.PlayerId);
+        await audit.ExecuteNonQueryAsync(ct);
+
+        // The public match summary can remain. Remove rows that identify this player.
+        foreach (string table in new[] { "player_devices", "player_callsign_changes", "player_google",
+                     "player_aircraft_ownership", "coin_transactions", "match_players", "players" })
+        {
+            await using DbCommand command = conn.CreateCommand();
+            command.Transaction = tx;
+            command.CommandText = $"DELETE FROM {_db.T(table)} WHERE PlayerId = @playerId;";
+            P(command, "@playerId", player.PlayerId);
+            await command.ExecuteNonQueryAsync(ct);
+        }
+
+        await tx.CommitAsync(ct);
+        return true;
     }
 
     public async Task<(int Status, string Message, SignedInPilotDto? Profile)> UpdatePilotCallsignAsync(
@@ -158,7 +235,7 @@ public sealed partial class GameRepository
         if (player == null) return null;
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
-        cmd.CommandText = $@"SELECT Email, EmailVerified, GoogleName, LastSignInAtUtc, LastCallsignAtUtc, SessionExpiresAtUtc
+        cmd.CommandText = $@"SELECT Email, EmailVerified, GoogleName, LastSignInAtUtc, LastCallsignAtUtc, SessionExpiresAtUtc, GoogleSubject
             FROM {_db.T("player_google")} WHERE PlayerId = @id;";
         P(cmd, "@id", playerId);
         await using var reader = await cmd.ExecuteReaderAsync(ct);
@@ -168,7 +245,7 @@ public sealed partial class GameRepository
             : DateTime.Parse(lastChange, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind)
                 .AddDays(CallsignCooldownDays).ToString("O");
         var google = new GoogleProfileDto(reader.GetString(0), Convert.ToBoolean(reader.GetValue(1)),
-            reader.GetString(2), reader.GetString(3), lastChange, nextChange);
+            reader.GetString(2), reader.GetString(3), lastChange, nextChange,reader.GetString(6).StartsWith("emailotp:")?"EmailOtp":"Google");
         string expiry = reader.GetString(5);
         await reader.CloseAsync();
         var device = token != null ? await ReadDeviceSessionAsync(conn, tx, AdminAuthService.Sha256Hex(token), ct) : null;

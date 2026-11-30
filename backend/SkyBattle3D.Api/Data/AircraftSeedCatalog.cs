@@ -1,4 +1,5 @@
 using SkyBattle3D.Api.Models;
+using SkyBattle3D.Combat;
 
 namespace SkyBattle3D.Api.Data;
 
@@ -17,7 +18,24 @@ public static class AircraftSeedCatalog
     public static bool SupportsTrainingLaser(string aircraftCode) => aircraftCode is
         "raven_x9_mk2" or "raven_x9_mk3" or "obsidian_leviathan" or "velyx_infinity"
         or "velyx_apex" or "kitty_neon" or "titanclaw_magma_crown"
-        or "cvn01_colossus" or "astra_s7" or "ravager_midnight" or "vx97_lancer" or "xerathon_mk2";
+        or "cvn01_colossus" or "astra_s7" or "ravager_midnight" or "vx97_lancer" or "xerathon_mk2"
+        or "ravager_reaper_overlord";
+
+    private static bool UsesTitanclawProfile(AircraftSimulationStatsDto stats) =>
+        (stats.AircraftCode, stats.ClassId) is ("titanclaw_magma_crown", 10) or ("ravager_midnight", 12)
+            or ("ravager_reaper_overlord", 16);
+
+    public static void ApplyTitanclawProfile(List<AircraftSimulationStatsDto> items)
+    {
+        var profile = items.Find(item => item.ClassId == HeavyAircraftTuning.TitanclawClassId);
+        if (profile == null) return;
+        for (int i = 0; i < items.Count; i++)
+        {
+            var item = items[i];
+            if (item.ClassId != profile.ClassId && UsesTitanclawProfile(item))
+                items[i] = profile with { AircraftCode = item.AircraftCode, ClassId = item.ClassId };
+        }
+    }
 
     public static IReadOnlyList<SeedAircraftDefinition> BuildAll(string nowUtc)
     {
@@ -133,6 +151,23 @@ public static class AircraftSeedCatalog
             RollResponsiveness: 12.5f,
             MouseTurnBankAngleDeg: 38.0f);
 
+        var omegaStats = falconStats with
+        {
+            AircraftCode = "titanclaw_magma_crown",
+            ClassId = 10,
+            AbilityKind = 4,
+            AbilityName = "Magma Dominion",
+            AbilityHudShortName = "DOMINION",
+            AbilityDescription = "Trường magma ở cự ly gần. F đánh thức Dragon Crown, R tích tụ Omega Singularity.",
+            AbilityDurationSeconds = 6f, AbilityCooldownSeconds = 10f,
+            MaxHealth = 20000f, MaxShield = 12000f, GunDamage = 420f, GunFireInterval = 0.05f, MaxMissileCharges = 8,
+            MissileLockAcquireSeconds = DefaultMissileLockAcquireSeconds, MinSpeed = 46f,
+            MaxThrottleSpeed = 1400f / 3.6f, BoostMaxSpeed = 2400f / 3.6f,
+            Acceleration = 95f, Deceleration = 75f, BoostAcceleration = 220f,
+            PitchSpeedDeg = 68f, YawSpeedDeg = 48f, RollSpeedDeg = 110f,
+            AngularResponsiveness = 3.7f, RollResponsiveness = 4.2f, MouseTurnBankAngleDeg = 26f
+        };
+
         return
         [
             new SeedAircraftDefinition(
@@ -217,22 +252,7 @@ public static class AircraftSeedCatalog
                     false, "", "res://assets/aircraft/titanclaw/Titanclaw_Magma_Crown_Game_Runtime.glb",
                     "res://assets/aircraft/titanclaw/Titanclaw_Magma_Crown_Runtime.glb", 0.075f,
                     AcquisitionModes.AdminGrantOnly, 0, 100, 100, 100, 78, nowUtc),
-                falconStats with
-                {
-                    AircraftCode = "titanclaw_magma_crown",
-                    ClassId = 10,
-                    AbilityKind = 4,
-                    AbilityName = "Magma Dominion",
-                    AbilityHudShortName = "DOMINION",
-                    AbilityDescription = "Trường magma ở cự ly gần. F đánh thức Dragon Crown, R tích tụ Omega Singularity.",
-                    AbilityDurationSeconds = 6f, AbilityCooldownSeconds = 10f,
-                    MaxHealth = 20000f, MaxShield = 12000f, GunDamage = 420f, GunFireInterval = 0.05f, MaxMissileCharges = 8,
-                    MissileLockAcquireSeconds = DefaultMissileLockAcquireSeconds, MinSpeed = 46f,
-                    MaxThrottleSpeed = 1400f / 3.6f, BoostMaxSpeed = 2400f / 3.6f,
-                    Acceleration = 95f, Deceleration = 75f, BoostAcceleration = 220f,
-                    PitchSpeedDeg = 68f, YawSpeedDeg = 48f, RollSpeedDeg = 110f,
-                    AngularResponsiveness = 3.7f, RollResponsiveness = 4.2f, MouseTurnBankAngleDeg = 26f
-                }),
+                omegaStats),
             new SeedAircraftDefinition(
                 new AircraftCatalogRow("astra_s7", 11, "Astra S-7", "Tiêm kích ion đa năng", "#74DFFF",
                     false, "", "res://assets/aircraft/astra_s7/Astra_S7_Game.glb",
@@ -243,8 +263,8 @@ public static class AircraftSeedCatalog
                 new AircraftCatalogRow("ravager_midnight", 12, "Ravager Midnight", "Cường kích Midnight", "#EF344A",
                     false, "", "res://assets/aircraft/ravager_midnight/Ravager_Midnight_Game.glb",
                     "res://assets/aircraft/ravager_midnight/Ravager_Midnight.glb", 0.2f,
-                    AcquisitionModes.Free, 0, 60, 95, 96, 54, nowUtc),
-                titanStats with { AircraftCode = "ravager_midnight", ClassId = 12 }),
+                    AcquisitionModes.Free, 0, 100, 100, 100, 78, nowUtc),
+                omegaStats with { AircraftCode = "ravager_midnight", ClassId = 12 }),
             new SeedAircraftDefinition(
                 new AircraftCatalogRow("vx97_lancer", 13, "VX-97 Lancer", "Tiêm kích đánh chặn Auric Storm", "#FFD46A",
                     false, "", "res://assets/aircraft/vx97_lancer/VX97_Lancer_Game.glb",
@@ -269,15 +289,20 @@ public static class AircraftSeedCatalog
                     AngularResponsiveness = 2, RollResponsiveness = 2,
                     MaxHealth = 40000, MaxShield = 12000, MaxMissileCharges = 4,
                     GunDamage = 100, GunFireInterval = .12f,
-                    Laser = new AircraftLaserStatsDto(.25f, 5, 180, 1600) })
-
+                    Laser = new AircraftLaserStatsDto(.25f, 5, 180, 1600) }),
+            new SeedAircraftDefinition(
+                new AircraftCatalogRow("ravager_reaper_overlord", 16, "Ravager Reaper Overlord", "Cường kích Overlord", "#C484FF",
+                    false, "", "res://assets/aircraft/ravager_reaper_overlord/Ravager_Overlord_Game.glb",
+                    "res://assets/aircraft/ravager_reaper_overlord/Ravager_Overlord.glb", .14f,
+                    AcquisitionModes.Free, 0, 100, 100, 100, 78, nowUtc),
+                omegaStats with { AircraftCode = "ravager_reaper_overlord", ClassId = 16 })
         ];
     }
 
     public static string? ValidateSimulationStats(AircraftSimulationStatsDto s)
     {
-        if (s.Heavy is { } heavy &&
-            ((s.AircraftCode, s.ClassId) is not ("titanclaw_magma_crown", 10) and not ("ravager_midnight", 12) || !heavy.IsValid()))
+        bool flagship = UsesTitanclawProfile(s);
+        if (s.Heavy is { } heavy && (!flagship || !heavy.IsValid()))
             return $"[{s.AircraftCode}] Thông số laser hạng nặng hoặc động cơ không hợp lệ.";
         if (s.Laser is { } laser)
         {
@@ -293,7 +318,6 @@ public static class AircraftSeedCatalog
         }
 
         bool carrier = s.AircraftCode == "cvn01_colossus" && s.ClassId == 15;
-        bool flagship = s.AircraftCode == "titanclaw_magma_crown" && s.ClassId == 10;
         float healthLimit = flagship || carrier ? 50000f : 5000f;
         float shieldLimit = flagship || carrier ? 30000f : 3000f;
         float cruiseLimit = flagship ? 500f : 320f;

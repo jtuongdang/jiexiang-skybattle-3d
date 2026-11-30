@@ -32,6 +32,7 @@ public partial class MobileFlightHud
     }
     private void DrawMatchStatus()
     {
+        if(IsOnlineSession) { DrawOnlineStatus(); return; }
         Vector2 middle=new(Size.X/2,_safe.Position.Y+29*_unit);
         GameSessionMode session=_director.SessionMode;
         string title=MobileGameModes.Name(MobileGameModes.FromSession(session));
@@ -90,15 +91,22 @@ public partial class MobileFlightHud
             Vector3 delta=position-_player.GlobalPosition;
             return center+new Vector2(delta.X,delta.Z).Rotated(-angle).LimitLength(1600)/1600*radius*0.86f;
         }
-        if(_director.SessionMode==GameSessionMode.DominationActive && _domination!=null)
+        if((_director.SessionMode==GameSessionMode.DominationActive ||
+            (IsOnlineSession && _online?.ActiveSessionMode==SkyBattle3D.Network.ServerSessionMode.Domination)) && _domination!=null)
         foreach(var zone in _domination.Zones)
         {
             Vector2 point=Dot(zone.WorldPosition);
             DrawRect(new Rect2(point-Vector2.One*4*_unit,Vector2.One*8*_unit),_gold);
         }
-        foreach(var bot in _director.SpawnedBots)
-            if(IsInstanceValid(bot) && bot.CombatState.IsAlive && (bot.TeamId==_player.TeamId || !bot.CombatState.IsStealthCloaked))
-                DrawCircle(Dot(bot.GlobalPosition),3.5f*_unit,bot.TeamId==_player.TeamId?_cyan:new Color("FF6A55"));
+        foreach(var bot in TargetActors)
+            if(bot.CombatState.IsAlive && (bot.TeamId==_player.TeamId || !bot.CombatState.IsStealthCloaked))
+                DrawCircle(Dot(bot.CombatPosition),3.5f*_unit,bot.TeamId==_player.TeamId?_cyan:new Color("FF6A55"));
+        if(IsOnlineSession && _online?.ActiveSessionMode==SkyBattle3D.Network.ServerSessionMode.EndlessAirspace &&
+            _endless?.SupplyDrop is {EventId:>0,Status:SkyBattle3D.Endless.SupplyDropStatus.Active} supply)
+        {
+            Vector2 point=Dot(supply.Position);
+            DrawRect(new Rect2(point-Vector2.One*5*_unit,Vector2.One*10*_unit),_gold);
+        }
         DrawColoredPolygon([center+new Vector2(0,-8)*_unit,center+new Vector2(-6,6)*_unit,center+new Vector2(6,6)*_unit],Colors.White);
     }
     private void DrawWarnings()
@@ -106,7 +114,7 @@ public partial class MobileFlightHud
         string warning=_player.CombatState.IncomingMissileCount>0?"⚠ TÊN LỬA ĐANG BÁM ĐUÔI · BOOST!":
             _player.CombatState.Health<_player.CombatState.MaxHealth*0.25f?"⚠ MÁY BAY HƯ HẠI NẶNG":string.Empty;
         if(warning.Length>0) Text(new Vector2(Size.X/2-260*_unit,_safe.End.Y-90*_unit),warning,27,new Color("FF7055"));
-        if(!_player.CombatState.IsAlive && !MobileGameModes.Completed(_director.SessionMode))
+        if(!_player.CombatState.IsAlive && !IsOnlineSession && !MobileGameModes.Completed(_director.SessionMode))
             Text(Size/2+new Vector2(-170,125)*_unit,$"HỒI SINH SAU {_player.CombatState.RespawnTimer:0.0}s",28,_gold);
     }
     private void DrawResult()

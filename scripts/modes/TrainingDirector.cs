@@ -232,7 +232,7 @@ public partial class TrainingDirector : Node
                     {
                         _onlineClient.SessionToken = LaunchContext.OnlineSessionToken;
                         _onlineClient.ConnectToRoom(LaunchContext.OnlineHost, LaunchContext.OnlinePort,
-                            LaunchContext.OnlineCallsign, NetProtocol.CarrierVersion);
+                            LaunchContext.OnlineCallsign, NetProtocol.CarrierVersion, resumeMatchId: LaunchContext.OnlineResumeMatchId);
                     }
                     break;
 
@@ -249,7 +249,8 @@ public partial class TrainingDirector : Node
                             LaunchContext.OnlinePort,
                             LaunchContext.OnlineCallsign,
                             LaunchContext.OnlineVersionOverride,
-                            fromHangar == PendingLaunchMode.EliminationOnline ? LaunchContext.RoomCode : string.Empty);
+                            fromHangar == PendingLaunchMode.EliminationOnline ? LaunchContext.RoomCode : string.Empty,
+                            LaunchContext.OnlineResumeMatchId);
                     }
                     break;
             }
@@ -491,7 +492,8 @@ public partial class TrainingDirector : Node
         }
 
         LaunchContext.SetReturnToHangarOnlineAlert(onlineAlert ?? string.Empty);
-        GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, LaunchContext.HangarScenePath);
+        GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile,
+            SkyBattle3D.Mobile.MobilePlatform.IsPlaytest ? "res://scenes/mobile/MobilePlaytest.tscn" : LaunchContext.HangarScenePath);
     }
 
     private void OnOnlineMatchSynced()
@@ -513,7 +515,7 @@ public partial class TrainingDirector : Node
                 _player.SuppressNextClickFire();
                 _player.ShowStatusMessage("ENDLESS AIRSPACE — Bay tự do giữa các khu vực & tranh kiện tiếp tế!");
             }
-            if (!isAutoAgent && DisplayServer.GetName() != "headless")
+            if (!isAutoAgent && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest && DisplayServer.GetName() != "headless")
             {
                 Input.MouseMode = Input.MouseModeEnum.Captured;
             }
@@ -536,7 +538,7 @@ public partial class TrainingDirector : Node
                 _player.GameplayOverlayBlockingInput = false;
                 _player.SuppressNextClickFire();
             }
-            if (!isAutoAgent && DisplayServer.GetName() != "headless")
+            if (!isAutoAgent && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest && DisplayServer.GetName() != "headless")
             {
                 Input.MouseMode = Input.MouseModeEnum.Captured;
             }

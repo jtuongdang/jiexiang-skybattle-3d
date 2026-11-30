@@ -76,6 +76,7 @@ public static class LaunchContext
     public static string OnlineCallsign { get; private set; } = "FalconVN";
     public static string OnlineSessionToken { get; private set; } = Guid.NewGuid().ToString("N")[..12];
     public static string? OnlineVersionOverride { get; private set; }
+    public static string OnlineResumeMatchId { get; private set; } = string.Empty;
     public static bool CarrierCaptainRequested { get; set; }
     public static string RoomCode { get; private set; } = string.Empty;
     public static string RoomHost { get; private set; } = NetProtocol.DefaultHost;
@@ -105,7 +106,8 @@ public static class LaunchContext
         string callsign,
         string sessionToken,
         string? versionOverride = null,
-        PendingLaunchMode onlineMode = PendingLaunchMode.DominationOnline)
+        PendingLaunchMode onlineMode = PendingLaunchMode.DominationOnline,
+        string resumeMatchId = "")
     {
         PendingMode = onlineMode;
         LaunchedFromHangar = true;
@@ -114,6 +116,7 @@ public static class LaunchContext
         OnlineCallsign = string.IsNullOrWhiteSpace(callsign) ? "FalconVN" : callsign.Trim();
         OnlineSessionToken = string.IsNullOrWhiteSpace(sessionToken) ? Guid.NewGuid().ToString("N")[..12] : sessionToken;
         OnlineVersionOverride = versionOverride;
+        OnlineResumeMatchId = resumeMatchId;
         PendingHangarOnlineAlert = string.Empty;
     }
 
@@ -127,14 +130,17 @@ public static class LaunchContext
         QueueOnlineMode(host, port, callsign, sessionToken, versionOverride, PendingLaunchMode.EndlessOnline);
     }
 
-    public static void QueueEliminationRoom(string host, int port, string callsign, string code)
+    public static void QueueEliminationRoom(string host, int port, string callsign, string code,
+        string? resumeSession = null, string resumeMatchId = "")
     {
         host = string.IsNullOrWhiteSpace(host) ? NetProtocol.DefaultHost : host.Trim();
         if (RoomHost != host || RoomPort != port || RoomCode != code) RoomToken = Guid.NewGuid().ToString("N");
+        if (!string.IsNullOrEmpty(resumeSession)) RoomToken = resumeSession;
         RoomHost = host;
         RoomPort = port;
         RoomCode = code;
-        QueueOnlineMode(host, port, callsign, RoomToken, NetProtocol.EliminationVersion, PendingLaunchMode.EliminationOnline);
+        QueueOnlineMode(host, port, callsign, RoomToken, NetProtocol.EliminationVersion,
+            PendingLaunchMode.EliminationOnline, resumeMatchId);
     }
 
     public static PendingLaunchMode ConsumePendingMode()
