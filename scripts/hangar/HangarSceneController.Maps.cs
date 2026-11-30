@@ -11,6 +11,8 @@ public partial class HangarSceneController
 {
     private const int SnowCanyonMenuId = 100;
     private const int OffshoreMenuId = 101;
+    private const int BadlandsMenuId = 102;
+    private const int VolcanicMenuId = 103;
     private readonly List<OptionButton> _mapPickers = new();
     private PendingLaunchMode _mapMode = PendingLaunchMode.DominationOffline;
 
@@ -80,6 +82,8 @@ public partial class HangarSceneController
             }
             maps.AddItem("Azure Coast · Hẻm núi tuyết", SnowCanyonMenuId);
             maps.AddItem("Azure Coast · Quần đảo ngoài khơi", OffshoreMenuId);
+            maps.AddItem("Azure Coast · Cao nguyên khô", BadlandsMenuId);
+            maps.AddItem("Azure Coast · Quần đảo núi lửa", VolcanicMenuId);
             Button anchor = buttonForPopup!;
             maps.Position = (Vector2I)(anchor.GetScreenTransform() * new Vector2(anchor.Size.X, 0));
             maps.ResetSize();
@@ -93,9 +97,12 @@ public partial class HangarSceneController
             {
                 OffshoreMenuId => AzureCoastDeparture.Offshore,
                 SnowCanyonMenuId => AzureCoastDeparture.SnowCanyon,
+                BadlandsMenuId => AzureCoastDeparture.Badlands,
+                VolcanicMenuId => AzureCoastDeparture.Volcanic,
                 _ => AzureCoastDeparture.Lighthouse
             };
-            var map = id is OffshoreMenuId or SnowCanyonMenuId ? BattleMapId.AzureCoast : (BattleMapId)id;
+            var map = id is OffshoreMenuId or SnowCanyonMenuId or BadlandsMenuId or VolcanicMenuId
+                ? BattleMapId.AzureCoast : (BattleMapId)id;
             UserSettings.SetMap(PendingLaunchMode.FreeFlight, map);
             RequestOfflineLaunch(PendingLaunchMode.FreeFlight, departure);
         };

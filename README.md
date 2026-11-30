@@ -10,9 +10,11 @@ SkyBattle 3D is an arcade aerial combat game with online builds for macOS, Windo
 
 ## Download
 
-**1.1.0-rc.10 online playtest** · [macOS ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.10/SkyBattle3D-1.1.0-rc.10-macOS.zip) · [Windows x64 ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.10/SkyBattle3D-1.1.0-rc.10-windows-x64.zip) · [Release notes and checksums](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/tag/v1.1.0-rc.10)
+**1.1.0-rc.11 desktop playtest** · [macOS ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.11/SkyBattle3D-1.1.0-rc.11-macOS.zip) · [Windows x64 ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.11/SkyBattle3D-1.1.0-rc.11-windows-x64.zip) · [Release notes and checksums](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/tag/v1.1.0-rc.11)
 
 Extract the ZIP, then open **SkyBattle 3D.app** on macOS or **SkyBattle3D.exe** on Windows.
+
+Azure Coast Free Flight includes the Redstone Plateau and Ember Isles. Press **M** to open the world map, **J** to view notification history, or **F10** for a minimal flight HUD.
 
 In private Elimination rooms, eliminated pilots can watch surviving players with a tactical radar centered on the aircraft they are following. Press **Tab** on desktop to change pilots.
 

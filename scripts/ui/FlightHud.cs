@@ -23,6 +23,8 @@ namespace SkyBattle3D.UI;
 /// </summary>
 public partial class FlightHud : CanvasLayer
 {
+    [Export] public float RadarRangeMeters { get; set; } = 2500f;
+    [Export] public float IdentificationRangeMeters { get; set; } = 2500f;
     [Export] public NodePath AircraftPath { get; set; } = new("../FalconX");
 
     public readonly record struct ProjectedActorHud(
@@ -57,7 +59,7 @@ public partial class FlightHud : CanvasLayer
     private Label? _pilotTeamLabel;
     private HudIcon? _aircraftIcon;
 
-    // Top-left HP / Shield / Boost
+    // Aircraft meters in the bottom combat dock
     private Label? _hpLabel;
     private HudMeter? _hpBar;
     private Label? _shieldLabel;
@@ -66,11 +68,12 @@ public partial class FlightHud : CanvasLayer
     private Label? _boostStateLabel;
     private HudMeter? _boostBar;
 
-    // Bottom-left SPD / ALT / Throttle
+    // Flight instruments and throttle
     private Label? _speedValueLabel;
     private Label? _altitudeValueLabel;
     private Label? _throttleValueLabel;
     private HudMeter? _throttleBar;
+    private Control? _combatDock;
     private Control? _standardControls;
     private Control? _flagshipControls;
     private Control? _flagshipWeapons;
@@ -82,12 +85,6 @@ public partial class FlightHud : CanvasLayer
     private Label? _primaryAbilityLabel;
     private Label? _crownAbilityLabel;
     private Label? _omegaAbilityLabel;
-
-    // Training Objective Card
-    private PanelContainer? _objectiveCard;
-    private Label? _objectiveTitleLabel;
-    private Label? _objectiveDescLabel;
-    private ProgressBar? _objectiveProgressBar;
 
     // Domination Top-Center Scoreboard & A/B/C Strip
     private Label? _teamModeTitle;
@@ -112,7 +109,6 @@ public partial class FlightHud : CanvasLayer
 
     // Tactical Radar & FPS
     private TacticalRadarControl? _radarControl;
-    private Control? _radarPanel;
     private Label? _perfReadoutLabel;
     private bool _perfReadoutOnline;
 
@@ -150,8 +146,8 @@ public partial class FlightHud : CanvasLayer
     private Button? _btnResumeMatch;
     private bool _updatingSettingsUi;
 
-    private string _displayedMessage = string.Empty;
-    private float _bannerTimer;
+    private string _lastAircraftStatus = string.Empty;
+    private string _lastTrainingStep = string.Empty;
     private float _hitmarkerTimer;
     private bool _hitmarkerWasKill;
     private bool _hitmarkerWasShield;
@@ -170,6 +166,7 @@ public partial class FlightHud : CanvasLayer
             var mobile = new SkyBattle3D.Mobile.MobileFlightHud();
             AddChild(mobile);
             SetProcess(false);
+            SetPhysicsProcess(false);
             SetProcessUnhandledInput(false);
             return;
         }
@@ -203,7 +200,7 @@ public partial class FlightHud : CanvasLayer
         if (_onlineClient != null)
         {
             _onlineClient.EndlessEventReceived += OnEndlessNetEventReceived;
-            _onlineClient.RoomFeedReceived += message => ShowBannerMessage(message);
+            _onlineClient.RoomFeedReceived += ShowBannerMessage;
         }
 
         RefreshModalStates();
@@ -211,7 +208,20 @@ public partial class FlightHud : CanvasLayer
 
     public override void _ExitTree()
     {
+        SaveHudPreferences();
+        _targetQuery?.Dispose();
+        _targetQuery = null;
+        _targetVisibility.Clear();
+        if (_aircraft != null) _aircraft.WorldMapBlockingInput = false;
         UserSettings.Changed -= SyncSettingsModalFromUserSettings;
+        if (_aircraft != null) _aircraft.Respawned -= ShowBannerMessage;
+        if (_combatSim != null) _combatSim.DamageApplied -= OnDamageApplied;
+        if (_trainingDirector != null) _trainingDirector.StateChanged -= RefreshModalStates;
+        if (_onlineClient != null)
+        {
+            _onlineClient.EndlessEventReceived -= OnEndlessNetEventReceived;
+            _onlineClient.RoomFeedReceived -= ShowBannerMessage;
+        }
     }
 
     public override void _UnhandledInput(InputEvent @event)
@@ -236,25 +246,34 @@ public partial class FlightHud : CanvasLayer
         }
     }
 
+    private const double HudRefreshInterval = 1.0 / 10;
+    private double _hudRefreshRemaining;
+
     public override void _Process(double delta)
     {
-        if (_aircraft == null)
+        if (_aircraft?.Config is not { } flightConfig) return;
+
+        bool mapOpen = _worldNavigation?.Expanded == true;
+        bool refreshHud = (_hudRefreshRemaining -= delta) <= 0;
+        if (refreshHud)
+            _hudRefreshRemaining += HudRefreshInterval * (1 + Math.Floor(-_hudRefreshRemaining / HudRefreshInterval));
+
+        UpdateNavigation(delta, refreshHud);
+        if (mapOpen) return;
+
+        FlightState flight = _aircraft.State;
+        CombatantState combat = _aircraft.CombatState;
+        if (refreshHud)
         {
-            _aircraft = GetNodeOrNull<PlayerAircraft>(AircraftPath);
-            if (_aircraft == null) return;
+            UpdateTelemetryBars(flightConfig, flight, combat);
+            UpdateHoverControls(_aircraft);
+            UpdateTrainingNotification();
+            UpdateDominationScoreboardAndRadar();
+            UpdateEliminationDisplay();
+            UpdateBanner();
         }
 
-        float dt = (float)delta;
-        FlightConfig fCfg = _aircraft.Config ?? new FlightConfig();
-        CombatConfig cCfg = _combatSim?.Config ?? new CombatConfig();
-        FlightState fSt = _aircraft.State;
-        CombatantState cSt = _aircraft.CombatState;
-
-        UpdateTelemetryBars(fCfg, fSt, cSt);
-        UpdateHoverControls(_aircraft);
-        UpdateTrainingObjectiveCard();
-        UpdateDominationScoreboardAndRadar();
-        bool departing = fSt.Departure.HasValue;
+        bool departing = flight.Departure.HasValue;
         bool showFlightHud = _onlineClient?.ActiveSessionMode != ServerSessionMode.Elimination ||
             _onlineClient.RoomCanFly;
         if (_reticleOverlay != null)
@@ -266,18 +285,17 @@ public partial class FlightHud : CanvasLayer
                 _reticleOverlay.QueueRedraw();
             }
         }
-        if (showFlightHud && !departing) UpdateCombatAlertsAndReticle(dt, cCfg, fSt, cSt);
+        if (showFlightHud && !departing) UpdateCombatAlertsAndReticle((float)delta, flight, combat);
         else
         {
             if (_lockStatusLabel != null) _lockStatusLabel.Visible = false;
             if (_warningAlertLabel != null) _warningAlertLabel.Visible = false;
             if (_damageVignette != null) _damageVignette.Visible = false;
         }
-        UpdateEliminationDisplay();
-        UpdateBanner(dt);
 
-        if (_perfReadoutLabel != null)
+        if (_perfReadoutLabel != null && (_performanceTimer -= delta) <= 0)
         {
+            _performanceTimer = .5;
             double fps = Engine.GetFramesPerSecond();
             bool online = _onlineClient?.State == OnlineConnectionState.InMatch;
             if (online != _perfReadoutOnline)
@@ -286,7 +304,7 @@ public partial class FlightHud : CanvasLayer
                 _perfReadoutLabel.AddThemeFontSizeOverride("font_size", online ? 14 : 17);
             }
             _perfReadoutLabel.Text = online
-                ? $"FPS {fps:F0} · {_onlineClient!.CurrentPingMs} ms"
+                ? $"{_onlineClient!.LatestRoster.Count(p => p.Occupied && !p.IsBot)}/{_onlineClient.LatestRoster.Length} ONLINE · {_onlineClient.CurrentPingMs} ms · FPS {fps:F0}"
                 : $"FPS {fps:F0}";
         }
     }
@@ -300,7 +318,7 @@ public partial class FlightHud : CanvasLayer
         if (z.IsContested)
         {
             symbol = "⚔";
-            shortStatus = "TRANH CHẤP";
+            shortStatus = "CONTESTED";
             color = new Color(1.0f, 0.72f, 0.16f);
             return;
         }
@@ -308,7 +326,7 @@ public partial class FlightHud : CanvasLayer
         if (z.CapturingTeam == DominationSimulation.TeamBlue && z.OwnerTeam != DominationSimulation.TeamBlue)
         {
             symbol = "▲";
-            shortStatus = $"XANH {Mathf.RoundToInt(z.CaptureProgress01 * 100)}%";
+            shortStatus = $"BLUE {Mathf.RoundToInt(z.CaptureProgress01 * 100)}%";
             color = new Color(0.26f, 0.78f, 1.0f);
             return;
         }
@@ -316,7 +334,7 @@ public partial class FlightHud : CanvasLayer
         if (z.CapturingTeam == DominationSimulation.TeamRed && z.OwnerTeam != DominationSimulation.TeamRed)
         {
             symbol = "▼";
-            shortStatus = $"ĐỎ {Mathf.RoundToInt(z.CaptureProgress01 * 100)}%";
+            shortStatus = $"RED {Mathf.RoundToInt(z.CaptureProgress01 * 100)}%";
             color = new Color(1.0f, 0.36f, 0.28f);
             return;
         }
@@ -324,7 +342,7 @@ public partial class FlightHud : CanvasLayer
         if (z.OwnerTeam == DominationSimulation.TeamBlue)
         {
             symbol = "★";
-            shortStatus = "XANH GIỮ";
+            shortStatus = "BLUE CONTROL";
             color = new Color(0.18f, 0.68f, 1.0f);
             return;
         }
@@ -332,13 +350,13 @@ public partial class FlightHud : CanvasLayer
         if (z.OwnerTeam == DominationSimulation.TeamRed)
         {
             symbol = "◆";
-            shortStatus = "ĐỎ GIỮ";
+            shortStatus = "RED CONTROL";
             color = new Color(0.98f, 0.24f, 0.24f);
             return;
         }
 
         symbol = "○";
-        shortStatus = "TRUNG LẬP";
+        shortStatus = "NEUTRAL";
         color = new Color(0.76f, 0.84f, 0.92f);
     }
 
@@ -362,7 +380,7 @@ public partial class FlightHud : CanvasLayer
             {
                 string err = _onlineClient?.LastErrorMessage ?? string.Empty;
                 _onlineStatusLabel.Text = string.IsNullOrEmpty(err)
-                    ? $"Đang chờ kết nối với {SkyBattleNetwork.DisplayName}."
+                    ? $"Waiting to connect to {SkyBattleNetwork.DisplayName}."
                     : $"⚠ {err}";
                 _onlineStatusLabel.AddThemeColorOverride(
                     "font_color",
@@ -380,10 +398,10 @@ public partial class FlightHud : CanvasLayer
                 : (isSurvival
                     ? "SURVIVAL"
                     : (isFfa
-                        ? "ĐẤU TỰ DO"
-                        : (_aircraft.TeamId == DominationSimulation.TeamRed ? "ĐỘI ĐỎ" : "ĐỘI XANH")));
+                        ? "FREE FOR ALL"
+                        : (_aircraft.TeamId == DominationSimulation.TeamRed ? "RED TEAM" : "BLUE TEAM")));
             _topLeftHeaderLabel.Text = _onlineClient?.CarrierBoarding == true
-                ? "TRÊN TÀU MẸ · SHIFT CẤT CÁNH" : _aircraft.DisplayName.ToUpperInvariant();
+                ? "ABOARD CARRIER · SHIFT TO LAUNCH" : _aircraft.DisplayName.ToUpperInvariant();
             _pilotTeamLabel!.Text = teamLabel;
             _aircraftIcon!.Kind = _aircraft.SelectedClassId == AircraftClassId.Titanclaw
                 ? HudIconKind.Titanclaw : HudIconKind.Aircraft;
@@ -415,19 +433,19 @@ public partial class FlightHud : CanvasLayer
                 int mins = (int)(_trainingDirector.MissionElapsedSeconds / 60.0f);
                 int secs = (int)(_trainingDirector.MissionElapsedSeconds % 60.0f);
                 float acc = st.ShotsFired > 0 ? (st.ShotsHit * 100.0f / st.ShotsFired) : 0.0f;
-                string primaryWeapon = _aircraft.TrainingLaser.HasValue ? "laser" : "súng";
+                string primaryWeapon = _aircraft.TrainingLaser.HasValue ? "laser" : "gun";
 
-                _resultHeaderLabel.Text = "★ HOÀN THÀNH TRAINING OFFLINE ★";
+                _resultHeaderLabel.Text = "★ OFFLINE TRAINING COMPLETE ★";
                 _resultHeaderLabel.AddThemeColorOverride("font_color", new Color(1.0f, 0.84f, 0.32f));
                 _resultStatsLabel.Text =
-                    $"Thời gian hoàn thành:   {mins:00}:{secs:00}\n" +
-                    $"Mục tiêu bắn hạ:        {st.Kills}\n" +
-                    $"Độ chính xác {primaryWeapon}: {acc:F0}% ({st.ShotsHit}/{st.ShotsFired})\n" +
-                    $"Tên lửa trúng đích:     {st.MissilesHit}/{st.MissilesFired}\n" +
-                    $"Số lần bị hạ / hồi sinh: {st.Deaths}";
+                    $"Completion time:   {mins:00}:{secs:00}\n" +
+                    $"Targets destroyed:        {st.Kills}\n" +
+                    $"Accuracy {primaryWeapon}: {acc:F0}% ({st.ShotsHit}/{st.ShotsFired})\n" +
+                    $"Missile hits:     {st.MissilesHit}/{st.MissilesFired}\n" +
+                    $"Deaths / respawns: {st.Deaths}";
 
-                if (_btnResultReplay != null) _btnResultReplay.Text = "CHƠI LẠI TRAINING";
-                if (_btnResultSecondary != null) _btnResultSecondary.Text = "QUAY VỀ HANGAR";
+                if (_btnResultReplay != null) _btnResultReplay.Text = "REPLAY TRAINING";
+                if (_btnResultSecondary != null) _btnResultSecondary.Text = "RETURN TO HANGAR";
                 _btnResultReplay?.CallDeferred(Control.MethodName.GrabFocus);
             }
             else if (showFfaResult && _resultHeaderLabel != null && _resultStatsLabel != null && _aircraft != null)
@@ -444,28 +462,28 @@ public partial class FlightHud : CanvasLayer
 
                 if (playerRank == 1 && !isTopTie)
                 {
-                    _resultHeaderLabel.Text = "★ HẠNG #1 — CHIẾN THẮNG FREE FOR ALL! ★";
+                    _resultHeaderLabel.Text = "★ RANK #1 — FREE FOR ALL VICTORY! ★";
                     _resultHeaderLabel.AddThemeColorOverride("font_color", new Color(1.0f, 0.86f, 0.32f));
                 }
                 else if (playerRank == 1 && isTopTie)
                 {
-                    _resultHeaderLabel.Text = "⚖ ĐỒNG HẠNG NHẤT (HÒA ĐIỂM FFA) ⚖";
+                    _resultHeaderLabel.Text = "⚖ JOINT FIRST PLACE (FFA DRAW) ⚖";
                     _resultHeaderLabel.AddThemeColorOverride("font_color", new Color(0.55f, 0.90f, 1.0f));
                 }
                 else
                 {
-                    _resultHeaderLabel.Text = $"◆ KẾT THÚC FFA — HẠNG #{playerRank}/{totalPilots} ◆";
+                    _resultHeaderLabel.Text = $"◆ FFA COMPLETE — RANK #{playerRank}/{totalPilots} ◆";
                     _resultHeaderLabel.AddThemeColorOverride("font_color", new Color(1.0f, 0.56f, 0.36f));
                 }
 
                 _resultStatsLabel.Text =
-                    $"Điểm hạ gục của bạn:    {playerScore} / {_trainingDirector.FfaActiveTargetScore}  (Hạng #{playerRank}/{totalPilots})\n" +
-                    $"Dẫn đầu bảng đấu:       {leaderName} ({leaderScore} điểm)\n" +
-                    $"Máy bay & thành tích:   {_aircraft.DisplayName} · Hạ {st.Kills} · Mất mạng {st.Deaths}\n" +
-                    $"Độ chính xác súng:      {acc:F0}% ({st.ShotsHit}/{st.ShotsFired}) · Kỹ năng [Q] dùng {st.AbilityActivations} lần";
+                    $"Your score:    {playerScore} / {_trainingDirector.FfaActiveTargetScore}  (Rank #{playerRank}/{totalPilots})\n" +
+                    $"Match leader:       {leaderName} ({leaderScore} points)\n" +
+                    $"Aircraft & results:   {_aircraft.DisplayName} · Kills {st.Kills} · Deaths {st.Deaths}\n" +
+                    $"Accuracy gun:      {acc:F0}% ({st.ShotsHit}/{st.ShotsFired}) · Ability [Q] used {st.AbilityActivations} times";
 
-                if (_btnResultReplay != null) _btnResultReplay.Text = "CHƠI LẠI FREE FOR ALL";
-                if (_btnResultSecondary != null) _btnResultSecondary.Text = "QUAY VỀ HANGAR";
+                if (_btnResultReplay != null) _btnResultReplay.Text = "REPLAY FREE FOR ALL";
+                if (_btnResultSecondary != null) _btnResultSecondary.Text = "RETURN TO HANGAR";
                 _btnResultReplay?.CallDeferred(Control.MethodName.GrabFocus);
             }
             else if (showTdmResult && _resultHeaderLabel != null && _resultStatsLabel != null && _aircraft != null)
@@ -475,21 +493,21 @@ public partial class FlightHud : CanvasLayer
 
                 (string title, Color titleCol) = _trainingDirector.TdmOutcome switch
                 {
-                    MatchOutcome.BlueVictory => ("★ ĐỘI XANH CHIẾN THẮNG TEAM DEATHMATCH! ★", new Color(0.28f, 0.82f, 1.0f)),
-                    MatchOutcome.RedVictory => ("◆ ĐỘI ĐỎ CHIẾN THẮNG TEAM DEATHMATCH ◆", new Color(1.0f, 0.34f, 0.30f)),
-                    _ => ("⚖ TEAM DEATHMATCH HÒA ĐIỂM (DRAW) ⚖", new Color(1.0f, 0.84f, 0.34f))
+                    MatchOutcome.BlueVictory => ("★ BLUE TEAM TEAM DEATHMATCH VICTORY! ★", new Color(0.28f, 0.82f, 1.0f)),
+                    MatchOutcome.RedVictory => ("◆ RED TEAM TEAM DEATHMATCH VICTORY ◆", new Color(1.0f, 0.34f, 0.30f)),
+                    _ => ("⚖ TEAM DEATHMATCH DRAW ⚖", new Color(1.0f, 0.84f, 0.34f))
                 };
 
                 _resultHeaderLabel.Text = title;
                 _resultHeaderLabel.AddThemeColorOverride("font_color", titleCol);
                 _resultStatsLabel.Text =
-                    $"Tỉ số đội chung cuộc:   XANH {_trainingDirector.TdmBlueScore}  —  {_trainingDirector.TdmRedScore} ĐỎ  (Mục tiêu {_trainingDirector.TdmActiveTargetScore})\n" +
-                    $"Máy bay sử dụng:        {_aircraft.DisplayName}\n" +
-                    $"Thành tích cá nhân:     Hạ gục {st.Kills}  ·  Mất mạng {st.Deaths}\n" +
-                    $"Độ chính xác súng:      {acc:F0}% ({st.ShotsHit}/{st.ShotsFired}) · Kỹ năng [Q] dùng {st.AbilityActivations} lần";
+                    $"Final team score:   BLUE {_trainingDirector.TdmBlueScore}  —  {_trainingDirector.TdmRedScore} RED  (Target {_trainingDirector.TdmActiveTargetScore})\n" +
+                    $"Aircraft:        {_aircraft.DisplayName}\n" +
+                    $"Personal results:     Kills {st.Kills}  ·  Deaths {st.Deaths}\n" +
+                    $"Accuracy gun:      {acc:F0}% ({st.ShotsHit}/{st.ShotsFired}) · Ability [Q] used {st.AbilityActivations} times";
 
-                if (_btnResultReplay != null) _btnResultReplay.Text = "CHƠI LẠI TEAM DEATHMATCH";
-                if (_btnResultSecondary != null) _btnResultSecondary.Text = "QUAY VỀ HANGAR";
+                if (_btnResultReplay != null) _btnResultReplay.Text = "REPLAY TEAM DEATHMATCH";
+                if (_btnResultSecondary != null) _btnResultSecondary.Text = "RETURN TO HANGAR";
                 _btnResultReplay?.CallDeferred(Control.MethodName.GrabFocus);
             }
             else if (showSurvivalResult && _resultHeaderLabel != null && _resultStatsLabel != null && _aircraft != null)
@@ -499,18 +517,18 @@ public partial class FlightHud : CanvasLayer
                 int secs = (int)(_trainingDirector.MissionElapsedSeconds % 60.0f);
                 float acc = st.ShotsFired > 0 ? (st.ShotsHit * 100.0f / st.ShotsFired) : 0.0f;
 
-                _resultHeaderLabel.Text = $"◆ KẾT THÚC SURVIVAL — VƯỢT QUA {_trainingDirector.SurvivalWavesCleared} ĐỢT ◆";
+                _resultHeaderLabel.Text = $"◆ SURVIVAL COMPLETE — CLEARED {_trainingDirector.SurvivalWavesCleared} WAVE ◆";
                 _resultHeaderLabel.AddThemeColorOverride(
                     "font_color",
                     _trainingDirector.SurvivalWavesCleared > 0 ? new Color(1.0f, 0.84f, 0.32f) : new Color(1.0f, 0.42f, 0.32f));
                 _resultStatsLabel.Text =
-                    $"Số đợt đã vượt qua:     {_trainingDirector.SurvivalWavesCleared} đợt  (Dừng tại Đợt {_trainingDirector.SurvivalCurrentWave})\n" +
-                    $"Nguyên nhân kết thúc:   {_trainingDirector.SurvivalEliminationReason}\n" +
-                    $"Tổng bot bị tiêu diệt:  {_trainingDirector.SurvivalTotalEnemiesDestroyed}  ·  Thời gian sống sót: {mins:00}:{secs:00}\n" +
-                    $"Máy bay & độ chính xác: {_aircraft.DisplayName} · Súng {acc:F0}% · Kỹ năng [Q] dùng {st.AbilityActivations} lần";
+                    $"Waves cleared:     {_trainingDirector.SurvivalWavesCleared} waves  (Ended at wave {_trainingDirector.SurvivalCurrentWave})\n" +
+                    $"End reason:   {_trainingDirector.SurvivalEliminationReason}\n" +
+                    $"Bots destroyed:  {_trainingDirector.SurvivalTotalEnemiesDestroyed}  ·  Survival time: {mins:00}:{secs:00}\n" +
+                    $"Aircraft & accuracy: {_aircraft.DisplayName} · Gun {acc:F0}% · Ability [Q] used {st.AbilityActivations} times";
 
-                if (_btnResultReplay != null) _btnResultReplay.Text = "CHƠI LẠI SURVIVAL";
-                if (_btnResultSecondary != null) _btnResultSecondary.Text = "QUAY VỀ HANGAR";
+                if (_btnResultReplay != null) _btnResultReplay.Text = "REPLAY SURVIVAL";
+                if (_btnResultSecondary != null) _btnResultSecondary.Text = "RETURN TO HANGAR";
                 _btnResultReplay?.CallDeferred(Control.MethodName.GrabFocus);
             }
             else if (showDominationResult && _resultHeaderLabel != null && _resultStatsLabel != null && _aircraft != null && _domSim != null)
@@ -520,9 +538,9 @@ public partial class FlightHud : CanvasLayer
 
                 (string title, Color titleCol) = _domSim.Outcome switch
                 {
-                    MatchOutcome.BlueVictory => ("★ ĐỘI XANH CHIẾN THẮNG! ★", new Color(0.28f, 0.82f, 1.0f)),
-                    MatchOutcome.RedVictory => ("◆ ĐỘI ĐỎ CHIẾN THẮNG ◆", new Color(1.0f, 0.34f, 0.30f)),
-                    _ => ("⚖ TRẬN ĐẤU HÒA ĐIỂM (DRAW) ⚖", new Color(1.0f, 0.84f, 0.34f))
+                    MatchOutcome.BlueVictory => ("★ BLUE TEAM VICTORY! ★", new Color(0.28f, 0.82f, 1.0f)),
+                    MatchOutcome.RedVictory => ("◆ RED TEAM VICTORY ◆", new Color(1.0f, 0.34f, 0.30f)),
+                    _ => ("⚖ MATCH DRAW ⚖", new Color(1.0f, 0.84f, 0.34f))
                 };
 
                 int blueOwned = 0, redOwned = 0;
@@ -535,14 +553,14 @@ public partial class FlightHud : CanvasLayer
                 _resultHeaderLabel.Text = title;
                 _resultHeaderLabel.AddThemeColorOverride("font_color", titleCol);
                 _resultStatsLabel.Text =
-                    $"Tỉ số chung cuộc:       XANH {_domSim.BlueScore}  —  {_domSim.RedScore} ĐỎ\n" +
-                    $"Cứ điểm kiểm soát cuối: Xanh {blueOwned} · Đỏ {redOwned}\n" +
-                    $"Thành tích cá nhân:     Hạ gục {st.Kills}  ·  Bị hạ {st.Deaths}\n" +
-                    $"Độ chính xác súng:      {acc:F0}% ({st.ShotsHit}/{st.ShotsFired})  ·  Tên lửa trúng {st.MissilesHit}";
+                    $"Final score:       BLUE {_domSim.BlueScore}  —  {_domSim.RedScore} RED\n" +
+                    $"Final capture zones: Blue {blueOwned} · Red {redOwned}\n" +
+                    $"Personal results:     Kills {st.Kills}  ·  Deaths {st.Deaths}\n" +
+                    $"Accuracy gun:      {acc:F0}% ({st.ShotsHit}/{st.ShotsFired})  ·  Missile hits {st.MissilesHit}";
 
                 bool isOnlineEnd = mode == GameSessionMode.OnlineDominationCompleted;
-                if (_btnResultReplay != null) _btnResultReplay.Text = isOnlineEnd ? "CHƠI LẠI TRẬN ONLINE (GỬI SERVER)" : "CHƠI LẠI DOMINATION 4v4";
-                if (_btnResultSecondary != null) _btnResultSecondary.Text = isOnlineEnd ? "RỜI PHÒNG VỀ HANGAR" : "QUAY VỀ HANGAR";
+                if (_btnResultReplay != null) _btnResultReplay.Text = isOnlineEnd ? "REQUEST ONLINE REMATCH" : "REPLAY DOMINATION 4v4";
+                if (_btnResultSecondary != null) _btnResultSecondary.Text = isOnlineEnd ? "LEAVE ROOM" : "RETURN TO HANGAR";
                 _btnResultReplay?.CallDeferred(Control.MethodName.GrabFocus);
             }
         }
@@ -562,8 +580,10 @@ public partial class FlightHud : CanvasLayer
             _settingsModal.Visible = open;
         }
 
+        if (!open) SaveHudPreferences();
         if (open)
         {
+            _worldNavigation?.SetExpanded(false);
             SyncSettingsModalFromUserSettings();
             _btnResumeMatch?.CallDeferred(Control.MethodName.GrabFocus);
         }
@@ -594,15 +614,15 @@ public partial class FlightHud : CanvasLayer
         int shakePct = Mathf.RoundToInt(UserSettings.CameraShakeScale * 100.0f);
         int sensPct = Mathf.RoundToInt(UserSettings.MouseSensitivity * 100.0f);
 
-        if (_volValLabel != null) _volValLabel.Text = $"Âm lượng hiệu ứng: {volPct}%";
+        if (_volValLabel != null) _volValLabel.Text = $"Effects volume: {volPct}%";
         if (_volSlider != null) _volSlider.Value = volPct;
 
-        if (_shakeValLabel != null) _shakeValLabel.Text = $"Mức rung camera chiến đấu: {shakePct}%";
+        if (_shakeValLabel != null) _shakeValLabel.Text = $"Camera shake: {shakePct}%";
         if (_shakeSlider != null) _shakeSlider.Value = shakePct;
 
         if (_reduceFxToggle != null) _reduceFxToggle.ButtonPressed = UserSettings.ReduceCameraEffects;
 
-        if (_sensValLabel != null) _sensValLabel.Text = $"Độ nhạy chuột: {sensPct}%";
+        if (_sensValLabel != null) _sensValLabel.Text = $"Mouse sensitivity: {sensPct}%";
         if (_sensSlider != null) _sensSlider.Value = sensPct;
 
         if (_invertPitchToggle != null) _invertPitchToggle.ButtonPressed = UserSettings.InvertPitch;
@@ -633,11 +653,11 @@ public partial class FlightHud : CanvasLayer
             if (ev.Weapon == WeaponKind.Environment && ev.VictimDestroyed)
             {
                 _aircraft.ShowStatusMessage(_onlineClient?.ActiveSessionMode == ServerSessionMode.Elimination
-                    ? "VA CHẠM · BẠN ĐÃ BỊ LOẠI" : "VA CHẠM — MẤT MỘT MẠNG · ĐANG HỒI SINH");
+                    ? "COLLISION · ELIMINATED" : "COLLISION · RESPAWNING");
             }
             else if (ev.ShieldJustBroke)
             {
-                ShowBannerMessage("⚠ KHIÊN NĂNG LƯỢNG ĐÃ VỠ — Nhấn Q hoặc cơ động né đạn!");
+                ShowBannerMessage("⚠ SHIELD BROKEN · Use Q or evade!");
             }
         }
     }
@@ -647,13 +667,13 @@ public partial class FlightHud : CanvasLayer
         string msg = kind switch
         {
             EndlessNetEventKind.SupplySpawned =>
-                $"📦 SỰ KIỆN TIẾP TẾ #{eventId} ĐÃ THẢ TẠI KHU TIẾP TẾ — Bay tới vòng vàng để nhận thưởng!",
+                $"SUPPLY DROP #{eventId} · {(_aircraft?.GlobalPosition.DistanceTo(_pos) ?? 0) / 1000:F1} km · J to view history",
             EndlessNetEventKind.SupplyClaimed =>
                 actorId == (_aircraft?.ActorId ?? -999)
-                    ? $"★ BẠN ĐÃ NHẬN KIỆN TIẾP TẾ #{eventId}! Đã hồi đầy Máu, Khiên Cường Hóa, Boost & Tên lửa!"
-                    : $"★ {callsign} đã nhận Kiện Tiếp Tế #{eventId}! Kiện tiếp theo sắp được thả.",
+                    ? $"★ YOU CLAIMED SUPPLY SUPPLY DROP #{eventId}! Health, shield, boost and missiles restored!"
+                    : $"★ {callsign} claimed supply DROP #{eventId}! Next drop incoming.",
             EndlessNetEventKind.SupplyExpired =>
-                $"⏱ Kiện Tiếp Tế #{eventId} đã hết thời gian — chuẩn bị thả kiện mới...",
+                $"⏱ Supply DROP #{eventId} expired — preparing the next drop...",
             _ => string.Empty
         };
         if (!string.IsNullOrEmpty(msg))
@@ -687,10 +707,10 @@ public partial class FlightHud : CanvasLayer
         ICombatActor? radarAnchor = inElimination && _onlineClient!.IsSpectatingElimination
             ? _onlineClient.SpectatedAircraft : _aircraft;
 
-        if (_teamModeTitle != null) _teamModeTitle.Text = inCarrier ? "CHIẾN HẠM 4v4" : "CHIẾM CỨ ĐIỂM";
+        if (_teamModeTitle != null) _teamModeTitle.Text = inCarrier ? "CARRIER BATTLE 4v4" : "DOMINATION";
         if (_captureZoneStrip != null) _captureZoneStrip.Visible = !inCarrier;
-        bool showRadar = radarAnchor != null && (inDomination || inFfa || inTdm || inSurvival || inEndless || inElimination ||
-            _trainingDirector?.SessionMode == GameSessionMode.TrainingActive);
+        bool showRadar = !_minimalHud && radarAnchor != null && (inDomination || inFfa || inTdm || inSurvival || inEndless || inElimination ||
+            _trainingDirector?.SessionMode == GameSessionMode.TrainingActive || _worldNavigation != null);
 
         if (_dominationTopBar != null)
         {
@@ -701,9 +721,9 @@ public partial class FlightHud : CanvasLayer
             _arenaTopBar.Visible = inFfa || inTdm || inSurvival || inEndless ||
                 _onlineClient?.ActiveSessionMode == ServerSessionMode.Elimination;
         }
-        if (_radarPanel != null)
+        if (_radarControl != null)
         {
-            _radarPanel.Visible = showRadar;
+            _radarControl.Visible = showRadar;
         }
 
         if (inEndless && _endlessSim != null && _aircraft != null)
@@ -720,7 +740,7 @@ public partial class FlightHud : CanvasLayer
             }
             if (_arenaCenterLabel != null)
             {
-                _arenaCenterLabel.Text = $"{_endlessSim.ConnectedHumansCount} NGƯỜI · {_endlessSim.ActiveBotsCount} BOT";
+                _arenaCenterLabel.Text = $"{_endlessSim.ConnectedHumansCount} PLAYERS · {_endlessSim.ActiveBotsCount} BOT";
             }
             if (_arenaRightLabel != null)
             {
@@ -728,43 +748,43 @@ public partial class FlightHud : CanvasLayer
                 {
                     int rem = Mathf.CeilToInt(drop.RemainingSeconds);
                     float dist = _aircraft.GlobalPosition.DistanceTo(drop.Position);
-                    _arenaRightLabel.Text = $"📦 TIẾP TẾ #{drop.EventId} · {rem / 60:00}:{rem % 60:00} ({dist:F0}m)";
+                    _arenaRightLabel.Text = $"📦 SUPPLY DROP #{drop.EventId} · {rem / 60:00}:{rem % 60:00} ({dist:F0}m)";
                     _arenaRightLabel.AddThemeColorOverride("font_color", new Color(1.0f, 0.84f, 0.28f));
                 }
                 else if (drop.EventId > 0 && drop.Status == SupplyDropStatus.Claimed)
                 {
                     int rem = Mathf.CeilToInt(drop.RemainingSeconds);
-                    _arenaRightLabel.Text = $"★ {drop.WinnerCallsign} ĐÃ NHẬN #{drop.EventId} · MỚI {rem}s";
+                    _arenaRightLabel.Text = $"★ {drop.WinnerCallsign} CLAIMED #{drop.EventId} · NEXT {rem}s";
                     _arenaRightLabel.AddThemeColorOverride("font_color", new Color(0.35f, 0.96f, 0.72f));
                 }
                 else
                 {
                     int rem = Mathf.CeilToInt(drop.RemainingSeconds);
-                    _arenaRightLabel.Text = $"⏱ CHỜ THẢ TIẾP TẾ MỚI ({rem}s)";
+                    _arenaRightLabel.Text = $"⏱ WAITING FOR SUPPLY DROP NEXT ({rem}s)";
                     _arenaRightLabel.AddThemeColorOverride("font_color", new Color(0.76f, 0.88f, 0.98f));
                 }
             }
             if (_arenaSubLabel != null)
             {
-                _arenaSubLabel.Text = "ENDLESS AIRSPACE · Phiên mở liên tục — Bấm [Esc] để rời về Hangar bất kỳ lúc nào";
+                _arenaSubLabel.Text = "ENDLESS AIRSPACE · Persistent session · Esc to return to Hangar";
             }
         }
         else if (inSurvival && _trainingDirector != null)
         {
             if (_arenaLeftLabel != null)
             {
-                _arenaLeftLabel.Text = $"★ ĐỢT {_trainingDirector.SurvivalCurrentWave}";
+                _arenaLeftLabel.Text = $"★ WAVE {_trainingDirector.SurvivalCurrentWave}";
                 _arenaLeftLabel.AddThemeColorOverride("font_color", new Color(1.0f, 0.84f, 0.34f));
             }
-            if (_arenaCenterLabel != null) _arenaCenterLabel.Text = $"ĐÃ VƯỢT: {_trainingDirector.SurvivalWavesCleared} ĐỢT";
+            if (_arenaCenterLabel != null) _arenaCenterLabel.Text = $"CLEARED: {_trainingDirector.SurvivalWavesCleared} WAVE";
             if (_arenaRightLabel != null)
             {
-                _arenaRightLabel.Text = $"ĐỊCH CÒN: {_trainingDirector.SurvivalEnemiesRemaining} ◆";
+                _arenaRightLabel.Text = $"ENEMIES LEFT: {_trainingDirector.SurvivalEnemiesRemaining} ◆";
                 _arenaRightLabel.AddThemeColorOverride("font_color", new Color(1.0f, 0.36f, 0.30f));
             }
             if (_arenaSubLabel != null)
             {
-                _arenaSubLabel.Text = "SURVIVAL · 1 mạng duy nhất — Bị bắn hạ hoặc va chạm sẽ kết thúc lượt ngay";
+                _arenaSubLabel.Text = "SURVIVAL · One life · Destruction or collision ends the run";
             }
         }
         else if (inTdm && _trainingDirector != null)
@@ -772,18 +792,18 @@ public partial class FlightHud : CanvasLayer
             int rem = Mathf.CeilToInt(_trainingDirector.TdmRemainingSeconds);
             if (_arenaLeftLabel != null)
             {
-                _arenaLeftLabel.Text = $"★ XANH  {_trainingDirector.TdmBlueScore:00} / {_trainingDirector.TdmActiveTargetScore:00}";
+                _arenaLeftLabel.Text = $"★ BLUE  {_trainingDirector.TdmBlueScore:00} / {_trainingDirector.TdmActiveTargetScore:00}";
                 _arenaLeftLabel.AddThemeColorOverride("font_color", new Color(0.32f, 0.84f, 1.0f));
             }
             if (_arenaCenterLabel != null) _arenaCenterLabel.Text = $"{rem / 60:00}:{rem % 60:00}";
             if (_arenaRightLabel != null)
             {
-                _arenaRightLabel.Text = $"{_trainingDirector.TdmRedScore:00} / {_trainingDirector.TdmActiveTargetScore:00}  ĐỎ ◆";
+                _arenaRightLabel.Text = $"{_trainingDirector.TdmRedScore:00} / {_trainingDirector.TdmActiveTargetScore:00}  RED ◆";
                 _arenaRightLabel.AddThemeColorOverride("font_color", new Color(1.0f, 0.36f, 0.32f));
             }
             if (_arenaSubLabel != null)
             {
-                _arenaSubLabel.Text = "TEAM DEATHMATCH 4v4 · Vũ khí hạ địch +1 điểm đội (Tai nạn 0 điểm)";
+                _arenaSubLabel.Text = "TEAM DEATHMATCH 4v4 · Weapon kills +1 team point (accidents 0)";
             }
         }
         else if (inFfa && _trainingDirector != null)
@@ -798,18 +818,18 @@ public partial class FlightHud : CanvasLayer
             int rem = Mathf.CeilToInt(_trainingDirector.FfaRemainingSeconds);
             if (_arenaLeftLabel != null)
             {
-                _arenaLeftLabel.Text = $"★ BẠN  {pScore:00} / {_trainingDirector.FfaActiveTargetScore:00}";
+                _arenaLeftLabel.Text = $"★ YOU  {pScore:00} / {_trainingDirector.FfaActiveTargetScore:00}";
                 _arenaLeftLabel.AddThemeColorOverride("font_color", new Color(0.35f, 0.88f, 1.0f));
             }
             if (_arenaCenterLabel != null) _arenaCenterLabel.Text = $"{rem / 60:00}:{rem % 60:00}";
             if (_arenaRightLabel != null)
             {
-                _arenaRightLabel.Text = $"DẪN ĐẦU: {leaderName} ({leaderScore:00})";
+                _arenaRightLabel.Text = $"LEADER: {leaderName} ({leaderScore:00})";
                 _arenaRightLabel.AddThemeColorOverride("font_color", new Color(1.0f, 0.78f, 0.30f));
             }
             if (_arenaSubLabel != null)
             {
-                _arenaSubLabel.Text = $"FREE FOR ALL · HẠNG #{pRank}/{totalPilots} · Vũ khí hạ mục tiêu +1 điểm (Tai nạn 0 điểm)";
+                _arenaSubLabel.Text = $"FREE FOR ALL · RANK #{pRank}/{totalPilots} · Weapon kills +1 point (accidents 0)";
             }
         }
 
@@ -826,8 +846,8 @@ public partial class FlightHud : CanvasLayer
             if (_localZoneHintLabel != null)
             {
                 _localZoneHintLabel.Visible = true;
-                _localZoneHintLabel.Text = _onlineClient?.CarrierBoarding == true ? "SHIFT · XUẤT KÍCH"
-                    : "PHÁ HỦY TÀU MẸ ĐỐI PHƯƠNG · R TIẾP QUẢN TÀU MẸ KHI TRỐNG";
+                _localZoneHintLabel.Text = _onlineClient?.CarrierBoarding == true ? "SHIFT · LAUNCH"
+                    : "DESTROY ENEMY CARRIER · R TO BOARD AN EMPTY CARRIER";
             }
         }
         if (inDomination && !inCarrier && _domSim != null && _aircraft != null)
@@ -858,12 +878,12 @@ public partial class FlightHud : CanvasLayer
                     if (z.ContainsPosition(_aircraft.GlobalPosition))
                     {
                         localHint = z.IsContested
-                            ? $"⚔ ĐANG TRANH CHẤP [{z.Id} · {z.Title}] (Xanh {z.BluePlanesInZone} - Đỏ {z.RedPlanesInZone}) · Tiến trình tạm giữ!"
-                            : $"ĐANG TRONG VÙNG [{z.Id} · {z.Title}] — {sym} {stText}";
+                            ? $"⚔ CONTESTED [{z.Id} · {z.Title}] (Blue {z.BluePlanesInZone} - Red {z.RedPlanesInZone}) · Capture paused!"
+                            : $"IN ZONE [{z.Id} · {z.Title}] — {sym} {stText}";
                     }
                     else if (z.IsAboveCeiling(_aircraft.GlobalPosition))
                     {
-                        localHint = $"⚠ QUÁ TRẦN ĐỘ CAO [{z.Id}] (> {z.MaxAltitudeY:F0}m) — Hạ độ cao xuống dưới {z.MaxAltitudeY:F0}m để chiếm!";
+                        localHint = $"⚠ ABOVE CAPTURE CEILING [{z.Id}] (> {z.MaxAltitudeY:F0}m) — Descend below {z.MaxAltitudeY:F0}m to capture!";
                     }
                 }
             }
@@ -877,14 +897,16 @@ public partial class FlightHud : CanvasLayer
 
         if (showRadar && _radarControl != null && radarAnchor != null)
         {
+            _radarControl.RangeMeters = Mathf.Max(100, RadarRangeMeters);
             _radarControl.PlayerPos = radarAnchor.CombatPosition;
-            Vector3 fwd = (-radarAnchor.CombatBasis.Z).Normalized();
+            Vector3 fwd = -radarAnchor.CombatBasis.Z;
             _radarControl.PlayerHeadingRad = Mathf.Atan2(fwd.X, -fwd.Z);
             _radarControl.Zones = inDomination && !inCarrier && _domSim != null ? _domSim.Zones : null;
             _radarControl.EndlessSim = inEndless ? _endlessSim : null;
             _radarControl.Actors = _combatSim?.Actors;
             _radarControl.PlayerActorId = radarAnchor.ActorId;
             _radarControl.PlayerTeamId = radarAnchor.TeamId;
+            _radarControl.Waypoint = _worldNavigation?.Waypoint;
             _radarControl.QueueRedraw();
         }
     }
@@ -894,10 +916,10 @@ public partial class FlightHud : CanvasLayer
         if (_hpLabel != null) _hpLabel.Text = $"{Mathf.CeilToInt(cSt.Health)}/{Mathf.RoundToInt(cSt.MaxHealth)}";
         _hpBar?.SetMeter(cSt.Health / Mathf.Max(1.0f, cSt.MaxHealth), HudHealthColor);
 
-        string shieldState = cSt.IsShieldOvercharged ? " · CƯỜNG HÓA"
-            : cSt.IsStealthCloaked ? " · TÀNG HÌNH"
-            : cSt.IsHyperDashing ? " · XUNG KÍCH"
-            : cSt.MaxShield > 0.0f && cSt.Shield <= 0.5f ? " · VỠ KHIÊN" : "";
+        string shieldState = cSt.IsShieldOvercharged ? " · OVERCHARGED"
+            : cSt.IsStealthCloaked ? " · STEALTH"
+            : cSt.IsHyperDashing ? " · DASH"
+            : cSt.MaxShield > 0.0f && cSt.Shield <= 0.5f ? " · BROKEN SHIELD" : "";
         if (_shieldLabel != null)
             _shieldLabel.Text = $"{Mathf.CeilToInt(cSt.Shield)}/{Mathf.RoundToInt(cSt.MaxShield)}{shieldState}";
         Color shieldColor = cSt.IsShieldOvercharged ? new Color("#59ffde")
@@ -905,15 +927,14 @@ public partial class FlightHud : CanvasLayer
         _shieldBar?.SetMeter(cSt.Shield / Mathf.Max(1.0f, cSt.MaxShield), shieldColor);
 
         bool flagship = cSt.Titanclaw != null;
-        bool boosting = fSt.IsBoosting || fSt.IsHyperDashActive;
         if (_boostCaption != null) _boostCaption.Text = flagship ? "REACTOR" : "BOOST";
         if (_boostStateLabel != null)
         {
-            string state = fSt.IsHyperDashActive ? " · XUNG KÍCH"
+            string state = fSt.IsHyperDashActive ? " · DASH"
                 : fSt.IsBoosting ? (flagship ? " · OVERDRIVE" : " · BOOST") : "";
             _boostStateLabel.Text = $"{Mathf.RoundToInt(fSt.BoostEnergy)}/{Mathf.RoundToInt(fCfg.MaxBoostEnergy)}{state}";
         }
-        _boostBar?.SetMeter(fSt.BoostEnergy / Mathf.Max(1.0f, fCfg.MaxBoostEnergy), boosting ? HudGold : HudBlue);
+        _boostBar?.SetMeter(fSt.BoostEnergy / Mathf.Max(1.0f, fCfg.MaxBoostEnergy), HudGold);
 
         if (_speedValueLabel != null) _speedValueLabel.Text = $"{Mathf.RoundToInt(fSt.CurrentSpeed * fCfg.HudSpeedMultiplier)}";
         if (_altitudeValueLabel != null) _altitudeValueLabel.Text = $"{Mathf.RoundToInt(Mathf.Max(0.0f, fSt.AltitudeMeters))}";
@@ -921,15 +942,21 @@ public partial class FlightHud : CanvasLayer
         _throttleBar?.SetMeter(fSt.Throttle, HudCyan);
 
         if (_standardControls == null || _flagshipControls == null || _flagshipWeapons == null) return;
-        _standardControls.Visible = !flagship;
-        _flagshipControls.Visible = flagship;
-        _flagshipWeapons.Visible = flagship && fSt.Departure == null && cSt.IsAlive;
+        _standardControls.Visible = !_minimalHud && !flagship;
+        _flagshipControls.Visible = !_minimalHud && flagship;
+        _flagshipWeapons.Visible = !_minimalHud && flagship && fSt.Departure == null && cSt.IsAlive;
+        if (_combatDock != null) _combatDock.Visible = !_minimalHud;
+        if (_minimalHud) return;
 
+        if (_primaryWeaponLabel != null) _primaryWeaponLabel.Modulate = cSt.IsAlive ? Colors.White : Colors.Gray;
+        if (_missileStatusLabel != null) _missileStatusLabel.Modulate = cSt.MissileCharges > 0 ? Colors.White : Colors.Gray;
+        if (_flagshipMissileLabel != null) _flagshipMissileLabel.Modulate = cSt.MissileCharges > 0 ? Colors.White : Colors.Gray;
         string recharge = cSt.MissileCharges < cSt.MaxMissileCharges ? $" +{cSt.MissileRechargeTimer:F1}s" : "";
-        string missiles = $"TÊN LỬA {cSt.MissileCharges}/{cSt.MaxMissileCharges}{recharge}";
-        string primaryWeapon = UsesLaserPrimary ? "LASER" : "SÚNG";
-        if (UsesLaserPrimary && _aircraft?.TrainingLaser?.Heavy is { } heavy)
-            primaryWeapon = $"LASER · {heavy.LockSeconds:0.##}s";
+        string missiles = $"MISSILE {cSt.MissileCharges}/{cSt.MaxMissileCharges}{recharge}";
+        bool usesLaser = UsesLaserPrimary;
+        string primaryWeapon = usesLaser ? "LASER" : "GUN";
+        if (usesLaser && _aircraft?.TrainingLaser?.Heavy is { } heavy)
+            primaryWeapon = $"LASER · {heavy.LockSeconds.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}s";
         if (cSt.Titanclaw is { } reactor)
         {
             _flagshipPrimaryWeaponLabel!.Text = primaryWeapon;
@@ -946,7 +973,14 @@ public partial class FlightHud : CanvasLayer
             AircraftClassSpec spec = AircraftCatalog.Get(cSt.AircraftClass);
             string state = cSt.AbilityActiveTimer > 0.05f ? $" ▶ {cSt.AbilityActiveTimer:F1}s"
                 : cSt.AbilityCooldownTimer > 0.05f ? $" · {cSt.AbilityCooldownTimer:F0}s" : "";
-            _standardAbilityLabel!.Text = spec.AbilityHudShortName + state;
+            string ability = spec.AbilityKind switch
+            {
+                AircraftAbilityKind.HyperDash => "DASH",
+                AircraftAbilityKind.HeavyBarrage => "BURST",
+                AircraftAbilityKind.RadarStealth => "STEALTH",
+                _ => "SHIELD"
+            };
+            _standardAbilityLabel!.Text = ability + state;
         }
     }
 
@@ -957,31 +991,23 @@ public partial class FlightHud : CanvasLayer
     {
         if (active > 0f) return $"{name} ▶ {active:F1}s";
         if (cooldown > 0f) return $"{name} · {Mathf.CeilToInt(cooldown)}s";
-        return energy >= TitanclawDefinition.Ability(ability).Cost ? name : $"{name} · THIẾU NL";
+        return energy >= TitanclawDefinition.Ability(ability).Cost ? name : $"{name} · LOW ENERGY";
     }
 
-    private void UpdateTrainingObjectiveCard()
+    private void UpdateTrainingNotification()
     {
-        if (_objectiveCard == null || _trainingDirector == null)
+        if (_trainingDirector?.SessionMode != GameSessionMode.TrainingActive)
         {
+            _lastTrainingStep = string.Empty;
             return;
         }
 
-        bool inTraining = _trainingDirector.SessionMode == GameSessionMode.TrainingActive;
-        _objectiveCard.Visible = inTraining;
-        if (!inTraining)
-        {
-            return;
-        }
-
-        int mins = (int)(_trainingDirector.MissionElapsedSeconds / 60.0f);
-        int secs = (int)(_trainingDirector.MissionElapsedSeconds % 60.0f);
-        if (_objectiveTitleLabel != null) _objectiveTitleLabel.Text = $"{_trainingDirector.StepTitle}   [{mins:00}:{secs:00}]";
-        if (_objectiveDescLabel != null) _objectiveDescLabel.Text = _trainingDirector.StepInstruction;
-        if (_objectiveProgressBar != null) _objectiveProgressBar.Value = _trainingDirector.StepProgress01 * 100.0f;
+        if (_lastTrainingStep == _trainingDirector.StepTitle) return;
+        _lastTrainingStep = _trainingDirector.StepTitle;
+        PushNotification(_lastTrainingStep + " · " + _trainingDirector.StepInstruction);
     }
 
-    private void UpdateCombatAlertsAndReticle(float dt, CombatConfig cCfg, FlightState fSt, CombatantState cSt)
+    private void UpdateCombatAlertsAndReticle(float dt, FlightState fSt, CombatantState cSt)
     {
         if (_aircraft == null)
         {
@@ -1013,28 +1039,28 @@ public partial class FlightHud : CanvasLayer
             {
                 _lockStatusLabel.Visible = true;
                 _lockStatusLabel.Text = cSt.AllowAutoRespawn
-                    ? $"HỒI SINH SAU {cSt.RespawnTimer:F1} GIÂY..."
-                    : "MÁY BAY ĐÃ BỊ PHÁ HỦY";
+                    ? $"RESPAWN IN {cSt.RespawnTimer:F1} SECONDS..."
+                    : "AIRCRAFT DESTROYED";
                 _lockStatusLabel.Modulate = new Color(1.0f, 0.55f, 0.35f);
             }
             else if (cSt.HasFullLock)
             {
                 _lockStatusLabel.Visible = true;
                 _lockStatusLabel.Text = cSt.Titanclaw != null
-                    ? "◆ ĐÃ KHÓA MỤC TIÊU · CHUỘT PHẢI HOẶC E ◆"
-                    : "◆ ĐÃ KHÓA MỤC TIÊU · NHẤN CHUỘT PHẢI HOẶC E ◆";
+                    ? "◆ TARGET LOCKED · RMB OR E ◆"
+                    : "◆ TARGET LOCKED · PRESS RMB OR E ◆";
                 _lockStatusLabel.Modulate = new Color(1.0f, 0.26f, 0.26f);
             }
             else if (cSt.CandidateTargetId >= 0 && cSt.LockProgress01 > 0.02f)
             {
                 _lockStatusLabel.Visible = true;
-                _lockStatusLabel.Text = $"ĐANG KHÓA MỤC TIÊU... {Mathf.RoundToInt(cSt.LockProgress01 * 100.0f)}%";
+                _lockStatusLabel.Text = $"ACQUIRING TARGET... {Mathf.RoundToInt(cSt.LockProgress01 * 100.0f)}%";
                 _lockStatusLabel.Modulate = new Color(1.0f, 0.84f, 0.28f);
             }
             else if (_lockLostFlashTimer > 0.0f)
             {
                 _lockStatusLabel.Visible = true;
-                _lockStatusLabel.Text = "MẤT KHÓA MỤC TIÊU";
+                _lockStatusLabel.Text = "LOCK LOST";
                 _lockStatusLabel.Modulate = new Color(0.92f, 0.65f, 0.45f, _lockLostFlashTimer);
             }
             else
@@ -1045,7 +1071,12 @@ public partial class FlightHud : CanvasLayer
 
         if (_warningAlertLabel != null)
         {
-            _warningAlertLabel.Visible = cSt.IsAlive && cSt.IncomingMissileCount > 0;
+            string warning = cSt.IncomingMissileCount > 0 ? "⚠ MISSILE INCOMING · EVADE / BOOST"
+                : cSt.Health < cSt.MaxHealth * .2f ? "⚠ LOW HEALTH"
+                : _onlineClient?.State == OnlineConnectionState.Connecting ? "CONNECTING TO SERVER…"
+                : _onlineClient?.LastErrorMessage is { Length: > 0 } error ? error : "";
+            _warningAlertLabel.Text = warning;
+            _warningAlertLabel.Visible = cSt.IsAlive && warning.Length > 0;
             if (_warningAlertLabel.Visible)
             {
                 float pulse = 0.65f + 0.35f * Mathf.Sin(Time.GetTicksMsec() * 0.018f);
@@ -1053,176 +1084,34 @@ public partial class FlightHud : CanvasLayer
             }
         }
 
-        if (_aircraft.LastStatusMessage != _displayedMessage && !string.IsNullOrEmpty(_aircraft.LastStatusMessage))
+        if (_aircraft.LastStatusMessage != _lastAircraftStatus && !string.IsNullOrEmpty(_aircraft.LastStatusMessage))
         {
-            _displayedMessage = _aircraft.LastStatusMessage;
-            ShowBannerMessage(_displayedMessage);
+            _lastAircraftStatus = _aircraft.LastStatusMessage;
+            ShowBannerMessage(_lastAircraftStatus);
         }
 
-        if (_reticleOverlay != null)
+        if (_reticleOverlay is { Visible: true } reticle)
         {
-            _reticleOverlay.AimOffset = _aircraft.MouseAimNormalized;
-            _reticleOverlay.IsBoosting = fSt.IsBoosting;
-            _reticleOverlay.HitmarkerAlpha = Mathf.Clamp(_hitmarkerTimer / 0.20f, 0.0f, 1.0f);
-            _reticleOverlay.HitmarkerKill = _hitmarkerWasKill;
-            _reticleOverlay.HitmarkerShield = _hitmarkerWasShield;
-            _reticleOverlay.LocalTeamId = _aircraft.TeamId;
+            Vector2 aim = _aircraft.MouseAimNormalized;
+            float hitmarkerAlpha = Mathf.Clamp(_hitmarkerTimer / 0.20f, 0.0f, 1.0f);
+            bool redraw = reticle.AimOffset != aim || reticle.IsBoosting != fSt.IsBoosting ||
+                reticle.HitmarkerAlpha != hitmarkerAlpha || reticle.Actors.Count > 0 || reticle.Zones.Count > 0;
+            reticle.AimOffset = aim;
+            reticle.IsBoosting = fSt.IsBoosting;
+            reticle.HitmarkerAlpha = hitmarkerAlpha;
+            reticle.HitmarkerKill = _hitmarkerWasKill;
+            reticle.HitmarkerShield = _hitmarkerWasShield;
+            reticle.LocalTeamId = _aircraft.TeamId;
 
-            BuildProjectedActorAndZoneLists(_reticleOverlay.Actors, _reticleOverlay.Zones, cCfg, cSt);
-            _reticleOverlay.QueueRedraw();
-        }
-    }
-
-    private void BuildProjectedActorAndZoneLists(
-        List<ProjectedActorHud> actorList,
-        List<ProjectedZoneHud> zoneList,
-        CombatConfig cCfg,
-        CombatantState playerState)
-    {
-        actorList.Clear();
-        zoneList.Clear();
-        Camera3D? cam = _cameraRig?.ActiveCamera;
-        if (_aircraft == null || cam == null)
-        {
-            return;
-        }
-
-        Vector2 vpSize = GetViewport().GetVisibleRect().Size;
-        Vector3 camForward = (-cam.GlobalBasis.Z).Normalized();
-
-        // Project 3D Capture Zone Waypoint Icons when in Domination (Offline or Online)
-        if (_domSim != null && _onlineClient?.ActiveSessionMode != ServerSessionMode.CarrierBattle &&
-            (_trainingDirector?.SessionMode == GameSessionMode.DominationActive ||
-             _trainingDirector?.SessionMode == GameSessionMode.OnlineDominationActive))
-        {
-            foreach (CaptureZoneState z in _domSim.Zones)
-            {
-                Vector3 markerWorld = z.WorldPosition + Vector3.Up * 165f;
-                float dist = _aircraft.GlobalPosition.DistanceTo(markerWorld);
-                ProjectPointWithEdgeClamp(cam, vpSize, camForward, markerWorld, out Vector2 screenPos, out _);
-                DescribeZoneAccessible(z, out _, out _, out Color badgeColor);
-                zoneList.Add(new ProjectedZoneHud(z.Id, badgeColor, screenPos, dist, z.CaptureProgress01));
-            }
-        }
-
-        // Project 3D Endless Airspace Sector Beacons & Live Supply Drop Crate
-        if (_endlessSim != null && _trainingDirector?.SessionMode == GameSessionMode.OnlineEndlessActive)
-        {
-            foreach (EndlessZoneDefinition ez in _endlessSim!.Zones)
-            {
-                Vector3 markerWorld = ez.WorldCenter + new Vector3(0.0f, 165.0f, 0.0f);
-                float dist = _aircraft.GlobalPosition.DistanceTo(markerWorld);
-                ProjectPointWithEdgeClamp(cam, vpSize, camForward, markerWorld, out Vector2 screenPos, out _);
-                zoneList.Add(new ProjectedZoneHud(ez.ShortCode, ez.ThemeColor, screenPos, dist, 0.0f));
-            }
-
-            SupplyDropState drop = _endlessSim.SupplyDrop;
-            if (drop.EventId > 0 && drop.Status == SupplyDropStatus.Active)
-            {
-                float dist = _aircraft.GlobalPosition.DistanceTo(drop.Position);
-                ProjectPointWithEdgeClamp(cam, vpSize, camForward, drop.Position, out Vector2 screenPos, out _);
-                float timeFrac = Mathf.Clamp(drop.RemainingSeconds / Mathf.Max(1.0f, _endlessSim.SupplyActiveDurationSeconds), 0.0f, 1.0f);
-                zoneList.Add(new ProjectedZoneHud("📦", new Color(1.0f, 0.84f, 0.24f), screenPos, dist, timeFrac));
-            }
-        }
-
-        if (_combatSim == null)
-        {
-            return;
-        }
-
-        bool usesLaser = UsesLaserPrimary;
-        foreach (ICombatActor actor in _combatSim.Actors.Values)
-        {
-            if (actor.ActorId == _aircraft.ActorId || !actor.CombatState.IsAlive)
-            {
-                continue;
-            }
-
-            Vector3 worldPos = actor.CombatPosition;
-            float dist = _aircraft.GlobalPosition.DistanceTo(worldPos);
-
-            // Stealth-cloaked enemies hide from HUD brackets & off-screen arrows unless within visual range (160m)
-            if (actor.TeamId != _aircraft.TeamId && actor.CombatState.IsStealthCloaked && dist > CombatSimulation.StealthDetectionRangeMeters)
-            {
-                continue;
-            }
-
-            ProjectPointWithEdgeClamp(cam, vpSize, camForward, worldPos, out Vector2 screenPos, out bool onScreen);
-
-            // Friendly allies only draw when on-screen so off-screen edge arrows stay focused on enemies/objectives
-            if (actor.TeamId == _aircraft.TeamId && !onScreen)
-            {
-                continue;
-            }
-
-            float flightTime = usesLaser ? 0.0f : dist / Mathf.Max(200.0f, cCfg.GunMuzzleSpeed);
-            Vector3 leadWorldPos = worldPos + actor.CombatVelocity * flightTime;
-            Vector2 leadScreenPos = onScreen && !cam.IsPositionBehind(leadWorldPos)
-                ? cam.UnprojectPosition(leadWorldPos)
-                : screenPos;
-
-            bool isLockTarget = playerState.CandidateTargetId == actor.ActorId;
-            float lockPct = isLockTarget ? playerState.LockProgress01 : 0.0f;
-
-            actorList.Add(new ProjectedActorHud(
-                actor.DisplayName,
-                actor.TeamId,
-                screenPos,
-                leadScreenPos,
-                onScreen,
-                dist,
-                actor.CombatState.Health / Mathf.Max(1.0f, actor.CombatState.MaxHealth),
-                actor.CombatState.Shield / Mathf.Max(1.0f, actor.CombatState.MaxShield),
-                isLockTarget,
-                lockPct));
-        }
-    }
-
-    private static void ProjectPointWithEdgeClamp(
-        Camera3D cam,
-        Vector2 vpSize,
-        Vector3 camForward,
-        Vector3 worldPos,
-        out Vector2 screenPos,
-        out bool onScreen)
-    {
-        Vector3 toPoint = worldPos - cam.GlobalPosition;
-        bool inFront = camForward.Dot(toPoint.Normalized()) > 0.05f;
-        onScreen = false;
-
-        if (inFront && !cam.IsPositionBehind(worldPos))
-        {
-            screenPos = cam.UnprojectPosition(worldPos);
-            onScreen = screenPos.X >= 42 && screenPos.X <= vpSize.X - 42 &&
-                       screenPos.Y >= 42 && screenPos.Y <= vpSize.Y - 42;
-        }
-        else
-        {
-            Vector3 localDir = cam.GlobalBasis.Inverse() * toPoint.Normalized();
-            Vector2 dir2D = new Vector2(localDir.X, -localDir.Y);
-            if (dir2D.LengthSquared() < 0.001f) dir2D = Vector2.Up;
-            screenPos = vpSize * 0.5f + dir2D.Normalized() * (Mathf.Min(vpSize.X, vpSize.Y) * 0.41f);
-        }
-
-        if (!onScreen)
-        {
-            Vector2 fromCenter = screenPos - vpSize * 0.5f;
-            if (fromCenter.LengthSquared() < 0.001f) fromCenter = Vector2.Up;
-            screenPos = vpSize * 0.5f + fromCenter.Normalized() * (Mathf.Min(vpSize.X, vpSize.Y) * 0.41f);
+            BuildProjectedActorAndZoneLists(reticle.Actors, reticle.Zones, cSt);
+            if (redraw || reticle.Actors.Count > 0 || reticle.Zones.Count > 0) reticle.QueueRedraw();
         }
     }
 
     private void ShowBannerMessage(string message)
     {
-        _displayedMessage = message;
-        _bannerTimer = 2.6f;
-        if (_statusBannerLabel != null)
-        {
-            _statusBannerLabel.Text = message;
-            _statusBannerLabel.Visible = true;
-            _statusBannerLabel.Modulate = Colors.White;
-        }
+        if (message.Equals("MODE FREE FLIGHT — READY", StringComparison.Ordinal)) return;
+        PushNotification(message);
     }
 
     private void UpdateEliminationDisplay()
@@ -1236,29 +1125,29 @@ public partial class FlightHud : CanvasLayer
 
         RoomState room = _onlineClient.EliminationState;
         int seconds = Mathf.CeilToInt(room.SecondsLeft);
-        if (_arenaLeftLabel != null) _arenaLeftLabel.Text = "PHÒNG RIÊNG · 1 MẠNG";
+        if (_arenaLeftLabel != null) _arenaLeftLabel.Text = "PRIVATE ROOM · ELIMINATION";
         if (_arenaCenterLabel != null) _arenaCenterLabel.Text = $"{seconds / 60:00}:{seconds % 60:00}";
-        if (_arenaRightLabel != null) _arenaRightLabel.Text = $"CÒN SỐNG: {room.Standings.Count(pilot => pilot.Alive)}";
+        if (_arenaRightLabel != null) _arenaRightLabel.Text = $"ALIVE: {room.Standings.Count(pilot => pilot.Alive)}";
         if (_arenaSubLabel != null)
         {
             _arenaSubLabel.Text = room.Phase != RoomPhase.Playing ? string.Empty : _onlineClient.RoomCanFly
-                ? "Phi công sống sót cuối cùng thắng"
-                : _onlineClient.SpectatedAircraft == null ? "ĐANG CHỜ PHI CÔNG ĐỂ THEO DÕI · ESC về Hangar"
-                : $"ĐANG XEM: {_onlineClient.SpectatedCallsign} · TAB đổi phi công · ESC về Hangar";
+                ? "Last pilot standing wins"
+                : _onlineClient.SpectatedAircraft == null ? "WAITING FOR A PILOT TO SPECTATE · ESC for Hangar"
+                : $"SPECTATING: {_onlineClient.SpectatedCallsign} · TAB switch pilot · ESC for Hangar";
         }
 
         _eliminationModal.Visible = !_settingsOpen && (room.Phase is RoomPhase.Waiting or RoomPhase.Finished);
         if (!_eliminationModal.Visible) return;
         if (room.Phase == RoomPhase.Waiting)
         {
-            _eliminationTitle.Text = $"SẢNH CHỜ · {room.Standings.Length}/{room.Capacity}";
-            _eliminationStandings.Text = "Đợi quản trị viên bắt đầu trận.\n\n" + string.Join("\n", room.Standings.Select(pilot => pilot.Callsign));
+            _eliminationTitle.Text = $"LOBBY · {room.Standings.Length}/{room.Capacity}";
+            _eliminationStandings.Text = "Waiting for the host to start the match.\n\n" + string.Join("\n", room.Standings.Select(pilot => pilot.Callsign));
         }
         else
         {
             string? winner = room.Standings.FirstOrDefault(pilot => pilot.ActorId == room.WinnerActorId).Callsign;
-            _eliminationTitle.Text = string.IsNullOrEmpty(winner) ? "KẾT QUẢ · HÒA" : $"CHIẾN THẮNG · {winner}";
-            _eliminationStandings.Text = string.Join("\n", room.Standings.Select(pilot => $"#{pilot.Place}  {pilot.Callsign}  ·  Hạ {pilot.Kills}"));
+            _eliminationTitle.Text = string.IsNullOrEmpty(winner) ? "RESULT · DRAW" : $"VICTORY · {winner}";
+            _eliminationStandings.Text = string.Join("\n", room.Standings.Select(pilot => $"#{pilot.Place}  {pilot.Callsign}  ·  Kills {pilot.Kills}"));
         }
     }
 
@@ -1269,16 +1158,16 @@ public partial class FlightHud : CanvasLayer
         if (!_hoverStrip.Visible) return;
         string instruction = aircraft.Hover switch
         {
-            HoverPhase.Braking => "ĐANG GIẢM TỐC  ·  H / W BAY TIẾP",
-            HoverPhase.Holding => "ĐANG GIỮ VỊ TRÍ  ·  A/D XOAY  ·  CHUỘT NHÌN  ·  H / W BAY TIẾP",
-            HoverPhase.Accelerating => "ĐANG LẤY ĐÀ  ·  H BAY TẠI CHỖ",
-            _ => "H  BAY TẠI CHỖ"
+            HoverPhase.Braking => "BRAKING · H / W TO RESUME",
+            HoverPhase.Holding => "HOVER · A/D TURN · MOUSE LOOK · H / W RESUME",
+            HoverPhase.Accelerating => "ACCELERATING · H TO HOVER",
+            _ => "H  HOVER"
         };
         if (_hoverControlsLabel.Text != instruction)
             _hoverControlsLabel.Text = instruction;
     }
 
-    private void UpdateBanner(float dt)
+    private void UpdateBanner()
     {
         if (_statusBannerLabel == null)
         {
@@ -1286,8 +1175,8 @@ public partial class FlightHud : CanvasLayer
         }
 
         Control? topPanel = _dominationTopBar?.Visible == true ? _dominationTopBar
-            : _arenaTopBar?.Visible == true ? _arenaTopBar : _objectiveCard;
-        float bannerTop = topPanel?.Visible == true ? topPanel.GetRect().End.Y + 7.0f : 20.0f;
+            : _arenaTopBar?.Visible == true ? _arenaTopBar : null;
+        float bannerTop = topPanel?.Visible == true ? topPanel.GetRect().End.Y + 7.0f : 105.0f;
         if (_localZoneHintLabel?.IsVisibleInTree() == true) bannerTop += 22.0f;
         _statusBannerLabel.OffsetTop = bannerTop;
         if (_warningAlertLabel != null) _warningAlertLabel.OffsetTop = bannerTop + 30.0f;
@@ -1301,8 +1190,8 @@ public partial class FlightHud : CanvasLayer
         if (_departureStrip.Visible && _aircraft?.State.Departure is { } departure)
         {
             int seconds = Mathf.CeilToInt(RunwayDeparture.Duration - departure.ElapsedSeconds);
-            string phase = departure.IsRolling ? "ĐANG CHẠY ĐÀ" : "ĐANG LẤY ĐỘ CAO";
-            _departureMessage!.Text = seconds > 0 ? $"{phase} · {seconds}s" : "BÀN GIAO ĐIỀU KHIỂN";
+            string phase = departure.IsRolling ? "TAKEOFF ROLL" : "CLIMBING";
+            _departureMessage!.Text = seconds > 0 ? $"{phase} · {seconds}s" : "CONTROLS READY";
             _departureStrip.OffsetTop = bannerTop;
             _statusBannerLabel.Visible = false;
             return;
@@ -1314,25 +1203,11 @@ public partial class FlightHud : CanvasLayer
             && (_onlineClient?.ActiveSessionMode != ServerSessionMode.Elimination || _onlineClient.RoomCanFly)
             && (_aircraft == null || !_aircraft.ExternalInputOverrideActive);
 
-        if (_bannerTimer > 0.0f)
+        _statusBannerLabel.Visible = cursorUnlocked;
+        if (cursorUnlocked)
         {
-            _bannerTimer = Mathf.Max(0.0f, _bannerTimer - dt);
-            float alpha = Mathf.Clamp(_bannerTimer / 0.6f, 0.0f, 1.0f);
-            _statusBannerLabel.Modulate = new Color(1.0f, 1.0f, 1.0f, alpha);
-            if (_bannerTimer <= 0.0f && !cursorUnlocked)
-            {
-                _statusBannerLabel.Visible = false;
-            }
-        }
-        else if (cursorUnlocked)
-        {
-            _statusBannerLabel.Text = "CON TRỎ ĐANG MỞ — Click chuột trái vào cửa sổ để khóa lại chuột (không bắn đạn)";
+            _statusBannerLabel.Text = "CURSOR RELEASED · Click to resume flight";
             _statusBannerLabel.Modulate = new Color(1.0f, 0.92f, 0.65f, 0.95f);
-            _statusBannerLabel.Visible = true;
-        }
-        else
-        {
-            _statusBannerLabel.Visible = false;
         }
     }
 
@@ -1345,6 +1220,8 @@ public partial class FlightHud : CanvasLayer
         };
         root.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         AddChild(root);
+        _hudRoot = root;
+        root.Theme = new Theme { DefaultFont = GD.Load<Font>("res://assets/fonts/Inter.ttf"), DefaultFontSize = 18 };
 
         _damageVignette = new ColorRect
         {
@@ -1363,32 +1240,9 @@ public partial class FlightHud : CanvasLayer
         _reticleOverlay.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         root.AddChild(_reticleOverlay);
 
+        _combatDock = PlaceHud(root, new HudFrame { Name = "CombatDock", Cut = 20 },
+            new Rect2(-660, -180, 1170, 150), new Vector2(.5f, 1));
         BuildAircraftHud(root);
-
-        // Top-Center Training Objective Card
-        _objectiveCard = CreateHudPanel();
-        _objectiveCard.AnchorLeft = 0.5f;
-        _objectiveCard.AnchorRight = 0.5f;
-        _objectiveCard.GrowHorizontal = Control.GrowDirection.Both;
-        _objectiveCard.OffsetTop = 18;
-        _objectiveCard.CustomMinimumSize = new Vector2(540, 82);
-        root.AddChild(_objectiveCard);
-
-        VBoxContainer objBox = new();
-        objBox.AddThemeConstantOverride("separation", 4);
-        _objectiveCard.AddChild(objBox);
-
-        _objectiveTitleLabel = CreateLabel("BƯỚC 1/4 · TÌM MỤC TIÊU", 15, new Color(1.0f, 0.86f, 0.38f));
-        _objectiveTitleLabel.HorizontalAlignment = HorizontalAlignment.Center;
-        objBox.AddChild(_objectiveTitleLabel);
-
-        _objectiveDescLabel = CreateLabel("", 13, Colors.White);
-        _objectiveDescLabel.HorizontalAlignment = HorizontalAlignment.Center;
-        _objectiveDescLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        objBox.AddChild(_objectiveDescLabel);
-
-        _objectiveProgressBar = CreateStyledBar(new Color(1.0f, 0.76f, 0.22f, 0.95f), out _, height: 7);
-        objBox.AddChild(_objectiveProgressBar);
 
         BuildDominationHud(root);
 
@@ -1397,7 +1251,7 @@ public partial class FlightHud : CanvasLayer
         _arenaTopBar.AnchorLeft = 0.5f;
         _arenaTopBar.AnchorRight = 0.5f;
         _arenaTopBar.GrowHorizontal = Control.GrowDirection.Both;
-        _arenaTopBar.OffsetTop = 16;
+        _arenaTopBar.OffsetTop = 100;
         _arenaTopBar.CustomMinimumSize = new Vector2(580, 74);
         _arenaTopBar.Visible = false;
         root.AddChild(_arenaTopBar);
@@ -1410,11 +1264,11 @@ public partial class FlightHud : CanvasLayer
         arenaTopRow.AddThemeConstantOverride("separation", 24);
         arenaBox.AddChild(arenaTopRow);
 
-        _arenaLeftLabel = CreateLabel("★ BẠN  00 / 12", 18, new Color(0.35f, 0.88f, 1.0f));
+        _arenaLeftLabel = CreateLabel("★ YOU  00 / 12", 18, new Color(0.35f, 0.88f, 1.0f));
         arenaTopRow.AddChild(_arenaLeftLabel);
         _arenaCenterLabel = CreateLabel("04:00", 19, Colors.White);
         arenaTopRow.AddChild(_arenaCenterLabel);
-        _arenaRightLabel = CreateLabel("DẪN ĐẦU: --", 18, new Color(1.0f, 0.78f, 0.30f));
+        _arenaRightLabel = CreateLabel("LEADER: --", 18, new Color(1.0f, 0.78f, 0.30f));
         arenaTopRow.AddChild(_arenaRightLabel);
 
         _arenaSubLabel = CreateLabel("", 12, new Color(0.84f, 0.93f, 1.0f));
@@ -1438,7 +1292,7 @@ public partial class FlightHud : CanvasLayer
         _lockStatusLabel.Visible = false;
         root.AddChild(_lockStatusLabel);
 
-        _warningAlertLabel = CreateLabel("⚠ CẢNH BÁO TÊN LỬA ĐANG BÁM ĐUÔI — LÁCH GẤP + SHIFT BOOST!", 16, new Color(1.0f, 0.25f, 0.20f));
+        _warningAlertLabel = CreateLabel("⚠ INCOMING MISSILE · EVADE + SHIFT BOOST!", 16, new Color(1.0f, 0.25f, 0.20f));
         _warningAlertLabel.HorizontalAlignment = HorizontalAlignment.Center;
         _warningAlertLabel.SetAnchorsPreset(Control.LayoutPreset.TopWide);
         _warningAlertLabel.OffsetTop = 158;
@@ -1448,6 +1302,7 @@ public partial class FlightHud : CanvasLayer
         BuildRadarHud(root);
         BuildTelemetryHud(root);
         BuildControlStrips(root);
+        BuildNavigation(root);
         BuildDepartureStrip(root);
 
         BuildInteractiveModals(root);
@@ -1466,24 +1321,24 @@ public partial class FlightHud : CanvasLayer
         modeBox.AddChild(modeHeader);
 
         Label modeSub = CreateLabel(
-            "Chọn chế độ chơi offline cho tiêm kích Falcon X:\n" +
-            "• Domination 4v4 (5 phút): Đội Xanh (bạn + 3 bot đồng đội) đấu 4 bot Đội Đỏ tranh chấp 3 cứ điểm A, B, C.\n" +
-            "• Training Offline: 4 bước làm quen bám đuôi, súng máy, khóa tên lửa & lá chắn.\n" +
-            "• Bay Tự Do: Lượn tự do ngắm cảnh, bấm T xem tuyến bay 65s, L đổi Hoàng hôn, P đổi Preset.",
+            "Choose an offline flight mode:\n" +
+            "• Domination 4v4 · Capture and hold zones A, B and C over five minutes.\n" +
+            "• Offline Training · Learn pursuit, guns, missile lock and shields.\n" +
+            "• Free Flight · Explore the world. T demo flight, L sunset, P graphics preset.",
             13,
             new Color(0.86f, 0.92f, 0.98f));
         modeSub.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         modeBox.AddChild(modeSub);
 
-        Button btnDomination = CreateActionButton("1 · VÀO TRẬN DOMINATION OFFLINE 4v4 (A / B / C)", primary: true);
+        Button btnDomination = CreateActionButton("1 · OFFLINE DOMINATION 4v4 (A / B / C)", primary: true);
         btnDomination.Pressed += () => _trainingDirector?.StartDominationMatch(captureMouse: true);
         modeBox.AddChild(btnDomination);
 
-        Button btnTraining = CreateActionButton("2 · VÀO TRAINING OFFLINE (HUẤN LUYỆN CƠ BẢN)", primary: false);
+        Button btnTraining = CreateActionButton("2 · OFFLINE TRAINING", primary: false);
         btnTraining.Pressed += () => _trainingDirector?.StartTraining(captureMouse: true);
         modeBox.AddChild(btnTraining);
 
-        Button btnFreeFlight = CreateActionButton("3 · VÀO CẢNH BAY TỰ DO (FREE FLIGHT)", primary: false);
+        Button btnFreeFlight = CreateActionButton("3 · FREE FLIGHT", primary: false);
         btnFreeFlight.Pressed += () => _trainingDirector?.StartFreeFlight(captureMouse: true);
         modeBox.AddChild(btnFreeFlight);
 
@@ -1505,7 +1360,7 @@ public partial class FlightHud : CanvasLayer
 
         lobbyBox.AddChild(CreateLabel(SkyBattleNetwork.DisplayName, 14, new Color(0.75f, 0.90f, 1.0f)));
 
-        lobbyBox.AddChild(CreateLabel("Tên phi công (Callsign):", 12, new Color(0.82f, 0.92f, 1.0f)));
+        lobbyBox.AddChild(CreateLabel("Pilot callsign:", 12, new Color(0.82f, 0.92f, 1.0f)));
         _callsignInput = new LineEdit
         {
             Text = UserSettings.PilotCallsign,
@@ -1518,7 +1373,7 @@ public partial class FlightHud : CanvasLayer
         _onlineStatusLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         lobbyBox.AddChild(_onlineStatusLabel);
 
-        Button btnConnectNow = CreateActionButton("THAM GIA PHÒNG ONLINE", primary: true);
+        Button btnConnectNow = CreateActionButton("JOIN ONLINE ROOM", primary: true);
         btnConnectNow.Pressed += () =>
         {
             if (_onlineClient == null) return;
@@ -1527,14 +1382,14 @@ public partial class FlightHud : CanvasLayer
                 ? UserSettings.PilotCallsign : _callsignInput?.Text ?? "FalconPilot";
             if (_onlineStatusLabel != null)
             {
-                _onlineStatusLabel.Text = $"Đang kết nối với {SkyBattleNetwork.DisplayName}…";
+                _onlineStatusLabel.Text = $"Connecting to {SkyBattleNetwork.DisplayName}…";
                 _onlineStatusLabel.AddThemeColorOverride("font_color", new Color(1.0f, 0.88f, 0.42f));
             }
             _onlineClient.ConnectToRoom(host, port, callsign);
         };
         lobbyBox.AddChild(btnConnectNow);
 
-        Button btnLobbyBack = CreateActionButton("QUAY VỀ HANGAR", primary: false);
+        Button btnLobbyBack = CreateActionButton("RETURN TO HANGAR", primary: false);
         btnLobbyBack.Pressed += () => _trainingDirector?.ReturnToHangar();
         lobbyBox.AddChild(btnLobbyBack);
 
@@ -1545,11 +1400,11 @@ public partial class FlightHud : CanvasLayer
         setBox.AddThemeConstantOverride("separation", 7);
         _settingsModal.AddChild(setBox);
 
-        Label setTitle = CreateLabel("TẠM DỪNG & CÀI ĐẶT CHUNG", 18, new Color(0.55f, 0.90f, 1.0f));
+        Label setTitle = CreateLabel("FLIGHT SETTINGS", 18, new Color(0.55f, 0.90f, 1.0f));
         setTitle.HorizontalAlignment = HorizontalAlignment.Center;
         setBox.AddChild(setTitle);
 
-        _volValLabel = CreateLabel("Âm lượng hiệu ứng: 75%", 13, Colors.White);
+        _volValLabel = CreateLabel("Effects volume: 75%", 13, Colors.White);
         setBox.AddChild(_volValLabel);
         _volSlider = new HSlider { MinValue = 0, MaxValue = 100, Step = 5, Value = 75, FocusMode = Control.FocusModeEnum.All };
         _volSlider.ValueChanged += val =>
@@ -1559,7 +1414,7 @@ public partial class FlightHud : CanvasLayer
         };
         setBox.AddChild(_volSlider);
 
-        _shakeValLabel = CreateLabel("Mức rung camera chiến đấu: 75%", 13, Colors.White);
+        _shakeValLabel = CreateLabel("Camera shake: 75%", 13, Colors.White);
         setBox.AddChild(_shakeValLabel);
         _shakeSlider = new HSlider { MinValue = 0, MaxValue = 100, Step = 5, Value = 75, FocusMode = Control.FocusModeEnum.All };
         _shakeSlider.ValueChanged += val =>
@@ -1571,7 +1426,7 @@ public partial class FlightHud : CanvasLayer
 
         _reduceFxToggle = new CheckBox
         {
-            Text = "Giảm hiệu ứng FOV & rung camera (Comfort Mode)",
+            Text = "Reduce FOV effects and camera shake",
             FocusMode = Control.FocusModeEnum.All
         };
         _reduceFxToggle.Toggled += pressed =>
@@ -1581,7 +1436,7 @@ public partial class FlightHud : CanvasLayer
         };
         setBox.AddChild(_reduceFxToggle);
 
-        _sensValLabel = CreateLabel("Độ nhạy chuột: 100%", 13, Colors.White);
+        _sensValLabel = CreateLabel("Mouse sensitivity: 100%", 13, Colors.White);
         setBox.AddChild(_sensValLabel);
         _sensSlider = new HSlider { MinValue = 20, MaxValue = 250, Step = 5, Value = 100, FocusMode = Control.FocusModeEnum.All };
         _sensSlider.ValueChanged += val =>
@@ -1593,7 +1448,7 @@ public partial class FlightHud : CanvasLayer
 
         _invertPitchToggle = new CheckBox
         {
-            Text = "Đảo trục dọc chuột (Kéo xuống để ngóc mũi)",
+            Text = "Invert mouse pitch",
             FocusMode = Control.FocusModeEnum.All
         };
         _invertPitchToggle.Toggled += pressed =>
@@ -1605,14 +1460,14 @@ public partial class FlightHud : CanvasLayer
 
         HBoxContainer presetRow = new();
         presetRow.AddThemeConstantOverride("separation", 10);
-        presetRow.AddChild(CreateLabel("Preset đồ họa:", 13, Colors.White));
+        presetRow.AddChild(CreateLabel("Graphics preset:", 13, Colors.White));
         _presetOptionBtn = new OptionButton
         {
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             FocusMode = Control.FocusModeEnum.All
         };
-        _presetOptionBtn.AddItem("Performance (Ưu tiên 60 FPS)", (int)GraphicsQualityPreset.Performance);
-        _presetOptionBtn.AddItem("High (MSAA 2x & Bóng đổ cao)", (int)GraphicsQualityPreset.High);
+        _presetOptionBtn.AddItem("Performance (Target 60 FPS)", (int)GraphicsQualityPreset.Performance);
+        _presetOptionBtn.AddItem("High (MSAA 2x & High shadows)", (int)GraphicsQualityPreset.High);
         _presetOptionBtn.ItemSelected += idx =>
         {
             if (_updatingSettingsUi) return;
@@ -1621,7 +1476,9 @@ public partial class FlightHud : CanvasLayer
         presetRow.AddChild(_presetOptionBtn);
         setBox.AddChild(presetRow);
 
-        _btnResumeMatch = CreateActionButton("TIẾP TỤC TRẬN ĐẤU (ESC)", primary: true);
+        BuildHudPreferences(setBox);
+        ApplyHudPreferences();
+        _btnResumeMatch = CreateActionButton("RESUME FLIGHT (ESC)", primary: true);
         _btnResumeMatch.Pressed += () => ToggleSettingsModal(false);
         setBox.AddChild(_btnResumeMatch);
 
@@ -1630,7 +1487,7 @@ public partial class FlightHud : CanvasLayer
         quickRestartRow.AddThemeConstantOverride("separation", 8);
         setBox.AddChild(quickRestartRow);
 
-        Button btnRestartDom = CreateActionButton("CHƠI LẠI DOMINATION", primary: false);
+        Button btnRestartDom = CreateActionButton("REPLAY DOMINATION", primary: false);
         btnRestartDom.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         btnRestartDom.Pressed += () =>
         {
@@ -1639,7 +1496,7 @@ public partial class FlightHud : CanvasLayer
         };
         quickRestartRow.AddChild(btnRestartDom);
 
-        Button btnReplayTraining = CreateActionButton("CHƠI LẠI TRAINING", primary: false);
+        Button btnReplayTraining = CreateActionButton("REPLAY TRAINING", primary: false);
         btnReplayTraining.Visible = true;
         btnReplayTraining.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         btnReplayTraining.Pressed += () =>
@@ -1649,7 +1506,7 @@ public partial class FlightHud : CanvasLayer
         };
         quickRestartRow.AddChild(btnReplayTraining);
 
-        Button btnMainMenu = CreateActionButton("QUAY VỀ HANGAR", primary: false);
+        Button btnMainMenu = CreateActionButton("RETURN TO HANGAR", primary: false);
         btnMainMenu.Pressed += () =>
         {
             ToggleSettingsModal(false);
@@ -1668,7 +1525,7 @@ public partial class FlightHud : CanvasLayer
         roomBox.AddChild(_eliminationTitle);
         _eliminationStandings = CreateLabel(string.Empty, 16, Colors.White);
         roomBox.AddChild(_eliminationStandings);
-        Button leaveRoom = CreateActionButton("RỜI PHÒNG VỀ HANGAR", primary: false);
+        Button leaveRoom = CreateActionButton("LEAVE ROOM", primary: false);
         leaveRoom.Pressed += () => _trainingDirector?.ReturnToHangar();
         roomBox.AddChild(leaveRoom);
 
@@ -1679,14 +1536,14 @@ public partial class FlightHud : CanvasLayer
         resBox.AddThemeConstantOverride("separation", 12);
         _resultModal.AddChild(resBox);
 
-        _resultHeaderLabel = CreateLabel("★ KẾT QUẢ TRẬN ĐẤU ★", 20, new Color(1.0f, 0.84f, 0.32f));
+        _resultHeaderLabel = CreateLabel("★ MATCH RESULTS ★", 20, new Color(1.0f, 0.84f, 0.32f));
         _resultHeaderLabel.HorizontalAlignment = HorizontalAlignment.Center;
         resBox.AddChild(_resultHeaderLabel);
 
         _resultStatsLabel = CreateLabel("", 14, Colors.White);
         resBox.AddChild(_resultStatsLabel);
 
-        _btnResultReplay = CreateActionButton("CHƠI LẠI", primary: true);
+        _btnResultReplay = CreateActionButton("PLAY AGAIN", primary: true);
         _btnResultReplay.Pressed += () =>
         {
             if (_trainingDirector?.SessionMode == GameSessionMode.OnlineDominationCompleted)
@@ -1716,7 +1573,7 @@ public partial class FlightHud : CanvasLayer
         };
         resBox.AddChild(_btnResultReplay);
 
-        _btnResultSecondary = CreateActionButton("VỀ MENU CHÍNH", primary: false);
+        _btnResultSecondary = CreateActionButton("MAIN MENU", primary: false);
         _btnResultSecondary.Pressed += () => _trainingDirector?.LeaveOnlineAndReturnToMenu();
         resBox.AddChild(_btnResultSecondary);
     }
@@ -1802,36 +1659,6 @@ public partial class FlightHud : CanvasLayer
         return btn;
     }
 
-    private static ProgressBar CreateStyledBar(Color fillColor, out StyleBoxFlat fillStyle, float height)
-    {
-        fillStyle = new StyleBoxFlat
-        {
-            BgColor = fillColor,
-            CornerRadiusTopLeft = 3,
-            CornerRadiusTopRight = 3,
-            CornerRadiusBottomLeft = 3,
-            CornerRadiusBottomRight = 3
-        };
-        ProgressBar bar = new()
-        {
-            MinValue = 0,
-            MaxValue = 100,
-            Value = 100,
-            ShowPercentage = false,
-            CustomMinimumSize = new Vector2(0, height),
-            MouseFilter = Control.MouseFilterEnum.Ignore
-        };
-        bar.AddThemeStyleboxOverride("background", new StyleBoxFlat
-        {
-            BgColor = new Color(0.07f, 0.14f, 0.22f, 0.88f),
-            CornerRadiusTopLeft = 3,
-            CornerRadiusTopRight = 3,
-            CornerRadiusBottomLeft = 3,
-            CornerRadiusBottomRight = 3
-        });
-        bar.AddThemeStyleboxOverride("fill", fillStyle);
-        return bar;
-    }
 
     private static PanelContainer CreateHudPanel()
     {
@@ -1881,9 +1708,14 @@ public partial class FlightHud : CanvasLayer
     /// </summary>
     private sealed partial class TacticalRadarControl : Control
     {
-        private const float RadarWorldRange = 2500.0f;
+        private readonly Vector2[] _allyMarker = new Vector2[3];
+        private readonly Vector2[] _diamondMarker = new Vector2[4];
+        private readonly Vector2[] _selfMarker = new Vector2[4];
+        public float RangeMeters { get; set; } = 2500f;
+        private float RadarWorldRange => RangeMeters;
 
         public Vector3 PlayerPos { get; set; }
+        public Vector2? Waypoint { get; set; }
         public float PlayerHeadingRad { get; set; }
         public int PlayerActorId { get; set; }
         public int PlayerTeamId { get; set; } = 1;
@@ -1916,7 +1748,7 @@ public partial class FlightHud : CanvasLayer
             DrawLine(c, c + new Vector2(-r * 0.52f, -r * 0.84f), new Color(0.5f, 0.85f, 1.0f, 0.22f), 1.0f, true);
             DrawLine(c, c + new Vector2(r * 0.52f, -r * 0.84f), new Color(0.5f, 0.85f, 1.0f, 0.22f), 1.0f, true);
 
-            Font font = ThemeDB.FallbackFont;
+            Font font = GetThemeDefaultFont();
 
             // Rotating compass ticks (World -Z is North / Volcano)
             DrawCompassLetter(font, c, r, 0.0f, "N");
@@ -1970,37 +1802,48 @@ public partial class FlightHud : CanvasLayer
                     {
                         continue;
                     }
-                    if (a.TeamId != PlayerTeamId && a.CombatState.IsStealthCloaked &&
-                        PlayerPos.DistanceTo(a.CombatPosition) > CombatSimulation.StealthDetectionRangeMeters)
-                    {
+                    Vector3 position = a.CombatPosition;
+                    float distanceSquared = PlayerPos.DistanceSquaredTo(position);
+                    if (distanceSquared > RadarWorldRange * RadarWorldRange ||
+                        (a.TeamId != PlayerTeamId && a.CombatState.IsStealthCloaked &&
+                         distanceSquared > CombatSimulation.StealthDetectionRangeMeters * CombatSimulation.StealthDetectionRangeMeters))
                         continue;
-                    }
 
-                    Vector2 p = WorldToRadar(c, r, a.CombatPosition);
+                    Vector2 p = WorldToRadar(c, r, position);
                     if (a.TeamId == PlayerTeamId)
                     {
                         Color allyCol = a.TeamId == DominationSimulation.TeamBlue
                             ? new Color(0.25f, 0.85f, 1.0f)
                             : new Color(1.0f, 0.55f, 0.32f);
-                        Vector2[] tri = { p + new Vector2(0, -4.5f), p + new Vector2(4.0f, 3.5f), p + new Vector2(-4.0f, 3.5f) };
-                        DrawColoredPolygon(tri, allyCol);
+                        _allyMarker[0] = p + new Vector2(0, -4.5f);
+                        _allyMarker[1] = p + new Vector2(4f, 3.5f);
+                        _allyMarker[2] = p + new Vector2(-4f, 3.5f);
+                        DrawColoredPolygon(_allyMarker, allyCol);
                     }
                     else
                     {
-                        Color enemyCol = a.TeamId >= 10
-                            ? new Color(1.0f, 0.48f, 0.20f)
-                            : (a.TeamId == DominationSimulation.TeamRed
-                                ? new Color(1.0f, 0.26f, 0.24f)
-                                : new Color(0.28f, 0.78f, 1.0f));
-                        Vector2[] dia = { p + new Vector2(0, -4.8f), p + new Vector2(4.8f, 0), p + new Vector2(0, 4.8f), p + new Vector2(-4.8f, 0) };
-                        DrawColoredPolygon(dia, enemyCol);
+                        _diamondMarker[0] = p + new Vector2(0, -4.8f);
+                        _diamondMarker[1] = p + new Vector2(4.8f, 0);
+                        _diamondMarker[2] = p + new Vector2(0, 4.8f);
+                        _diamondMarker[3] = p + new Vector2(-4.8f, 0);
+                        DrawColoredPolygon(_diamondMarker, HudRed);
                     }
                 }
             }
 
+            DrawString(font, new Vector2(35, Size.Y - 2), $"R · {RadarWorldRange / 1000:0.#} km", fontSize: 12, modulate: HudCyan);
+
+            if (Waypoint is Vector2 waypoint && new Vector2(PlayerPos.X, PlayerPos.Z).DistanceTo(waypoint) <= RadarWorldRange)
+            {
+                Vector2 point = WorldToRadar(c, r, new Vector3(waypoint.X, PlayerPos.Y, waypoint.Y));
+                DrawCircle(point, 5, HudGold, false, 2, true);
+            }
             // Player aircraft white chevron at radar center (pointing Up)
-            Vector2[] selfPoly = { c + new Vector2(0, -10), c + new Vector2(7.5f, 7), c + new Vector2(0, 3.0f), c + new Vector2(-7.5f, 7) };
-            DrawColoredPolygon(selfPoly, Colors.White);
+            _selfMarker[0] = c + new Vector2(0, -10);
+            _selfMarker[1] = c + new Vector2(7.5f, 7);
+            _selfMarker[2] = c + new Vector2(0, 3);
+            _selfMarker[3] = c + new Vector2(-7.5f, 7);
+            DrawColoredPolygon(_selfMarker, Colors.White);
         }
 
         private void DrawCompassLetter(Font font, Vector2 c, float r, float worldBearingRad, string text)
@@ -2048,7 +1891,7 @@ public partial class FlightHud : CanvasLayer
                 return;
             }
 
-            Font font = ThemeDB.FallbackFont;
+            Font font = GetThemeDefaultFont();
 
             int priorityEnemy = -1;
             int nearestOffScreen = -1;

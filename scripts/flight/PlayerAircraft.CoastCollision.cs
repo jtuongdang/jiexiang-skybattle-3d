@@ -31,7 +31,7 @@ public partial class PlayerAircraft
     internal void RegisterCoastScrape(string part, float damage)
     {
         _coastScrapeCooldown = 0.28f;
-        ShowStatusMessage($"VA QUỆT {part} · −{Mathf.CeilToInt(damage)} HP");
+        ShowStatusMessage($"COLLISION {part} · −{Mathf.CeilToInt(damage)} HP");
     }
 
     private bool ResolveCoastFlightCollision(Vector3 incoming, Basis previousOrientation, float dt, bool hitWater)

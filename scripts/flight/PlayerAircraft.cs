@@ -45,7 +45,13 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
     public bool ExternalInputOverrideActive { get; set; }
     public FlightInputSample ExternalInputSample { get; set; }
     public bool CombatControlsEnabled { get; set; } = true;
-    public bool GameplayOverlayBlockingInput { get; set; }
+    private bool _gameplayOverlayBlockingInput;
+    internal bool WorldMapBlockingInput { get; set; }
+    public bool GameplayOverlayBlockingInput
+    {
+        get => _gameplayOverlayBlockingInput || WorldMapBlockingInput;
+        set => _gameplayOverlayBlockingInput = value;
+    }
     public bool OnlineNetworkControlled { get; set; }
     public MobileFlightInput TouchInput { get; } = new();
 
@@ -350,7 +356,7 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
         {
             if (CombatState.IsAlive)
             {
-                ResetToSpawn("ĐẶT LẠI VỊ TRÍ (R)");
+                ResetToSpawn("POSITION RESET (R)");
             }
             return;
         }
@@ -361,8 +367,8 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
             Config.InvertPitch = InvertVerticalAxis;
             UserSettings.SetInvertPitch(InvertVerticalAxis, save: true);
             LastStatusMessage = InvertVerticalAxis
-                ? "ĐẢO TRỤC DỌC CHUỘT: BẬT"
-                : "ĐẢO TRỤC DỌC CHUỘT: TẮT";
+                ? "INVERT PITCH ON"
+                : "INVERT PITCH OFF";
             return;
         }
 
@@ -372,7 +378,7 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
             if (_combatSim.TryActivateAbility(ActorId))
             {
                 AircraftClassSpec spec = AircraftCatalog.Get(SelectedClassId);
-                LastStatusMessage = $"KÍCH HOẠT {spec.AbilityName.ToUpperInvariant()} (Q)";
+                LastStatusMessage = $"ACTIVATED {spec.AbilityName.ToUpperInvariant()} (Q)";
             }
             return;
         }
@@ -501,7 +507,7 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
 
         if (_combatSim == null && (collided || hitWater))
         {
-            ResetToSpawn("VA CHẠM — Đã đặt lại vị trí");
+            ResetToSpawn("COLLISION · POSITION RESET");
             return;
         }
 
@@ -583,7 +589,7 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
         }
         CollisionLayer = 0;
         Velocity = Vector3.Zero;
-        LastStatusMessage = "MÁY BAY BỊ BẮN HẠ — Đang hồi sinh...";
+        LastStatusMessage = "AIRCRAFT DESTROYED · RESPAWNING...";
     }
 
     public void OnCombatRespawned()
@@ -597,7 +603,7 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
             _visuals.Visible = true;
         }
         CollisionLayer = _liveCollisionLayer;
-        ResetToSpawn("ĐÃ HỒI SINH — Toàn bộ Máu & Khiên phục hồi");
+        ResetToSpawn("RESPAWNED · HEALTH AND SHIELD RESTORED");
     }
 
     public void SetSpawnTransform(Transform3D spawnTransform)
@@ -609,7 +615,7 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
     {
         if (Config == null) return;
         departure.Begin(this, State, Config, CombatState);
-        EmitSignal(SignalName.Respawned, $"XUẤT KÍCH — SÂN BAY {departure.AirfieldName.ToUpperInvariant()}");
+        EmitSignal(SignalName.Respawned, $"DEPARTURE · AIRFIELD {departure.AirfieldName.ToUpperInvariant()}");
     }
 
     public void ShowStatusMessage(string message)

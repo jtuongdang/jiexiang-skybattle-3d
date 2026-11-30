@@ -200,7 +200,7 @@ public partial class TrainingDirector : Node
             if (_azureCoast!.IsWorldReady)
                 StartFreeFlight(captureMouse: true);
             else
-                Callable.From(() => ReturnToHangar("Không tải được dữ liệu bản đồ Azure Coast.")).CallDeferred();
+                Callable.From(() => ReturnToHangar("Unable to load Azure Coast terrain.")).CallDeferred();
             return;
         }
         if (fromHangar != PendingLaunchMode.None)
@@ -384,7 +384,7 @@ public partial class TrainingDirector : Node
                 SurvivalWavesCleared = SurvivalCurrentWave;
                 _player.CombatState.Shield = Mathf.Min(_player.CombatState.MaxShield, _player.CombatState.Shield + 150.0f);
                 _player.CombatState.MissileCharges = _player.CombatState.MaxMissileCharges;
-                _player.ShowStatusMessage($"★ VƯỢT QUA ĐỢT {SurvivalCurrentWave}! Chuẩn bị Đợt {SurvivalCurrentWave + 1}...");
+                _player.ShowStatusMessage($"★ WAVE CLEARED {SurvivalCurrentWave}! Next wave {SurvivalCurrentWave + 1}...");
                 _survivalBreatherTimer = _activeSurvivalBreatherSeconds;
                 StateChanged?.Invoke();
             }
@@ -438,7 +438,7 @@ public partial class TrainingDirector : Node
             _player.GameplayOverlayBlockingInput = true;
             _player.RestoreOfflineIdentity();
             _player.SetSpawnTransform(FreeFlightSpawnTransform);
-            _player.ResetToSpawn("SẢNH DOMINATION ONLINE");
+            _player.ResetToSpawn("ONLINE DOMINATION LOBBY");
         }
 
         if (DisplayServer.GetName() != "headless")
@@ -492,7 +492,7 @@ public partial class TrainingDirector : Node
             {
                 _player.GameplayOverlayBlockingInput = false;
                 _player.SuppressNextClickFire();
-                _player.ShowStatusMessage("ENDLESS AIRSPACE — Bay tự do giữa các khu vực & tranh kiện tiếp tế!");
+                _player.ShowStatusMessage("ENDLESS AIRSPACE · Explore the sectors and compete for supplies!");
             }
             if (!isAutoAgent && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest && DisplayServer.GetName() != "headless")
             {
@@ -548,7 +548,7 @@ public partial class TrainingDirector : Node
         {
             _player.GameplayOverlayBlockingInput = true;
             _player.SetSpawnTransform(FreeFlightSpawnTransform);
-            _player.ResetToSpawn("MENU CHỌN CHẾ ĐỘ CHƠI");
+            _player.ResetToSpawn("GAME MODE MENU");
         }
 
         if (DisplayServer.GetName() != "headless")
@@ -572,18 +572,20 @@ public partial class TrainingDirector : Node
         SessionMode = GameSessionMode.FreeFlight;
         BattleMapId map = IsAzureCoastFreeFlight ? BattleMapId.AzureCoast
             : BattleMapId.Archipelago;
-        StepTitle = "BAY TỰ DO · " + BattleMaps.Name(map).ToUpperInvariant();
+        StepTitle = "FREE FLIGHT · " + BattleMaps.Name(map).ToUpperInvariant();
         if (IsAzureCoastFreeFlight)
         {
             StepTitle = _azureCoastDeparture switch
             {
-                AzureCoastDeparture.SnowCanyon => "BAY TỰ DO · HẺM NÚI TUYẾT",
-                AzureCoastDeparture.Offshore => "BAY TỰ DO · QUẦN ĐẢO NGOÀI KHƠI",
+                AzureCoastDeparture.SnowCanyon => "FREE FLIGHT · SILVERFROST CANYON",
+                AzureCoastDeparture.Offshore => "FREE FLIGHT · AZURE SANDS",
+                AzureCoastDeparture.Badlands => "FREE FLIGHT · REDSTONE PLATEAU",
+                AzureCoastDeparture.Volcanic => "FREE FLIGHT · EMBER ISLES",
                 _ => StepTitle
             };
         }
-        StepInstruction = IsAzureCoastFreeFlight ? "Azure Coast · Esc: Cài đặt và về Hangar"
-            : "Nhấn T: Bay mẫu 65s · L: Hoàng hôn · P: Preset · F1: Training · F2: Domination";
+        StepInstruction = IsAzureCoastFreeFlight ? "Azure Coast · Esc for settings and Hangar"
+            : "T Demo flight · L Sunset · P Preset · F1 Training · F2 Domination";
 
         if (_player != null)
         {
@@ -592,7 +594,7 @@ public partial class TrainingDirector : Node
             _player.CombatControlsEnabled = true;
             _player.SuppressNextClickFire();
             _player.SetSpawnTransform(FreeFlightSpawnTransform);
-            _player.ResetToSpawn("CHẾ ĐỘ BAY TỰ DO — SẴN SÀNG");
+            _player.ResetToSpawn("MODE FREE FLIGHT — READY");
             if (captureMouse && !IsAzureCoastFreeFlight &&
                 !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest && _player.SelectedClassId != AircraftClassId.Colossus)
                 _player.BeginRunwayDeparture(LaunchAirfields.ForPlayer(0));
@@ -628,7 +630,7 @@ public partial class TrainingDirector : Node
             _player.CombatControlsEnabled = true;
             _player.SuppressNextClickFire();
             _player.SetSpawnTransform(playerSpawn);
-            _player.ResetToSpawn("DOMINATION 4v4 — CHIẾM & GIỮ CÁC CỨ ĐIỂM A, B, C!");
+            _player.ResetToSpawn("DOMINATION 4v4 — CAPTURE AND HOLD ZONES A, B, C!");
             if (!SkyBattle3D.Mobile.MobilePlatform.IsPlaytest) _player.BeginRunwayDeparture(LaunchAirfields.ForTeam(DominationSimulation.TeamBlue, 0));
         }
 
@@ -685,7 +687,7 @@ public partial class TrainingDirector : Node
             _player.CombatControlsEnabled = true;
             _player.SuppressNextClickFire();
             _player.SetSpawnTransform(CoastalTrainingSpawn);
-            _player.ResetToSpawn("BẮT ĐẦU TRAINING OFFLINE");
+            _player.ResetToSpawn("START OFFLINE TRAINING");
             if (captureMouse && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest && _player.SelectedClassId != AircraftClassId.Colossus)
                 if (!SkyBattle3D.Mobile.MobilePlatform.IsPlaytest) _player.BeginRunwayDeparture(LaunchAirfields.ForPlayer(0));
         }
@@ -806,9 +808,9 @@ public partial class TrainingDirector : Node
 
         string msg = newOwnerTeam switch
         {
-            DominationSimulation.TeamBlue => $"★ ĐỘI XANH ĐÃ CHIẾM CỨ ĐIỂM [{zoneId}]!",
-            DominationSimulation.TeamRed => $"◆ ĐỘI ĐỎ ĐÃ CHIẾM CỨ ĐIỂM [{zoneId}]!",
-            _ => $"○ CỨ ĐIỂM [{zoneId}] TRỞ VỀ TRUNG LẬP"
+            DominationSimulation.TeamBlue => $"★ BLUE TEAM CAPTURED ZONE [{zoneId}]!",
+            DominationSimulation.TeamRed => $"◆ RED TEAM CAPTURED ZONE [{zoneId}]!",
+            _ => $"○ ZONE [{zoneId}] IS NEUTRAL"
         };
         _player?.ShowStatusMessage(msg);
     }
@@ -845,36 +847,36 @@ public partial class TrainingDirector : Node
         switch (next)
         {
             case TrainingStep.FindTarget:
-                StepTitle = "BƯỚC 1/4 · TÌM MỤC TIÊU";
-                StepInstruction = "Di chuột hướng mũi về khung đỏ [Crimson-01] trong tầm < 850 m (giữ 1,5 giây)";
+                StepTitle = "STEP 1/4 · FIND TARGET";
+                StepInstruction = "Aim at Crimson-01 within 850 m and hold for 1.5 seconds.";
                 break;
 
             case TrainingStep.TailTarget:
-                StepTitle = "BƯỚC 2/4 · BÁM ĐUÔI MỤC TIÊU";
-                StepInstruction = "Tăng ga (W) hoặc bật Boost (Shift) giữ cự ly bám đuôi < 600 m trong 5 giây";
+                StepTitle = "STEP 2/4 · PURSUE TARGET";
+                StepInstruction = "Use W or Shift to follow within 600 m for five seconds.";
                 if (_spawnedBots.Count > 0)
                 {
                     _spawnedBots[0].CruiseThrottleCap = 0.52f;
                 }
-                _player?.ShowStatusMessage("HOÀN THÀNH BƯỚC 1 — Tiến sát bám đuôi mục tiêu!");
+                _player?.ShowStatusMessage("STEP 1 COMPLETE · Close in and pursue the target!");
                 break;
 
             case TrainingStep.GunElimination:
                 bool usesLaser = _player != null && _combatSim?.CanUseTrainingLaser(_player) == true;
-                StepTitle = usesLaser ? "BƯỚC 3/4 · XẠ KÍCH LASER" : "BƯỚC 3/4 · XẠ KÍCH SÚNG MÁY";
+                StepTitle = usesLaser ? "STEP 3/4 · LASER FIRE" : "STEP 3/4 · GUN FIRE";
                 StepInstruction = usesLaser && _player?.TrainingLaser is { } spec
-                    ? $"Ngắm thẳng vào Crimson-01. Giữ Chuột trái để nạp {spec.ChargeSeconds.ToString("0.##", CultureInfo.GetCultureInfo("vi-VN"))} giây rồi bắn laser."
-                    : "Giữ Chuột trái ngắm vào vòng đón đầu (Lead Pip) bắn vỡ khiên và hạ gục Crimson-01";
+                    ? $"Aim at Crimson-01. Hold LMB to charge for {spec.ChargeSeconds.ToString("0.##", CultureInfo.InvariantCulture)} seconds and fire the laser."
+                    : "Hold LMB and aim at the lead indicator to destroy Crimson-01.";
                 if (_combatSim != null)
                 {
                     _combatSim.WeaponsEnabled = true;
                 }
-                _player?.ShowStatusMessage("VŨ KHÍ ĐÃ MỞ — Giữ Chuột trái để bắn hạ mục tiêu!");
+                _player?.ShowStatusMessage("WEAPONS READY · Hold LMB to fire!");
                 break;
 
             case TrainingStep.MissileAndDogfight:
-                StepTitle = "BƯỚC 4/4 · TÊN LỬA KHÓA & THỰC CHIẾN";
-                StepInstruction = "Giữ mục tiêu để KHÓA 100%, nhấn Chuột phải (hoặc E) bắn trúng tên lửa (0/1) & hạ 2 máy bay địch (0/2)";
+                StepTitle = "STEP 4/4 · MISSILE LOCK AND COMBAT";
+                StepInstruction = "Acquire full target lock and press RMB / E. Land one missile hit and destroy two enemies.";
                 ClearSpawnedBots();
                 if (_combatSim != null)
                 {
@@ -883,13 +885,13 @@ public partial class TrainingDirector : Node
 
                 SpawnBot(201, "Crimson-Alpha", new Vector3(-160.0f, 155.0f, -280.0f), new Vector3(-80.0f, 155.0f, -260.0f), allowAttack: true, cruiseThrottle: 0.54f);
                 SpawnBot(202, "Crimson-Bravo", new Vector3(185.0f, 175.0f, -420.0f), new Vector3(90.0f, 165.0f, -340.0f), allowAttack: true, cruiseThrottle: 0.54f);
-                _player?.ShowStatusMessage("ĐỢT THỰC CHIẾN — 2 Tiêm kích địch xuất hiện! Dùng Q để bật Khiên khi cần");
+                _player?.ShowStatusMessage("COMBAT WAVE · Two enemies incoming. Use Q for shields.");
                 break;
 
             case TrainingStep.Completed:
                 SessionMode = GameSessionMode.TrainingCompleted;
-                StepTitle = "HOÀN THÀNH HUẤN LUYỆN!";
-                StepInstruction = "Bạn đã nắm vững điều khiển không chiến của Falcon X.";
+                StepTitle = "TRAINING COMPLETE!";
+                StepInstruction = "You have completed the Falcon X combat training.";
                 if (_combatSim != null)
                 {
                     _combatSim.WeaponsEnabled = false;
@@ -981,7 +983,7 @@ public partial class TrainingDirector : Node
             _player.SuppressNextClickFire();
             Transform3D pSpawn = GetFfaRingSlotTransform(0);
             _player.SetSpawnTransform(pSpawn);
-            _player.ResetToSpawn($"FREE FOR ALL — ĐẠT {FfaActiveTargetScore} ĐIỂM HẠ GỤC ĐẦU TIÊN!");
+            _player.ResetToSpawn($"FREE FOR ALL — REACH {FfaActiveTargetScore} KILLS TO WIN!");
             if (!SkyBattle3D.Mobile.MobilePlatform.IsPlaytest) _player.BeginRunwayDeparture(LaunchAirfields.ForPlayer(0));
             _ffaScores[_player.ActorId] = 0;
             _ffaNames[_player.ActorId] = _player.DisplayName;
@@ -1186,7 +1188,7 @@ public partial class TrainingDirector : Node
             _player.CombatControlsEnabled = true;
             _player.SuppressNextClickFire();
             _player.SetSpawnTransform(playerSpawn);
-            _player.ResetToSpawn($"TEAM DEATHMATCH 4v4 — ĐẠT {TdmActiveTargetScore} ĐIỂM HẠ GỤC ĐỘI!");
+            _player.ResetToSpawn($"TEAM DEATHMATCH 4v4 — REACH {TdmActiveTargetScore} TEAM KILLS TO WIN!");
             if (!SkyBattle3D.Mobile.MobilePlatform.IsPlaytest) _player.BeginRunwayDeparture(LaunchAirfields.ForTeam(DominationSimulation.TeamBlue, 0));
         }
 
@@ -1321,7 +1323,7 @@ public partial class TrainingDirector : Node
             _player.CombatControlsEnabled = true;
             _player.SuppressNextClickFire();
             _player.SetSpawnTransform(new Transform3D(Basis.Identity, new Vector3(0.0f, 165.0f, 440.0f)));
-            _player.ResetToSpawn("SURVIVAL — CHỐNG CÁC ĐỢT BOT TĂNG DẦN (1 MẠNG DUY NHẤT)!");
+            _player.ResetToSpawn("SURVIVAL — SURVIVE ENEMY WAVES · ONE LIFE!");
             if (!SkyBattle3D.Mobile.MobilePlatform.IsPlaytest) _player.BeginRunwayDeparture(LaunchAirfields.ForPlayer(5));
             _player.CombatState.AllowAutoRespawn = false;
         }
@@ -1392,7 +1394,7 @@ public partial class TrainingDirector : Node
         }
 
         SurvivalEnemiesRemaining = _spawnedBots.Count;
-        _player?.ShowStatusMessage($"★ ĐỢT {waveNumber} BẮT ĐẦU — {botCount} TIÊM KÍCH ĐỊCH ĐANG TIẾN VÀO!");
+        _player?.ShowStatusMessage($"★ WAVE {waveNumber} START — {botCount} ENEMY AIRCRAFT INCOMING!");
     }
 
     private void CompleteSurvivalMatch()
@@ -1404,7 +1406,7 @@ public partial class TrainingDirector : Node
 
         if (string.IsNullOrEmpty(SurvivalEliminationReason))
         {
-            SurvivalEliminationReason = "Máy bay đã bị phá hủy";
+            SurvivalEliminationReason = "Aircraft destroyed";
         }
         SessionMode = GameSessionMode.SurvivalCompleted;
 
@@ -1433,8 +1435,8 @@ public partial class TrainingDirector : Node
                 if (ev.VictimId == _player.ActorId)
                 {
                     SurvivalEliminationReason = ev.Weapon == WeaponKind.Environment
-                        ? "Va chạm địa hình / biển / máy bay"
-                        : "Bị hỏa lực bot địch bắn hạ";
+                        ? "Terrain / water / aircraft collision"
+                        : "Destroyed by enemy fire";
                     CompleteSurvivalMatch();
                 }
                 else
@@ -1516,7 +1518,7 @@ public partial class TrainingDirector : Node
                 Stage4Kills++;
             }
 
-            StepInstruction = $"Tên lửa trúng đích: {Mathf.Min(1, Stage4MissileHits)}/1  ·  Hạ máy bay địch: {Mathf.Min(2, Stage4Kills)}/2  (Chuột phải/E: Tên lửa, Q: Khiên)";
+            StepInstruction = $"Missile hits: {Mathf.Min(1, Stage4MissileHits)}/1  ·  Enemies destroyed: {Mathf.Min(2, Stage4Kills)}/2  (RMB / E Missile · Q Shield)";
 
             if (Stage4MissileHits >= 1 && Stage4Kills >= 2)
             {

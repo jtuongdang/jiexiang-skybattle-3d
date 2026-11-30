@@ -21,7 +21,7 @@ public partial class FlightHud
     private void BuildAircraftHud(Control root)
     {
         HudFrame frame = PlaceHud(root, new HudFrame { Name = "AircraftStatus", GoldTrim = true },
-            new Rect2(42, 42, 328, 132));
+            new Rect2(-650, -174, 328, 132), new Vector2(.5f, 1));
         _aircraftIcon = PlaceHud(frame, new HudIcon { Kind = HudIconKind.Aircraft }, new Rect2(14, 8, 63, 36));
         _topLeftHeaderLabel = PlaceHud(frame, HudLabel("FALCON X", 23), new Rect2(88, 5, 225, 31));
         _pilotTeamLabel = PlaceHud(frame, HudLabel("", 11, alignment: HorizontalAlignment.Right),
@@ -29,7 +29,7 @@ public partial class FlightHud
         AddHudRule(frame, new Rect2(4, 44, 318, 1));
 
         _hpBar = AddAircraftMeter(frame, 47, HudIconKind.Health, "HP", out _, out _hpLabel);
-        _shieldBar = AddAircraftMeter(frame, 73, HudIconKind.Shield, "KHIÊN", out _, out _shieldLabel);
+        _shieldBar = AddAircraftMeter(frame, 73, HudIconKind.Shield, "SHIELD", out _, out _shieldLabel);
         _boostBar = AddAircraftMeter(frame, 99, HudIconKind.Power, "BOOST", out _boostCaption, out _boostStateLabel);
     }
 
@@ -39,7 +39,7 @@ public partial class FlightHud
         PlaceHud(frame, new HudIcon { Kind = icon }, new Rect2(20, y + 2, 21, 20));
         captionLabel = PlaceHud(frame, HudLabel(caption, 16), new Rect2(52, y, 77, 24));
         HudMeter meter = PlaceHud(frame, new HudMeter(), new Rect2(126, y + 6, 184, 12));
-        reading = PlaceHud(frame, HudLabel("", 12, alignment: HorizontalAlignment.Center), new Rect2(131, y, 173, 24));
+        reading = PlaceHud(frame, HudLabel("", 16, alignment: HorizontalAlignment.Center), new Rect2(131, y, 173, 24));
         reading.AddThemeColorOverride("font_outline_color", new Color("#051a29"));
         reading.AddThemeConstantOverride("outline_size", 3);
         return meter;
@@ -48,21 +48,21 @@ public partial class FlightHud
     private void BuildDominationHud(Control root)
     {
         Control board = PlaceHud(root, new Control { Name = "DominationBoard", Visible = false },
-            new Rect2(-279, 19, 558, 125), new Vector2(0.5f, 0));
+            new Rect2(-279, 100, 558, 125), new Vector2(0.5f, 0));
         _dominationTopBar = board;
 
         HudFrame title = PlaceHud(board, new HudFrame { Cut = 17, SlantedEnds = true }, new Rect2(134, 0, 290, 34));
-        _teamModeTitle = PlaceHud(title, HudLabel("CHIẾM CỨ ĐIỂM", 22, alignment: HorizontalAlignment.Center),
+        _teamModeTitle = PlaceHud(title, HudLabel("DOMINATION", 22, alignment: HorizontalAlignment.Center),
             new Rect2(18, 0, 254, 34));
 
         HudFrame scores = PlaceHud(board, new HudFrame { Cut = 24, SlantedEnds = true, RedSide = true },
             new Rect2(0, 39, 558, 46));
-        PlaceHud(scores, HudLabel("★ XANH", 23, HudCyan, HorizontalAlignment.Center), new Rect2(31, 0, 114, 46));
+        PlaceHud(scores, HudLabel("★ BLUE", 23, HudCyan, HorizontalAlignment.Center), new Rect2(31, 0, 114, 46));
         _blueScoreLabel = PlaceHud(scores, HudLabel("000", 30, HudCyan, HorizontalAlignment.Center),
             new Rect2(144, 0, 66, 46));
         _redScoreLabel = PlaceHud(scores, HudLabel("000", 30, HudRed, HorizontalAlignment.Center),
             new Rect2(351, 0, 66, 46));
-        PlaceHud(scores, HudLabel("ĐỎ ◆", 23, HudRed, HorizontalAlignment.Center), new Rect2(414, 0, 110, 46));
+        PlaceHud(scores, HudLabel("RED ◆", 23, HudRed, HorizontalAlignment.Center), new Rect2(414, 0, 110, 46));
         HudFrame timer = PlaceHud(scores, new HudFrame { Cut = 18, GoldTrim = true }, new Rect2(220, -1, 118, 48));
         _matchClockLabel = PlaceHud(timer, HudLabel("05:00", 29, alignment: HorizontalAlignment.Center),
             new Rect2(15, 0, 88, 47));
@@ -85,30 +85,28 @@ public partial class FlightHud
     {
         Vector2 right = new(1, 0);
         _radarControl = PlaceHud(root, new TacticalRadarControl { Name = "TacticalRadar" },
-            new Rect2(-226, 27, 189, 189), right);
-        _radarPanel = _radarControl;
+            new Rect2(-236, 70, 200, 200), right);
 
         HudFrame badge = PlaceHud(root, new HudFrame { Name = "FrameRate", Cut = 10 },
-            new Rect2(-208, 215, 153, 31), right);
+            new Rect2(-375, 22, 340, 31), right);
         PlaceHud(badge, new HudIcon { Kind = HudIconKind.Signal }, new Rect2(19, 6, 20, 18));
         _perfReadoutLabel = PlaceHud(badge, HudLabel("", 17, alignment: HorizontalAlignment.Center),
-            new Rect2(42, 0, 103, 31));
+            new Rect2(38, 0, 295, 31));
         _perfReadoutLabel.ClipText = true;
     }
 
     private void BuildTelemetryHud(Control root)
     {
-        HudFrame frame = PlaceHud(root, new HudFrame { Name = "FlightTelemetry", Cut = 17, GoldTrim = true },
-            new Rect2(31, -171, 255, 138), new Vector2(0, 1));
-        AddHudRule(frame, new Rect2(19, 45, 220, 1));
-        AddHudRule(frame, new Rect2(19, 90, 220, 1));
-        _speedValueLabel = AddTelemetryReading(frame, 1, HudIconKind.Speed, "km/h");
-        PlaceHud(frame, new HudIcon { Kind = HudIconKind.SpeedTrim }, new Rect2(208, 11, 30, 23));
-        _altitudeValueLabel = AddTelemetryReading(frame, 46, HudIconKind.Altitude, "m");
-        PlaceHud(frame, new HudIcon { Kind = HudIconKind.Speed }, new Rect2(19, 98, 37, 32));
-        PlaceHud(frame, HudLabel("GA", 15), new Rect2(74, 97, 27, 36));
-        _throttleValueLabel = PlaceHud(frame, HudLabel("", 26), new Rect2(103, 95, 68, 40));
-        _throttleBar = PlaceHud(frame, new HudMeter { Striped = true }, new Rect2(171, 109, 65, 13));
+        HudFrame left = PlaceHud(root, new HudFrame { Name = "FlightTelemetry", Cut = 12 },
+            new Rect2(-230, -150, 200, 52), new Vector2(1, 1));
+        _speedValueLabel = PlaceHud(left, HudLabel("", 30, HudCyan, HorizontalAlignment.Center), new Rect2(8, 0, 100, 50));
+        PlaceHud(left, HudLabel("SPD · km/h", 14, alignment: HorizontalAlignment.Center), new Rect2(106, 0, 86, 50));
+        HudFrame right = PlaceHud(root, new HudFrame { Name = "Altitude", Cut = 12 },
+            new Rect2(-230, -90, 200, 52), new Vector2(1, 1));
+        _altitudeValueLabel = PlaceHud(right, HudLabel("", 30, HudCyan, HorizontalAlignment.Center), new Rect2(8, 0, 100, 50));
+        PlaceHud(right, HudLabel("ALT · m", 14, alignment: HorizontalAlignment.Center), new Rect2(106, 0, 86, 50));
+        _throttleValueLabel = PlaceHud(root, HudLabel("", 14), new Rect2(-300, -38, 60, 24), new Vector2(.5f, 1));
+        _throttleBar = PlaceHud(root, new HudMeter(), new Rect2(-240, -30, 120, 8), new Vector2(.5f, 1));
     }
 
     private Label AddTelemetryReading(HudFrame frame, int y, HudIconKind icon, string unit)
@@ -129,9 +127,9 @@ public partial class FlightHud
     {
         _standardControls = BuildControlStrip(root, "FlightControls", ControlStripWidth, ControlStripHeight,
             ControlStripBottom, out HBoxContainer standard);
-        _primaryWeaponLabel = AddControlHint(standard, "CHUỘT TRÁI", "SÚNG");
-        _missileStatusLabel = AddControlHint(standard, "CHUỘT PHẢI / E", "TÊN LỬA");
-        _standardAbilityLabel = AddControlHint(standard, "Q", "KHIÊN");
+        _primaryWeaponLabel = AddControlHint(standard, "LMB", "GUN");
+        _missileStatusLabel = AddControlHint(standard, "RMB / E", "MISSILE");
+        _standardAbilityLabel = AddControlHint(standard, "Q", "SHIELD");
         AddControlHint(standard, "SHIFT", "BOOST");
         AddControlHint(standard, "ESC", "MENU");
 
@@ -155,20 +153,20 @@ public partial class FlightHud
         AddControlHint(flags, "ESC", "MENU");
 
         _flagshipWeapons = BuildControlStrip(root, "TitanclawWeapons", 570, 31, -79, out HBoxContainer weapons);
-        _flagshipPrimaryWeaponLabel = AddControlHint(weapons, "CHUỘT TRÁI", "SÚNG", 13);
-        _flagshipMissileLabel = AddControlHint(weapons, "CHUỘT PHẢI / E", "TÊN LỬA", 13);
+        _flagshipPrimaryWeaponLabel = AddControlHint(weapons, "LMB", "GUN", 16);
+        _flagshipMissileLabel = AddControlHint(weapons, "RMB / E", "MISSILE", 16);
     }
 
     private static HudFrame BuildControlStrip(
         Control root, string name, float width, float height, float bottom, out HBoxContainer row)
     {
         HudFrame frame = PlaceHud(root, new HudFrame { Name = name, Cut = 18, GoldTrim = true, Visible = false },
-            new Rect2(-width * 0.5f, bottom - height, width, height), new Vector2(0.5f, 1));
+            new Rect2(-300, bottom - height - 40, width, height), new Vector2(0.5f, 1));
         row = PlaceHud(frame, new HBoxContainer(), new Rect2(19, 0, width - 38, height));
         return frame;
     }
 
-    private Label AddControlHint(HBoxContainer parent, string key, string action, int fontSize = 16)
+    private Label AddControlHint(HBoxContainer parent, string key, string action, int fontSize = 18)
     {
         if (parent.GetChildCount() > 0)
         {
@@ -233,9 +231,9 @@ public partial class FlightHud
     {
         _hudFont ??= new FontVariation
         {
-            BaseFont = ThemeDB.FallbackFont,
-            VariationEmbolden = 0.68f,
-            VariationTransform = new Transform2D(new Vector2(1, 0), new Vector2(-0.20f, 1), Vector2.Zero)
+            BaseFont = GD.Load<Font>("res://assets/fonts/Inter.ttf"),
+            VariationEmbolden = 0.25f,
+            VariationTransform = Transform2D.Identity
         };
         Label label = CreateLabel(text, size, color ?? Colors.White);
         label.HorizontalAlignment = alignment;

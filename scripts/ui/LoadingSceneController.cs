@@ -33,6 +33,8 @@ public partial class LoadingSceneController : Control
     private float _elapsedSeconds;
     private bool _threadedLoadStarted;
     private bool _completed;
+    private Godot.Collections.Array? _threadedProgress;
+    private int _displayedPercent = -1;
 
     public override void _Ready()
     {
@@ -51,11 +53,18 @@ public partial class LoadingSceneController : Control
         if (reqErr == Error.Ok)
         {
             _threadedLoadStarted = true;
+            _threadedProgress = new Godot.Collections.Array();
         }
         else
         {
             GD.PrintErr($"[LOADING] Threaded request failed ({reqErr}) for '{_targetScenePath}', falling back to direct load.");
         }
+    }
+
+    public override void _ExitTree()
+    {
+        _threadedProgress?.Dispose();
+        _threadedProgress = null;
     }
 
     public override void _Process(double delta)
@@ -68,9 +77,8 @@ public partial class LoadingSceneController : Control
         float rawProgress = 0.0f;
         bool resourceReady = false;
 
-        if (_threadedLoadStarted)
+        if (_threadedProgress is { } progressArr)
         {
-            Godot.Collections.Array progressArr = new();
             ResourceLoader.ThreadLoadStatus status = ResourceLoader.LoadThreadedGetStatus(_targetScenePath, progressArr);
             if (status == ResourceLoader.ThreadLoadStatus.InProgress)
             {
@@ -236,6 +244,9 @@ public partial class LoadingSceneController : Control
     {
         float pct = Mathf.Clamp(normalized * 100f, 0f, 100f);
         if (_progressBar != null) _progressBar.Value = pct;
-        if (_percentLabel != null) _percentLabel.Text = $"{Mathf.RoundToInt(pct)}%";
+        int percent = Mathf.RoundToInt(pct);
+        if (_percentLabel == null || _displayedPercent == percent) return;
+        _displayedPercent = percent;
+        _percentLabel.Text = $"{percent}%";
     }
 }

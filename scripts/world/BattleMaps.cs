@@ -19,6 +19,7 @@ public static class BattleMaps
     public static bool AzureCoastAvailable => (OS.HasFeature("macos") || OS.HasFeature("windows"))
         && !OS.HasFeature("dedicated_server") && FileAccess.FileExists(AzureCoastWorld.PackPath)
         && FileAccess.FileExists(AzureCoastWorld.OffshorePackPath)
+        && FileAccess.FileExists(AzureCoastWorld.SouthwestPackPath)
         && ResourceLoader.Exists(AzureCoastWorld.PropPath);
 
     public static BattleMapId AvailableMap(PendingLaunchMode mode, BattleMapId map) => map switch

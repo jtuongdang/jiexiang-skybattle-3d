@@ -14,7 +14,9 @@ internal enum AzureCoastDeparture
 {
     Lighthouse,
     SnowCanyon,
-    Offshore
+    Offshore,
+    Badlands,
+    Volcanic
 }
 
 /// <summary>Offline Azure Coast renderer. Physics coverage never changes with the visual LOD.</summary>
@@ -25,9 +27,9 @@ public partial class AzureCoastWorld : Node3D
 
     internal const string PackPath = "res://assets/world/azure_coast/terrain.bin";
     internal const string OffshorePackPath = "res://assets/world/azure_coast/offshore.bin";
-    private static readonly Vector2I OffshoreFirstCell = new(5, 7);
-    private const int OffshoreColumns = 3;
-    private const int OffshoreRows = 2;
+    internal const string SouthwestPackPath = "res://assets/world/azure_coast/southwest.bin";
+    private static readonly Rect2I OffshoreTiles = new(5, 7, 3, 2);
+    private static readonly Rect2I SouthwestTiles = new(0, 2, 4, 7);
     internal const string PropPath = "res://assets/world/azure_coast/coast_props.glb";
     private static readonly Basis RawToWorld = new(Vector3.Right, -Mathf.Pi / 2);
     internal static readonly Vector3 LighthouseApproach = new(20900, 3100, 40500);
@@ -39,17 +41,21 @@ public partial class AzureCoastWorld : Node3D
     private static readonly Vector3 SnowCanyonExit = new(5181, 8606, -48550);
 
     internal static readonly Vector3 OffshoreApproach = new(35500, 650, 65200);
+    private static readonly Vector3 BadlandsApproach = new(-39300, 3320, 11700);
+    private static readonly Vector3 VolcanoApproach = new(-43000, 2550, 54900);
 
     internal static Transform3D FreeFlightSpawn(AzureCoastDeparture departure) => departure switch
     {
         AzureCoastDeparture.Offshore => new Transform3D(Basis.LookingAt(Vector3.Back), OffshoreApproach),
+        AzureCoastDeparture.Badlands => new Transform3D(Basis.LookingAt(new Vector3(-0.54f, -0.09f, -0.84f)), BadlandsApproach),
+        AzureCoastDeparture.Volcanic => new Transform3D(Basis.LookingAt(new Vector3(-0.11f, -0.06f, 1f)), VolcanoApproach),
         AzureCoastDeparture.SnowCanyon => new Transform3D(Basis.LookingAt(SnowCanyonExit - SnowCanyonEntrance), SnowCanyonEntrance),
         _ => new Transform3D(Basis.LookingAt(new Vector3(
             Lighthouse.X - LighthouseApproach.X, 0, Lighthouse.Z - LighthouseApproach.Z)), LighthouseApproach)
     };
 
     private readonly CancellationTokenSource _lifetime = new();
-    private readonly List<TileVisual> _tiles = new(TileCount + OffshoreColumns);
+    private readonly List<TileVisual> _tiles = new(TileCount + OffshoreTiles.Size.X + SouthwestTiles.Size.X);
     private readonly Dictionary<Vector2I, int> _tileIds = new();
     private readonly HashSet<int> _detailed = new();
     private readonly Dictionary<int, Mesh> _meshes = new();
@@ -60,6 +66,8 @@ public partial class AzureCoastWorld : Node3D
     private int _previousMaxFps;
     private Viewport? _viewport;
     private DirectionalLight3D? _sun;
+    private Godot.Environment? _environment;
+    private float _baseFogDensity;
     private float _previousRenderScale;
     private Viewport.Msaa _previousMsaa;
 
@@ -73,11 +81,12 @@ public partial class AzureCoastWorld : Node3D
             return;
         }
 
-        int offshoreTileCount = OffshoreColumns * OffshoreRows;
         byte[] basePack = FileAccess.GetFileAsBytes(PackPath);
         byte[] offshorePack = FileAccess.GetFileAsBytes(OffshorePackPath);
+        byte[] southwestPack = FileAccess.GetFileAsBytes(SouthwestPackPath);
         if (!TryReadPropTables(basePack, TileCount, "AC01"u8, out var propTables) ||
-            !TryReadPropTables(offshorePack, offshoreTileCount, "ACO1"u8, out var offshoreProps))
+            !TryReadPropTables(offshorePack, OffshoreTiles.Area, "ACO1"u8, out var offshoreProps) ||
+            !TryReadPropTables(southwestPack, SouthwestTiles.Area, "ACS1"u8, out var southwestProps))
         {
             GD.PushError("Azure Coast terrain pack is missing or invalid.");
             SetProcess(false);
@@ -98,6 +107,12 @@ public partial class AzureCoastWorld : Node3D
             Engine.MaxFps = _previousMaxFps <= 0 ? 60 : Math.Min(_previousMaxFps, 60);
             _viewport = GetViewport();
             _sun = GetNodeOrNull<DirectionalLight3D>("../SunLight");
+            if (GetNodeOrNull<WorldEnvironment>("../WorldEnvironment") is { Environment: { } sky } worldEnvironment)
+            {
+                _environment = (Godot.Environment)sky.Duplicate();
+                _baseFogDensity = _environment.FogDensity;
+                worldEnvironment.Environment = _environment;
+            }
             _previousRenderScale = _viewport.Scaling3DScale;
             _previousMsaa = _viewport.Msaa3D;
             UserSettings.Changed += ApplyGraphicsPreset;
@@ -107,17 +122,14 @@ public partial class AzureCoastWorld : Node3D
         for (int i = 0; i < TileCount; i++)
         {
             Vector2I cell = TileCell(i);
-            if (cell.Y == OffshoreFirstCell.Y && cell.X >= OffshoreFirstCell.X)
-                continue; // These three original water tiles are included in the offshore pack.
+            if (OffshoreTiles.HasPoint(cell) || SouthwestTiles.HasPoint(cell))
+                continue;
             AddTile(cell, basePack, i, propTables[i], terrainMaterial, headless);
         }
-        for (int i = 0; i < offshoreTileCount; i++)
-        {
-            var cell = OffshoreFirstCell + new Vector2I(i % OffshoreColumns, i / OffshoreColumns);
-            AddTile(cell, offshorePack, i, offshoreProps[i], terrainMaterial, headless);
-        }
+        AddRegion(OffshoreTiles, offshorePack, offshoreProps, terrainMaterial, headless);
+        AddRegion(SouthwestTiles, southwestPack, southwestProps, terrainMaterial, headless);
         if (!headless)
-            ConfigureOffshoreWater(offshorePack);
+            ConfigureWater(offshorePack, southwestPack);
 
         if (!headless)
             for (int i = 97; i <= 100; i++)
@@ -128,6 +140,15 @@ public partial class AzureCoastWorld : Node3D
                 });
 
         IsWorldReady = true;
+    }
+
+    private void AddRegion(Rect2I region, byte[] pack, ArraySegment<byte>[] props, Material material, bool headless)
+    {
+        for (int i = 0; i < props.Length; i++)
+        {
+            Vector2I cell = region.Position + new Vector2I(i % region.Size.X, i / region.Size.X);
+            AddTile(cell, pack, i, props[i], material, headless);
+        }
     }
 
     private void AddTile(Vector2I cell, byte[] pack, int packIndex, ArraySegment<byte> props,
@@ -146,33 +167,40 @@ public partial class AzureCoastWorld : Node3D
         AddProps(tile, detail: false, headless);
     }
 
-    private void ConfigureOffshoreWater(byte[] offshorePack)
+    private void ConfigureWater(byte[] offshorePack, byte[] southwestPack)
     {
         if (OceanMaterial == null || GetNodeOrNull<MeshInstance3D>("../Ocean") is not { } ocean)
             return;
+
+        var material = (ShaderMaterial)OceanMaterial.Duplicate();
+        SetWaterRegion(material, "offshore", OffshoreTiles, offshorePack);
+        SetWaterRegion(material, "southwest", SouthwestTiles, southwestPack);
+        ocean.MaterialOverride = material;
+    }
+
+    private static void SetWaterRegion(ShaderMaterial material, string name, Rect2I region, byte[] pack)
+    {
         const int quads = SampleCount - 1;
-        const int width = OffshoreColumns * quads + 1;
-        const int height = OffshoreRows * quads + 1;
+        int width = region.Size.X * quads + 1;
+        int height = region.Size.Y * quads + 1;
         var depths = new byte[width * height];
         for (int z = 0; z < height; z++)
         {
-            int row = Math.Min(z / quads, OffshoreRows - 1);
+            int row = Math.Min(z / quads, region.Size.Y - 1);
             for (int x = 0; x < width; x++)
             {
-                int column = Math.Min(x / quads, OffshoreColumns - 1);
-                float elevation = HeightAtSample(offshorePack, row * OffshoreColumns + column,
+                int column = Math.Min(x / quads, region.Size.X - 1);
+                float elevation = HeightAtSample(pack, row * region.Size.X + column,
                     x - column * quads, z - row * quads);
                 depths[z * width + x] = (byte)Mathf.Clamp(Mathf.RoundToInt(-elevation / 240 * 255), 0, 255);
             }
         }
-        var material = (ShaderMaterial)OceanMaterial.Duplicate();
-        material.SetShaderParameter("offshore_depth", ImageTexture.CreateFromImage(
+        material.SetShaderParameter(name + "_depth", ImageTexture.CreateFromImage(
             Image.CreateFromData(width, height, false, Image.Format.R8, depths)));
-        Vector3 origin = TileOrigin(OffshoreFirstCell);
-        material.SetShaderParameter("offshore_center", new Vector2(
-            origin.X + OffshoreColumns * TileSize / 2, origin.Z + OffshoreRows * TileSize / 2));
-        material.SetShaderParameter("offshore_size", new Vector2(OffshoreColumns * TileSize, OffshoreRows * TileSize));
-        ocean.MaterialOverride = material;
+        Vector3 origin = TileOrigin(region.Position);
+        var size = new Vector2(region.Size.X * TileSize, region.Size.Y * TileSize);
+        material.SetShaderParameter(name + "_center", new Vector2(origin.X, origin.Z) + size * 0.5f);
+        material.SetShaderParameter(name + "_size", size);
     }
 
     private void ApplyGraphicsPreset()
@@ -204,7 +232,16 @@ public partial class AzureCoastWorld : Node3D
         if (_updateRemaining > 0) return;
         _updateRemaining = 0.12;
 
-        Vector2I center = CellAt(_target.GlobalPosition);
+        Vector3 position = _target.GlobalPosition;
+        if (_environment != null)
+        {
+            // Keep the western cliffs and volcanic silhouette readable from the adjoining sea lanes.
+            float southwest = (1f - Mathf.SmoothStep(-21500f, -6500f, position.X))
+                * Mathf.SmoothStep(-27000f, -12000f, position.Z);
+            _environment.FogDensity = _baseFogDensity * Mathf.Lerp(1f, 0.42f, southwest);
+        }
+
+        Vector2I center = CellAt(position);
         var desired = new List<int>(9);
         for (int z = center.Y - 1; z <= center.Y + 1; z++)
             for (int x = center.X - 1; x <= center.X + 1; x++)
@@ -236,7 +273,7 @@ public partial class AzureCoastWorld : Node3D
         }
 
         int next = desired.Where(id => !_detailed.Contains(id)).OrderBy(id =>
-            (_tiles[id].Root.Position + new Vector3(TileSize / 2f, 0, TileSize / 2f) - _target.GlobalPosition).LengthSquared()).FirstOrDefault(-1);
+            (_tiles[id].Root.Position + new Vector3(TileSize / 2f, 0, TileSize / 2f) - position).LengthSquared()).FirstOrDefault(-1);
         if (next < 0) return;
         _pendingTile = next;
         TileVisual source = _tiles[next];

@@ -69,6 +69,23 @@ void fragment() {
 		base_color = mix(base_color, mix(mix(beach, grass, land), rock, cliff), offshore);
 	}
 
+	float southwest = smoothstep(-64000.0, -59000.0, terrain_position.x)
+		* (1.0 - smoothstep(-12000.0, 0.0, terrain_position.x))
+		* smoothstep(-32000.0, -26000.0, terrain_position.z);
+	float lava = southwest * smoothstep(0.80, 0.98, authored.r)
+		* (1.0 - smoothstep(0.11, 0.23, authored.b)) * smoothstep(52000.0, 56500.0, terrain_position.z);
+	if (southwest * distance_mask > 0.001 && terrain_position.y > 0.0) {
+		float slope = 1.0 - max(0.0, normalize(terrain_normal).y);
+		float patch = stone_noise(terrain_position / vec3(105.0, 47.0, 103.0));
+		float strata = terrain_position.y + 0.035 * terrain_position.x + 0.076 * terrain_position.z;
+		float strata_noise = stone_noise(terrain_position / vec3(520.0, 230.0, 500.0));
+		float band = sin(strata * 0.026 + 4.8 * strata_noise) * 0.5 + 0.5;
+		float layer = mix(0.96, mix(0.74, 1.13, band), smoothstep(0.18, 0.55, slope));
+		float style = southwest * distance_mask * (1.0 - lava);
+		base_color *= mix(1.0, layer * mix(0.86, 1.13, patch), style);
+	}
+	EMISSION = lava * vec3(0.78, 0.09, 0.006);
+
 	ALBEDO = base_color;
 	if (!OUTPUT_IS_SRGB) {
 		vec3 linear_low = base_color / 12.92;
