@@ -21,6 +21,7 @@ public interface ICombatActor
     Vector3 CombatVelocity { get; }
     Basis CombatBasis { get; }
     CombatantState CombatState { get; }
+    float CombatHitRadius => 0f;
     void OnCombatDestroyed();
     void OnCombatRespawned();
 }

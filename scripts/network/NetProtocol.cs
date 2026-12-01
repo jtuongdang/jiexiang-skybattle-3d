@@ -16,7 +16,8 @@ public enum ServerSessionMode : byte
     Domination = 0,
     EndlessAirspace = 1,
     Elimination = 2,
-    CarrierBattle = 3
+    CarrierBattle = 3,
+    OpenSurvival = 4
 }
 
 public enum NetMsgType : byte
@@ -43,7 +44,10 @@ public enum NetMsgType : byte
     S2C_AircraftAppearance = 21,
     S2C_ExclusiveAppearance = 22,
     S2C_MatchConfigSync = 23,
-    S2C_ResumeMatch = 24
+    S2C_ResumeMatch = 24,
+    S2C_SurvivalWorld = 25,
+    S2C_SurvivalScouts = 26,
+    S2C_SurvivalHotspot = 27
 }
 
 public enum CombatNetEventKind : byte
@@ -98,6 +102,8 @@ public readonly record struct ZoneNetState(
 
 public sealed class ActorNetState
 {
+    public byte SurvivalLevel;
+    public AircraftClassId SurvivalSkin;
     public int ActorId;
     public byte SlotIndex;
     public byte TeamId;
@@ -312,6 +318,25 @@ public static class NetProtocol
         return ms.ToArray();
     }
 
+    internal static byte[] WriteDefaultMatchSlots(IReadOnlyList<(byte SlotIndex, byte ClassId)> slotClasses)
+    {
+        // The existing decoder fills omitted stats and laser values from the built-in catalog.
+        using MemoryStream stream = new(9 + slotClasses.Count * 2);
+        using BinaryWriter writer = new(stream);
+        writer.Write((byte)NetMsgType.S2C_MatchConfigSync);
+        writer.Write(AircraftCatalog.DefaultSnapshot.VersionNumber);
+        writer.Write((byte)0); // Aircraft spec overrides.
+        writer.Write((byte)slotClasses.Count);
+        foreach (var (slot, aircraft) in slotClasses)
+        {
+            writer.Write(slot);
+            writer.Write(aircraft);
+        }
+        writer.Write((byte)0); // Standard laser overrides. Presence enables online laser support.
+        writer.Write((byte)0); // Heavy laser overrides.
+        return stream.ToArray();
+    }
+
     public static (AircraftConfigSnapshot Snapshot, (byte SlotIndex, AircraftClassId ClassId)[] SlotClasses, bool SupportsLaser)
         ReadMatchConfigSync(BinaryReader br)
     {
@@ -515,7 +540,7 @@ public static class NetProtocol
         int actorId,
         int teamId,
         SlotRosterEntry[] roster,
-        WorldSnapshotPacket initialSnapshot)
+        WorldSnapshotPacket initialSnapshot, bool survival = false)
     {
         using MemoryStream ms = new(1024);
         using BinaryWriter bw = new(ms);
@@ -524,7 +549,7 @@ public static class NetProtocol
         bw.Write(actorId);
         bw.Write((byte)teamId);
         WriteRosterBody(bw, roster);
-        WriteSnapshotBody(bw, initialSnapshot);
+        WriteSnapshotBody(bw, initialSnapshot, survival);
         return ms.ToArray();
     }
 
@@ -537,13 +562,14 @@ public static class NetProtocol
         return ms.ToArray();
     }
 
-    public static (int SlotIndex, int ActorId, int TeamId, SlotRosterEntry[] Roster, WorldSnapshotPacket Snapshot) ReadWelcome(BinaryReader br)
+    public static (int SlotIndex, int ActorId, int TeamId, SlotRosterEntry[] Roster, WorldSnapshotPacket Snapshot)
+        ReadWelcome(BinaryReader br, bool survival = false)
     {
         int slot = br.ReadByte();
         int actorId = br.ReadInt32();
         int teamId = br.ReadByte();
         SlotRosterEntry[] roster = ReadRosterBody(br);
-        WorldSnapshotPacket snap = ReadSnapshotBody(br);
+        WorldSnapshotPacket snap = ReadSnapshotBody(br, survival);
         return (slot, actorId, teamId, roster, snap);
     }
 
@@ -558,16 +584,16 @@ public static class NetProtocol
 
     public static SlotRosterEntry[] ReadRoster(BinaryReader br) => ReadRosterBody(br);
 
-    public static byte[] WriteSnapshot(WorldSnapshotPacket snap)
+    public static byte[] WriteSnapshot(WorldSnapshotPacket snap, bool survival = false)
     {
         using MemoryStream ms = new(1024);
         using BinaryWriter bw = new(ms);
         bw.Write((byte)NetMsgType.S2C_WorldSnapshot);
-        WriteSnapshotBody(bw, snap);
+        WriteSnapshotBody(bw, snap, survival);
         return ms.ToArray();
     }
 
-    public static WorldSnapshotPacket ReadSnapshot(BinaryReader br) => ReadSnapshotBody(br);
+    public static WorldSnapshotPacket ReadSnapshot(BinaryReader br, bool survival = false) => ReadSnapshotBody(br, survival);
 
     public static byte[] WriteGunShotEvent(int shooterId, Vector3 pos, Vector3 vel)
     {
@@ -755,7 +781,7 @@ public static class NetProtocol
         return arr;
     }
 
-    private static void WriteSnapshotBody(BinaryWriter bw, WorldSnapshotPacket s)
+    private static void WriteSnapshotBody(BinaryWriter bw, WorldSnapshotPacket s, bool survival)
     {
         bw.Write(s.ServerTick);
         bw.Write(s.RemainingSeconds);
@@ -804,6 +830,11 @@ public static class NetProtocol
             bw.Write(a.IncomingMissileCount);
             bw.Write(a.Kills);
             bw.Write(a.Deaths);
+            if (survival)
+            {
+                bw.Write(a.SurvivalLevel);
+                bw.Write((byte)a.SurvivalSkin);
+            }
         }
 
         bw.Write((byte)s.Missiles.Count);
@@ -880,7 +911,7 @@ public static class NetProtocol
         }
     }
 
-    private static WorldSnapshotPacket ReadSnapshotBody(BinaryReader br)
+    private static WorldSnapshotPacket ReadSnapshotBody(BinaryReader br, bool survival)
     {
         WorldSnapshotPacket s = new()
         {
@@ -908,7 +939,7 @@ public static class NetProtocol
         int ac = br.ReadByte();
         for (int i = 0; i < ac; i++)
         {
-            s.Actors.Add(new ActorNetState
+            var actor = new ActorNetState
             {
                 ActorId = br.ReadInt32(),
                 SlotIndex = br.ReadByte(),
@@ -936,7 +967,16 @@ public static class NetProtocol
                 IncomingMissileCount = br.ReadByte(),
                 Kills = br.ReadUInt16(),
                 Deaths = br.ReadUInt16()
-            });
+            };
+            if (survival)
+            {
+                actor.SurvivalLevel = br.ReadByte();
+                actor.SurvivalSkin = (AircraftClassId)br.ReadByte();
+                bool validLevel = actor.IsBot ? actor.SurvivalLevel == 0 : actor.SurvivalLevel is >= 1 and <= SurvivalRules.SupportedTiers;
+                if (!validLevel || !SurvivalRules.SupportsSkin(actor.SurvivalSkin))
+                    throw new InvalidDataException("Invalid Survival aircraft snapshot.");
+            }
+            s.Actors.Add(actor);
         }
 
         int mc = br.ReadByte();

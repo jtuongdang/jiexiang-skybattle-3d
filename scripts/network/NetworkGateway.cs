@@ -119,7 +119,8 @@ internal sealed class NetworkGateway : IDisposable
         foreach (var peer in expired)
         {
             ClearHandshake(peer);
-            peer.PeerDisconnectNow(0);
+            // Keep peer removal on the normal ENet disconnect event path.
+            peer.PeerDisconnect(0);
         }
     }
 

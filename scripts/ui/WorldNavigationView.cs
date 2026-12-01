@@ -1,5 +1,6 @@
 using System;
 using Godot;
+using SkyBattle3D.Network;
 
 namespace SkyBattle3D.UI;
 
@@ -26,6 +27,9 @@ internal sealed partial class WorldNavigationView : Control
     private float _heading;
     private float _horizontalSpeed;
     private readonly Vector2[] _playerMarker = new Vector2[3];
+    internal SurvivalWorldSnapshot? SurvivalWorld { get; set; }
+    internal SurvivalScoutSnapshot? SurvivalScouts { get; set; }
+    internal SurvivalHotspot? SurvivalHotspot { get; set; }
     public Vector2? Waypoint { get; private set; }
     public string WaypointName { get; private set; } = "Waypoint";
     public bool Expanded { get; private set; }
@@ -258,6 +262,20 @@ internal sealed partial class WorldNavigationView : Control
             DrawCircle(p, Expanded ? 4 : 2, Gold);
             if (Expanded) DrawString(font, p + new Vector2(8, -7), place.Name, fontSize: 17, modulate: Colors.White);
         }
+        if (SurvivalWorld is { } survival)
+        {
+            DrawSurvivalBoundary(frame);
+            if (survival.Ship is { } ship)
+                DrawSurvivalMarker(font, frame, ship.Position, new Color("ffb45f"), "Colossus");
+            foreach (var bounty in survival.Bounties)
+                DrawSurvivalMarker(font, frame, bounty.Sector, new Color("ff767e"), $"Tier {bounty.Tier} bounty");
+        }
+        if (SurvivalScouts is { } scouts)
+            foreach (var flock in scouts.Flocks)
+                DrawSurvivalMarker(font, frame, flock.Center, new Color("ffd477"), $"Scout drones ({flock.Alive})");
+        if (SurvivalHotspot is { } hotspot)
+            DrawSurvivalMarker(font, frame, hotspot.Position, new Color("ff8062"), "Convoy hotspot");
+
         Vector2 player = WorldToScreen(_playerPosition).Clamp(frame.Position + Vector2.One * 8, frame.End - Vector2.One * 8);
         if (Waypoint is Vector2 target)
         {
@@ -276,4 +294,27 @@ internal sealed partial class WorldNavigationView : Control
             DrawString(font, new(30, frame.End.Y + 22), $"M MAP · +/− ZOOM · {MinimapZoom:0.#}×", fontSize: 14, modulate: Colors.White);
         }
     }
+
+    private void DrawSurvivalBoundary(Rect2 frame)
+    {
+        Vector3 center = SurvivalProtocol.SectorCenter;
+        Vector2 center2 = new(center.X, center.Z);
+        Vector2 previous = WorldToScreen(center2 + Vector2.Right * SurvivalProtocol.SectorRadius);
+        for (int step = 1; step <= 64; step++)
+        {
+            Vector2 current = WorldToScreen(center2 + Vector2.FromAngle(step * Mathf.Tau / 64f) * SurvivalProtocol.SectorRadius);
+            if (frame.HasPoint(current) && frame.HasPoint(previous))
+                DrawLine(previous, current, new Color("ffb45f"), 1.5f, true);
+            previous = current;
+        }
+    }
+
+    private void DrawSurvivalMarker(Font font, Rect2 frame, Vector3 world, Color color, string caption)
+    {
+        Vector2 position = WorldToScreen(new(world.X, world.Z));
+        if (!frame.Grow(-8).HasPoint(position)) return;
+        DrawCircle(position, Expanded ? 5 : 4, color, false, 2f, true);
+        if (Expanded) DrawString(font, position + new Vector2(9, 16), caption, fontSize: 15, modulate: color);
+    }
+
 }

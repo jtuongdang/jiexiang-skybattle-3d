@@ -6,6 +6,10 @@ namespace SkyBattle3D.Flight;
 public static class CarrierDefinition
 {
     public const string Code = "cvn01_colossus";
+    internal const string ModelPath = "res://assets/ships/colossus/CVN01_Gameplay.glb";
+    internal const string DeckFighterPath = "res://assets/ships/colossus/CVN01_DeckFighter.glb";
+    internal const int BayCount = 3;
+    internal const float DeckFighterScale = 0.35f;
     public const float Scale = 0.6f;
     public const float HoverMin = 65f;
     public const float HoverMax = 600f;
@@ -15,8 +19,8 @@ public static class CarrierDefinition
         ClassId = AircraftClassId.Colossus, CodeId = Code, DisplayName = "CVN-01 Colossus",
         RoleSubtitle = "CHỈ HUY CHIẾN HẠM · 4v4", AccentColor = new Color("69DFFF"),
         UsesTemporaryProceduralModel = false, AssetReplacementNote = "",
-        ImportedModelPath = "res://assets/ships/colossus/CVN01_Gameplay.glb",
-        HangarModelPath = "res://assets/ships/colossus/CVN01_Gameplay.glb",
+        ImportedModelPath = ModelPath,
+        HangarModelPath = ModelPath,
         ImportedModelScale = Scale, MinSpeed = 0, MaxThrottleSpeed = 80, BoostMaxSpeed = 110,
         Acceleration = 10, Deceleration = 10, BoostAcceleration = 12,
         PitchSpeedDeg = 20, YawSpeedDeg = 6, RollSpeedDeg = 45,
@@ -26,9 +30,13 @@ public static class CarrierDefinition
         TrainingLaser = new(new Vector3(0, 43, -345), new Color("65E9FF"), .25f, 5f, 180f, 1600f)
     };
 
-    internal static void AddCollision(CharacterBody3D body)
+    internal static Transform3D StarboardBayPose(int lane) => new(
+        new Basis(Vector3.Up, -Mathf.Pi / 2),
+        new Vector3(113.5f, -38f, lane switch { 0 => -315f, 1 => -35f, _ => 275f }) * Scale);
+
+    internal static void AddCollision(CharacterBody3D body, bool allowFlightCollision = true)
     {
-        body.CollisionMask = 9;
+        body.CollisionMask = allowFlightCollision ? 9u : 0u;
         body.AddChild(new CollisionShape3D
         {
             Name = "CarrierHull", Position = new Vector3(0, 10, 0),

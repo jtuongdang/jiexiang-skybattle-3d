@@ -119,6 +119,9 @@ public partial class FlightHud
                 _regionDwell += delta;
                 if (refreshHud)
                 {
+                    _worldNavigation.SurvivalWorld = _onlineClient?.LatestSurvivalWorld;
+                    _worldNavigation.SurvivalScouts = _onlineClient?.LatestSurvivalScouts;
+                    _worldNavigation.SurvivalHotspot = _onlineClient?.LatestSurvivalHotspot;
                     Vector3 velocity = anchor.CombatVelocity;
                     _worldNavigation.UpdateAircraft(mapPosition, heading, new Vector2(velocity.X, velocity.Z).Length());
                     string region = _worldNavigation.Region;

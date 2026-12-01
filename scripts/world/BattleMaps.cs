@@ -24,7 +24,7 @@ public static class BattleMaps
 
     public static BattleMapId AvailableMap(PendingLaunchMode mode, BattleMapId map) => map switch
     {
-        BattleMapId.AzureCoast when mode == PendingLaunchMode.FreeFlight && AzureCoastAvailable => map,
+        BattleMapId.AzureCoast when (mode is PendingLaunchMode.FreeFlight or PendingLaunchMode.OpenSurvivalOnline) && AzureCoastAvailable => map,
         _ => BattleMapId.Archipelago
     };
 
@@ -57,6 +57,7 @@ public static class BattleMaps
         ServerSessionMode.EndlessAirspace => PendingLaunchMode.EndlessOnline,
         ServerSessionMode.Elimination => PendingLaunchMode.EliminationOnline,
         ServerSessionMode.CarrierBattle => PendingLaunchMode.CarrierOnline,
+        ServerSessionMode.OpenSurvival => PendingLaunchMode.OpenSurvivalOnline,
         _ => PendingLaunchMode.DominationOnline
     };
     public static int Port(ServerSessionMode mode) => mode switch
@@ -64,12 +65,14 @@ public static class BattleMaps
         ServerSessionMode.EndlessAirspace => NetProtocol.DefaultEndlessPort,
         ServerSessionMode.Elimination => NetProtocol.DefaultEliminationPort,
         ServerSessionMode.CarrierBattle => NetProtocol.CarrierPort,
+        ServerSessionMode.OpenSurvival => SurvivalProtocol.Port,
         _ => NetProtocol.DefaultPort
     };
     public static string Protocol(ServerSessionMode mode) => mode switch
     {
         ServerSessionMode.Elimination => NetProtocol.EliminationVersion,
         ServerSessionMode.CarrierBattle => NetProtocol.CarrierVersion,
+        ServerSessionMode.OpenSurvival => SurvivalProtocol.Version,
         _ => NetProtocol.CurrentVersion
     };
 }

@@ -4,6 +4,7 @@ using Godot;
 using SkyBattle3D.Flight;
 using SkyBattle3D.Modes;
 using SkyBattle3D.Network;
+using SkyBattle3D.World;
 using SkyBattle3D.Settings;
 
 namespace SkyBattle3D.Hangar;
@@ -229,6 +230,9 @@ public partial class HangarSceneController
             () => OpenOnlineMode(ServerSessionMode.Domination)));
         panel.AddChild(CreateNexusButton("ENDLESS AIRSPACE", "BtnNexusServerEndless", 56,
             () => OpenOnlineMode(ServerSessionMode.EndlessAirspace)));
+        if (BattleMaps.AzureCoastAvailable)
+            panel.AddChild(CreateNexusButton("OPEN WORLD SURVIVAL", "BtnNexusServerSurvival", 56,
+                () => OpenOnlineMode(ServerSessionMode.OpenSurvival)));
         panel.AddChild(CreateNexusButton("PHÒNG RIÊNG", "BtnNexusServerPrivate", 56,
             () => OpenOnlineMode(ServerSessionMode.Elimination)));
     }

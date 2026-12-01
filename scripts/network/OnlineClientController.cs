@@ -71,6 +71,9 @@ public partial class OnlineClientController : Node
     public uint LatestServerTick { get; private set; }
     public int CurrentPingMs { get; private set; }
     public string LastErrorMessage { get; private set; } = string.Empty;
+    internal SurvivalWorldSnapshot? LatestSurvivalWorld { get; private set; }
+    internal SurvivalScoutSnapshot? LatestSurvivalScouts { get; private set; }
+    internal SurvivalHotspot? LatestSurvivalHotspot { get; private set; }
     public RoomState EliminationState { get; private set; } = new(RoomPhase.Closed, 0, 0, -1, Array.Empty<RoomStanding>());
     public string SpectatedCallsign => SpectatedAircraft?.DisplayName ?? string.Empty;
     public bool RoomCanFly => EliminationState.Phase == RoomPhase.Playing &&
@@ -285,6 +288,7 @@ public partial class OnlineClientController : Node
         }
 
         _enet?.Destroy();
+        _enet?.Dispose();
         _enet = null;
         _serverPeer = null;
         _outboundDelayQueue.Clear();
@@ -308,6 +312,9 @@ public partial class OnlineClientController : Node
         AssignedSlot = -1;
         AssignedActorId = -1;
         LatestServerTick = 0;
+        LatestSurvivalWorld = null;
+        LatestSurvivalScouts = null;
+        LatestSurvivalHotspot = null;
 
         if (_combatSim != null)
         {
@@ -573,8 +580,9 @@ public partial class OnlineClientController : Node
                                 ? CarrierDefinition.Code : AircraftCatalog.Get(UserSettings.SelectedAircraft).CodeId,
                             supportsTitanclaw: true,
                             supportsLaser: true,
-                            map: BattleMapId.Archipelago,
-                            resumeMatchId: SkyBattle3D.Mobile.MobilePlatform.OnlineEnabled ? _resumeMatchId : null);
+                            map: _customProtocolVersion == SurvivalProtocol.Version ? BattleMapId.AzureCoast : BattleMapId.Archipelago,
+                            resumeMatchId: _customProtocolVersion == SurvivalProtocol.Version ||
+                                SkyBattle3D.Mobile.MobilePlatform.OnlineEnabled ? _resumeMatchId : null);
                     peer?.Send(0, helloBytes, (int)ENetPacketPeer.FlagReliable);
                     _enet?.Flush();
                     break;
@@ -630,7 +638,7 @@ public partial class OnlineClientController : Node
                 break;
 
             case NetMsgType.S2C_Welcome:
-                var welcome = NetProtocol.ReadWelcome(br);
+                var welcome = NetProtocol.ReadWelcome(br, survival: ActiveSessionMode == ServerSessionMode.OpenSurvival);
                 if (_resumeMatchId.Length != 0 && _resumeMatchId != _serverMatchId)
                 {
                     ClearMobileMatch();
@@ -638,7 +646,8 @@ public partial class OnlineClientController : Node
                     break;
                 }
                 EnterMatchFromWelcome(welcome.SlotIndex, welcome.ActorId, welcome.TeamId, welcome.Roster, welcome.Snapshot);
-                SaveMobileMatch(_serverMatchId);
+                if (ActiveSessionMode == ServerSessionMode.OpenSurvival) _resumeMatchId = _serverMatchId;
+                else SaveMobileMatch(_serverMatchId);
                 break;
 
             case NetMsgType.S2C_AircraftAppearance:
@@ -669,12 +678,28 @@ public partial class OnlineClientController : Node
                 break;
 
             case NetMsgType.S2C_WorldSnapshot:
-                WorldSnapshotPacket snap = NetProtocol.ReadSnapshot(br);
+                WorldSnapshotPacket snap = NetProtocol.ReadSnapshot(br, survival: ActiveSessionMode == ServerSessionMode.OpenSurvival);
                 ApplyWorldSnapshot(snap);
                 break;
 
             case NetMsgType.S2C_CombatEvent:
                 HandleCombatEvent(br);
+                break;
+
+            case NetMsgType.S2C_SurvivalWorld when ActiveSessionMode == ServerSessionMode.OpenSurvival && State == OnlineConnectionState.InMatch:
+                SurvivalWorldSnapshot world = SurvivalProtocol.Read(br);
+                if (LatestSurvivalWorld == null || unchecked((int)(world.Tick - LatestSurvivalWorld.Tick)) >= 0)
+                    LatestSurvivalWorld = world;
+                break;
+
+            case NetMsgType.S2C_SurvivalScouts when ActiveSessionMode == ServerSessionMode.OpenSurvival && State == OnlineConnectionState.InMatch:
+                SurvivalScoutSnapshot scouts = SurvivalScoutProtocol.Read(br);
+                if (LatestSurvivalScouts == null || unchecked((int)(scouts.Tick - LatestSurvivalScouts.Tick)) > 0)
+                    LatestSurvivalScouts = scouts;
+                break;
+
+            case NetMsgType.S2C_SurvivalHotspot when ActiveSessionMode == ServerSessionMode.OpenSurvival && State == OnlineConnectionState.InMatch:
+                LatestSurvivalHotspot = SurvivalProtocol.ReadHotspot(br);
                 break;
 
             case NetMsgType.S2C_EndlessState:
@@ -797,7 +822,7 @@ public partial class OnlineClientController : Node
 
         ApplyRosterUpdate(roster);
         ApplyWorldSnapshot(initialSnapshot, forceSnapLocal: true);
-        if (_customProtocolVersion != NetProtocol.CarrierVersion && _localPlayer is { CombatState.Titanclaw: null } && string.IsNullOrEmpty(BackendEconomyClient.PlayerToken))
+        if (ActiveSessionMode is not (ServerSessionMode.CarrierBattle or ServerSessionMode.OpenSurvival) && _localPlayer is { CombatState.Titanclaw: null } && string.IsNullOrEmpty(BackendEconomyClient.PlayerToken))
         {
             byte[] appearance = UserSettings.SelectedAircraft == AircraftClassId.KittyNeon
                 ? NetProtocol.WriteExclusiveAppearance(true, AssignedSlot, (byte)AircraftClassId.KittyNeon)
@@ -837,7 +862,11 @@ public partial class OnlineClientController : Node
 
             RemoteAircraftProxy proxy = new() { Name = $"RemoteSlot_{entry.SlotIndex}_{entry.Callsign}" };
             AddChild(proxy);
-            proxy.Initialize(entry.SlotIndex, entry.ActorId, entry.TeamId, entry.IsBot, entry.Callsign, _visualScene);
+            bool isCarrierEscort = ActiveSessionMode == ServerSessionMode.OpenSurvival && entry.IsBot &&
+                entry.TeamId == SurvivalProtocol.CarrierTeamId;
+            proxy.Initialize(entry.SlotIndex, entry.ActorId, entry.TeamId, entry.IsBot, entry.Callsign, _visualScene,
+                isCarrierEscort ? CarrierDefinition.DeckFighterPath : null,
+                isCarrierEscort ? CarrierDefinition.DeckFighterScale : 1f);
             _combatSim?.RegisterActor(proxy, clearStats: true);
             _slotProxies[entry.SlotIndex] = proxy;
             proxy.SetAppearance(_aircraftAppearances.GetValueOrDefault(entry.SlotIndex));
@@ -867,8 +896,10 @@ public partial class OnlineClientController : Node
         AircraftConfigSnapshot snapshot,
         (byte SlotIndex, AircraftClassId ClassId)[] slotClasses)
     {
+        bool survival = ActiveSessionMode == ServerSessionMode.OpenSurvival;
         ActiveConfigSnapshot = snapshot;
         ActiveConfigVersion = snapshot.VersionNumber;
+        if (survival) return; // Survival receives levels and cosmetic models in its world snapshots.
 
         _configSyncedSlots.Clear();
         foreach (var (slotIdx, classId) in slotClasses)
@@ -963,10 +994,20 @@ public partial class OnlineClientController : Node
         {
             if (a.ActorId == AssignedActorId && _localPlayer != null)
             {
+                if (a.SurvivalLevel > 0)
+                {
+                    SurvivalRules.ApplyCombatLevel(_localPlayer.CombatState, a.SurvivalLevel);
+                    _localPlayer.SetCosmeticAppearance(a.SurvivalSkin);
+                }
                 ReconcileLocalPlayer(a, snapLocalNow);
             }
             else if (_slotProxies.TryGetValue(a.SlotIndex, out RemoteAircraftProxy? proxy))
             {
+                if (a.SurvivalLevel > 0)
+                {
+                    SurvivalRules.ApplyCombatLevel(proxy.CombatState, a.SurvivalLevel);
+                    proxy.SetCosmeticAppearance(a.SurvivalSkin);
+                }
                 proxy.PushSnapshot(snap.ServerTick, a, localNow, _configSyncedSlots.Contains(proxy.SlotIndex));
             }
         }
@@ -1190,6 +1231,7 @@ public partial class OnlineClientController : Node
         }
         // Destroy local socket without sending C2S_LeaveRoom to simulate sudden network drop
         _enet?.Destroy();
+        _enet?.Dispose();
         _enet = null;
         _serverPeer = null;
         _outboundDelayQueue.Clear();
@@ -1206,7 +1248,8 @@ public partial class OnlineClientController : Node
 
     private void HandleTransportLoss(string reason)
     {
-        if (!SkyBattle3D.Mobile.MobilePlatform.IsPlaytest ||
+        if ((!SkyBattle3D.Mobile.MobilePlatform.IsPlaytest &&
+                (ActiveSessionMode != ServerSessionMode.OpenSurvival || _resumeMatchId.Length == 0)) ||
             (State != OnlineConnectionState.InMatch && !IsReconnecting) ||
             _reconnectAttempts >= MaxMobileReconnectAttempts)
         {

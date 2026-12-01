@@ -101,6 +101,12 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
         ApplyAircraftSpec(AircraftCatalog.Get(classId), preserveKinematics: false);
     }
 
+    internal void SetCosmeticAppearance(AircraftClassId classId)
+    {
+        if (_visuals is { } visuals && visuals.CurrentClassId != classId)
+            visuals.SetAircraftClass(classId);
+    }
+
     public void ApplyAircraftSpec(AircraftClassSpec spec, bool preserveKinematics = false)
     {
         if (!preserveKinematics || spec.ClassId != AircraftClassId.FalconX) CancelHover();
@@ -238,6 +244,7 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
 
     public void RestoreOfflineIdentity()
     {
+        if (OnlineNetworkControlled) SetCosmeticAppearance(SelectedClassId);
         if (_combatSim != null && ActorId != 1)
         {
             _combatSim.UnregisterActor(ActorId);

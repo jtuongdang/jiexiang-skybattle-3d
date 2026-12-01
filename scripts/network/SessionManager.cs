@@ -13,11 +13,11 @@ internal sealed class SessionManager : IDisposable
     internal MatchSession Open(DedicatedServerNode node, NetworkGateway network, SharedResourceCache resources,
         CombatSimulation combat, DominationSimulation domination, EndlessAirspaceSimulation endless,
         AzureServerOperations? operations, bool titanclawEnabled, float? supplyDuration,
-        float? supplyCooldown, bool duplicateResultTest)
+        float? supplyCooldown, bool duplicateResultTest, SurvivalTuning? survivalTuning)
     {
         if (Active != null) throw new InvalidOperationException("This worker already owns a match session.");
         Active = new MatchSession(node, network, resources, combat, domination, endless,
-            operations, titanclawEnabled, supplyDuration, supplyCooldown, duplicateResultTest);
+            operations, titanclawEnabled, supplyDuration, supplyCooldown, duplicateResultTest, survivalTuning);
         return Active;
     }
 

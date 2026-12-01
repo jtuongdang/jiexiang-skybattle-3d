@@ -259,6 +259,7 @@ public partial class FlightHud : CanvasLayer
             _hudRefreshRemaining += HudRefreshInterval * (1 + Math.Floor(-_hudRefreshRemaining / HudRefreshInterval));
 
         UpdateNavigation(delta, refreshHud);
+        if (refreshHud) RefreshSurvivalStatus(mapOpen);
         if (mapOpen) return;
 
         FlightState flight = _aircraft.State;
@@ -393,7 +394,7 @@ public partial class FlightHud : CanvasLayer
             bool isEndless = mode == GameSessionMode.OnlineEndlessActive;
             bool isFfa = mode == GameSessionMode.FreeForAllActive || mode == GameSessionMode.FreeForAllCompleted;
             bool isSurvival = mode == GameSessionMode.SurvivalActive || mode == GameSessionMode.SurvivalCompleted;
-            string teamLabel = isEndless
+            string teamLabel = mode == GameSessionMode.OnlineOpenSurvival ? "OPEN WORLD SURVIVAL" : isEndless
                 ? "ENDLESS AIRSPACE"
                 : (isSurvival
                     ? "SURVIVAL"

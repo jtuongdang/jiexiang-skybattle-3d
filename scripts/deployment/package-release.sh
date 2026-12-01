@@ -78,9 +78,11 @@ sed -E \
     "$project_dir/export_presets.cfg" > "$source_dir/export_presets.cfg"
 
 mkdir -p -- "$work/web/frontend" "$work/web/backend/SkyBattle3D.Api"
-mkdir -p -- "$work/web/assets/rockets" "$work/web/scripts/combat"
+mkdir -p -- "$work/web/assets/rockets" "$work/web/scripts/combat" "$work/web/scripts/network"
 cp -- "$project_dir"/assets/rockets/*.glb "$project_dir/assets/rockets/catalog.json" "$work/web/assets/rockets/"
 cp -- "$project_dir/scripts/combat/RocketCatalog.cs" "$project_dir/scripts/combat/HeavyAircraftTuning.cs" "$work/web/scripts/combat/"
+cp -- "$project_dir/scripts/network/SurvivalTuning.cs" "$work/web/scripts/network/"
+cp -- "$project_dir/scripts/network/SurvivalMapState.cs" "$work/web/scripts/network/"
 rsync -rlt --safe-links "${exclude[@]}" "$project_dir/frontend/admin" "$work/web/frontend/"
 # Keep shipped SQLite migration scripts even though local SQLite database files are excluded.
 rsync -rlt --safe-links --include='/Migrations/*.sqlite.sql' "${exclude[@]}" --exclude='/wwwroot/admin/' \

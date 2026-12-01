@@ -66,7 +66,7 @@ runnable=true
 custom_features="mobile_playtest"
 export_filter="all_resources"
 include_filter="assets/rockets/catalog.json"
-exclude_filter="backend/*, frontend/*, docs/*, builds/*, artwork/*, *.md, *.txt, *.log, *.env, *.env.*, *.pem, *.key, *.pfx, *.p12, *.db, *.sqlite, client_secret*.json, scripts/deployment/*, scripts/asset_tools/*"
+exclude_filter="assets/world/azure_coast/*, scenes/flight/AzureCoastFlightScene.tscn, shaders/AzureCoast*.gdshader, backend/*, frontend/*, docs/*, builds/*, artwork/*, *.md, *.txt, *.log, *.env, *.env.*, *.pem, *.key, *.pfx, *.p12, *.db, *.sqlite, client_secret*.json, scripts/deployment/*, scripts/asset_tools/*"
 script_export_mode=2
 [preset.0.options]
 application/app_store_team_id="$team"

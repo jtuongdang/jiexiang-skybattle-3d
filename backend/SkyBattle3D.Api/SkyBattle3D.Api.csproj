@@ -10,6 +10,8 @@
     <None Remove="game-db.local.txt" />
     <Content Remove="game-db.local.txt" />
     <Content Include="Migrations\*.sql" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="../../scripts/network/SurvivalTuning.cs" Link="Models/SurvivalTuning.cs" />
+    <Compile Include="../../scripts/network/SurvivalMapState.cs" Link="Models/SurvivalMapState.cs" />
     <Compile Include="../../scripts/combat/RocketCatalog.cs" Link="Models/RocketCatalog.cs" />
     <Compile Include="../../scripts/combat/HeavyAircraftTuning.cs" Link="Models/HeavyAircraftTuning.cs" />
     <EmbeddedResource Include="../../assets/rockets/*.glb;../../assets/rockets/catalog.json" LogicalName="RocketAssets.%(Filename)%(Extension)" />

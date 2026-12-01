@@ -31,7 +31,8 @@ public enum GameSessionMode
     SurvivalActive = 13,
     SurvivalCompleted = 14,
     OnlineEndlessActive = 15,
-    OnlineElimination = 16
+    OnlineElimination = 16,
+    OnlineOpenSurvival = 17
 }
 
 public enum TrainingStep
@@ -194,6 +195,19 @@ public partial class TrainingDirector : Node
         bool forceSurvival = args.Any(a => a == "--start-survival") || InitialMode == GameSessionMode.SurvivalActive;
 
         PendingLaunchMode fromHangar = LaunchContext.ConsumePendingMode();
+        if (fromHangar == PendingLaunchMode.OpenSurvivalOnline)
+        {
+            if (_azureCoast?.IsWorldReady != true || _onlineClient == null)
+            {
+                Callable.From(() => ReturnToHangar("Unable to load Azure Coast terrain.")).CallDeferred();
+                return;
+            }
+            OpenOnlineLobby();
+            _onlineClient.SessionToken = LaunchContext.OnlineSessionToken;
+            _onlineClient.ConnectToRoom(LaunchContext.OnlineHost, LaunchContext.OnlinePort, LaunchContext.OnlineCallsign,
+                SurvivalProtocol.Version, resumeMatchId: LaunchContext.OnlineResumeMatchId);
+            return;
+        }
         if (IsAzureCoastFreeFlight)
         {
             _azureCoastDeparture = LaunchContext.ConsumeAzureCoastDeparture();
@@ -484,15 +498,17 @@ public partial class TrainingDirector : Node
             StateChanged?.Invoke();
             return;
         }
-        if (_onlineClient != null && _onlineClient.ActiveSessionMode == ServerSessionMode.EndlessAirspace)
+        if (_onlineClient is { ActiveSessionMode: ServerSessionMode.EndlessAirspace or ServerSessionMode.OpenSurvival })
         {
-            SessionMode = GameSessionMode.OnlineEndlessActive;
+            bool survival = _onlineClient.ActiveSessionMode == ServerSessionMode.OpenSurvival;
+            SessionMode = survival ? GameSessionMode.OnlineOpenSurvival : GameSessionMode.OnlineEndlessActive;
             bool isAutoAgent = _onlineClient.TestAgentOverrideActive;
             if (_player != null)
             {
                 _player.GameplayOverlayBlockingInput = false;
                 _player.SuppressNextClickFire();
-                _player.ShowStatusMessage("ENDLESS AIRSPACE · Explore the sectors and compete for supplies!");
+                _player.ShowStatusMessage(survival ? "OPEN WORLD SURVIVAL · Gather energy or hunt the supply ship."
+                    : "ENDLESS AIRSPACE · Explore the sectors and compete for supplies!");
             }
             if (!isAutoAgent && !SkyBattle3D.Mobile.MobilePlatform.IsPlaytest && DisplayServer.GetName() != "headless")
             {

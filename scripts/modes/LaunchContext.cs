@@ -18,7 +18,8 @@ public enum PendingLaunchMode
     Survival = 7,
     EndlessOnline = 8,
     EliminationOnline = 9,
-    CarrierOnline = 10
+    CarrierOnline = 10,
+    OpenSurvivalOnline = 11
 }
 
 /// <summary>
@@ -37,6 +38,15 @@ public static class LaunchContext
     public const string SurvivalScenePath = "res://scenes/modes/SurvivalScene.tscn";
     public const string DedicatedServerScenePath = "res://scenes/network/DedicatedServerScene.tscn";
 
+    public const string AzureCoastServerScenePath = "res://scenes/network/AzureCoastSurvivalServerScene.tscn";
+
+    internal static bool IsOpenSurvivalServerRequested(string[] args)
+    {
+        int index = Array.LastIndexOf(args, "--mode");
+        return index >= 0 && index + 1 < args.Length &&
+            args[index + 1].Equals("open-survival", StringComparison.OrdinalIgnoreCase);
+    }
+
     internal static void RouteDedicatedServer(SceneTree tree, string[] args)
     {
         if (BattleMaps.OrbitalRequested(args))
@@ -46,7 +56,8 @@ public static class LaunchContext
             return;
         }
 
-        tree.CallDeferred(SceneTree.MethodName.ChangeSceneToFile, DedicatedServerScenePath);
+        tree.CallDeferred(SceneTree.MethodName.ChangeSceneToFile,
+            IsOpenSurvivalServerRequested(args) ? AzureCoastServerScenePath : DedicatedServerScenePath);
     }
 
     public static string PendingLoadTargetScene { get; private set; } = HangarScenePath;

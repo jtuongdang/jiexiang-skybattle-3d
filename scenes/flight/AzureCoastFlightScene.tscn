@@ -1,4 +1,4 @@
-[gd_scene load_steps=25 format=3]
+[gd_scene load_steps=27 format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/aircraft/FalconX.tscn" id="1_falcon"]
 [ext_resource type="Script" path="res://scripts/camera/ChaseCamera.cs" id="2_cam"]
@@ -12,6 +12,9 @@
 [ext_resource type="Shader" path="res://shaders/AzureCoastTerrain.gdshader" id="13_terrain"]
 
 [ext_resource type="Script" path="res://scripts/world/AzureCoastOffshore.cs" id="14_offshore"]
+
+[ext_resource type="Script" path="res://scripts/network/OnlineClientController.cs" id="15_online"]
+[ext_resource type="Script" path="res://scripts/network/SurvivalWorldView.cs" id="16_survival"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
 sky_top_color = Color(0.08, 0.34, 0.72, 1)
@@ -141,6 +144,12 @@ script = ExtResource("9_vfx")
 
 [node name="CombatAudioManager" type="Node" parent="."]
 script = ExtResource("10_audio")
+
+[node name="OnlineClientController" type="Node" parent="."]
+script = ExtResource("15_online")
+
+[node name="SurvivalWorldView" type="Node3D" parent="."]
+script = ExtResource("16_survival")
 
 [node name="TrainingDirector" type="Node" parent="."]
 script = ExtResource("11_training")

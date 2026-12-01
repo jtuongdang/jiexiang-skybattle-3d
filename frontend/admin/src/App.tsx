@@ -5,6 +5,7 @@ import { FailureBanner } from './FailureBanner';
 import { useCommandData } from './commandData';
 import { initAccessibleFormValidation } from './a11yForms';
 import { OperationsTab } from './tabs/OperationsTab';
+import { SurvivalMapTab } from './tabs/SurvivalMapTab';
 import { EconomyTab } from './tabs/EconomyTab';
 import { PlayersTab } from './tabs/PlayersTab';
 import { StatsVersionsTab } from './tabs/StatsVersionsTab';
@@ -12,10 +13,11 @@ import { HistoryAuditTab } from './tabs/HistoryAuditTab';
 
 import { RocketManagementTab } from './tabs/RocketManagementTab';
 
-type TabKey = 'ops' | 'economy' | 'players' | 'stats' | 'rockets' | 'history';
+type TabKey = 'ops' | 'survival-map' | 'economy' | 'players' | 'stats' | 'rockets' | 'history';
 
 const TABS: { key: TabKey; label: string; icon: CommandIconName }[] = [
   { key: 'ops', label: 'Vận hành & Phòng riêng', icon: 'pulse' },
+  { key: 'survival-map', label: 'Bản đồ Survival', icon: 'plane' },
   { key: 'economy', label: 'Giá Xu & Máy bay', icon: 'coins' },
   { key: 'players', label: 'Tài khoản & Kho', icon: 'users' },
   { key: 'stats', label: 'Thông số Mô phỏng (Version)', icon: 'sliders' },
@@ -66,6 +68,7 @@ export function App() {
 
   const tabRefs = useRef<Record<TabKey, HTMLButtonElement | null>>({
     ops: null,
+    'survival-map': null,
     economy: null,
     players: null,
     stats: null,
@@ -74,6 +77,7 @@ export function App() {
   });
   const panelRefs = useRef<Record<TabKey, HTMLDivElement | null>>({
     ops: null,
+    'survival-map': null,
     economy: null,
     players: null,
     stats: null,
@@ -298,14 +302,14 @@ export function App() {
             >
               <CommandIcon name={t.icon} />
               {t.key === 'economy' ? `Giá Xu & ${command.counts.aircraft ?? '…'} Máy bay` : t.label}
-              <span className="tab-count" title={t.key === 'ops' ? 'Số tiến trình đang phản hồi' : t.key === 'history' ? 'Tổng số trận trong CSDL' : 'Số bản ghi'}>{({
+              {t.key !== 'survival-map' && <span className="tab-count" title={t.key === 'ops' ? 'Số tiến trình đang phản hồi' : t.key === 'history' ? 'Tổng số trận trong CSDL' : 'Số bản ghi'}>{({
                 ops: command.data ? Number(command.data.dominationServer.healthState === 'live') + Number(command.data.privateRoom.serverReachable) : undefined,
                 economy: command.counts.aircraft,
                 players: command.data?.databaseSummary.totalPlayers,
                 stats: command.counts.versions,
                 rockets: undefined,
                 history: command.data?.databaseSummary.totalMatches
-              })[t.key] ?? '—'}</span>
+              })[t.key] ?? '—'}</span>}
             </button>
           );
         })}
@@ -331,6 +335,11 @@ export function App() {
           hidden={activeTab !== 'ops'}
         >
           <OperationsTab command={command} />
+        </div>
+
+        <div ref={el => { panelRefs.current['survival-map'] = el; }} role="tabpanel"
+          id="panel-survival-map" aria-labelledby="tab-survival-map" hidden={activeTab !== 'survival-map'}>
+          {activeTab === 'survival-map' && <SurvivalMapTab />}
         </div>
 
         <div

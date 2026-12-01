@@ -6,11 +6,11 @@
 
 Created by **J TUONG** · JIEXIANGTECH (杰祥科技)
 
-SkyBattle 3D is an arcade aerial combat game with online builds for macOS, Windows and iPhone. Fly 15 aircraft over Archipelago Frontier, explore Azure Coast in desktop Free Flight, or join online battles run by a dedicated server.
+SkyBattle 3D is an arcade aerial combat game with online builds for macOS, Windows and iPhone. Fly 15 aircraft over Archipelago Frontier, explore Azure Coast in desktop Free Flight and Open World Survival, or join online battles run by a dedicated server.
 
 ## Download
 
-**1.1.0-rc.11 desktop playtest** · [macOS ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.11/SkyBattle3D-1.1.0-rc.11-macOS.zip) · [Windows x64 ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.11/SkyBattle3D-1.1.0-rc.11-windows-x64.zip) · [Release notes and checksums](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/tag/v1.1.0-rc.11)
+**1.1.0-rc.12 desktop playtest** · [macOS ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.12/SkyBattle3D-1.1.0-rc.12-macOS.zip) · [Windows x64 ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.12/SkyBattle3D-1.1.0-rc.12-windows-x64.zip) · [Release notes and checksums](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/tag/v1.1.0-rc.12)
 
 Extract the ZIP, then open **SkyBattle 3D.app** on macOS or **SkyBattle3D.exe** on Windows.
 
@@ -44,6 +44,16 @@ On desktop, sign in with Google and choose an online mode and map. The Azure pla
 | Hold left mouse button | Fire the primary weapon or charge an equipped laser |
 | Right mouse button / E | Launch a missile after target lock |
 | Q | Use the aircraft’s primary ability |
+
+## Open World Survival
+
+On desktop, choose **Open World Survival** from the server list. Pilots collect energy to level up during the session and keep their selected aircraft appearance. Scout Drone X1 flights patrol in four groups and retaliate when attacked. Colossus carries energy and launches escorts in response to attacks. Energy dropped in combat can be collected by any pilot.
+
+The Admin **Survival Map** tab shows live patrol locations and approximate pilot density across the 12.4 km sector. Operators can preview a convoy destination, move up to two scout flights with Colossus and set the event to last 1–15 minutes. The HUD and minimap show an active hotspot, and the patrols return to their regular routes after the event.
+
+![Survival Map showing Colossus and two scout flights moving toward an eastward hotspot](.github/readme/survival-map-hotspot.webp)
+
+*Local test with two connected pilots during a convoy event.*
 
 ## Carrier Battle 4v4
 

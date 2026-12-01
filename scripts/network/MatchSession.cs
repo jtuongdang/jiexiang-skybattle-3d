@@ -41,7 +41,7 @@ internal sealed partial class MatchSession : IDisposable
     internal MatchSession(DedicatedServerNode node, NetworkGateway network, SharedResourceCache resources,
         CombatSimulation combat, DominationSimulation domination, EndlessAirspaceSimulation endless,
         AzureServerOperations? operations, bool titanclawEnabled, float? supplyDuration,
-        float? supplyCooldown, bool duplicateResultTest)
+        float? supplyCooldown, bool duplicateResultTest, SurvivalTuning? survivalTuning)
     {
         _node = node;
         _network = network;
@@ -51,6 +51,7 @@ internal sealed partial class MatchSession : IDisposable
         _endlessSim = endless;
         _operations = operations;
         _elimination = node.SessionMode == ServerSessionMode.Elimination ? new EliminationRoom() : null;
+        _survival = survivalTuning == null ? null : new SurvivalEcosystem(combat, survivalTuning);
         _titanclawEnabled = titanclawEnabled;
         _customSupplyDuration = supplyDuration;
         _customSupplyCooldown = supplyCooldown;
@@ -76,13 +77,14 @@ internal sealed partial class MatchSession : IDisposable
         if (SessionMode != ServerSessionMode.Elimination)
         {
             _initialStart = true;
-            _configLoading = _resources.Load();
+            _configLoading = _resources.Load(useDefaultAircraft: _survival != null);
         }
     }
 
     public void Dispose()
     {
         UnbindSimulationEvents();
+        _survival?.Dispose();
         EmitMetricsSummary("FINAL");
     }
 
@@ -113,6 +115,7 @@ internal sealed partial class MatchSession : IDisposable
         public bool UsesApexAppearance;
         public bool UsesKittyAppearance;
         public AircraftClassId ApprovedClass = AircraftClassId.FalconX;
+        public AircraftClassId SurvivalSkin = AircraftClassId.FalconX;
         public string PlayerAccountToken = string.Empty;
         public string? VerifiedPlayerId;
         public bool SupportsResume;
@@ -130,7 +133,7 @@ internal sealed partial class MatchSession : IDisposable
     private string ActiveMatchId => SessionMode switch
     {
         ServerSessionMode.Elimination when _elimination?.Phase is RoomPhase.Waiting or RoomPhase.Playing => _elimination.Code,
-        ServerSessionMode.EndlessAirspace => _endlessInstanceId,
+        ServerSessionMode.EndlessAirspace or ServerSessionMode.OpenSurvival => _endlessInstanceId,
         ServerSessionMode.Domination or ServerSessionMode.CarrierBattle when _domSim?.IsMatchActive == true => _currentMatchId,
         _ => string.Empty
     };
@@ -172,6 +175,7 @@ internal sealed partial class MatchSession : IDisposable
             if (!TryLockMatchConfig()) return;
             _initialStart = false;
             if (SessionMode == ServerSessionMode.EndlessAirspace) StartEndlessAuthoritativeSession();
+            else if (_survival != null) StartOpenSurvival();
             else StartNewAuthoritativeMatch();
         }
 
@@ -179,7 +183,7 @@ internal sealed partial class MatchSession : IDisposable
 
         _serverTick++;
 
-        _network.Poll(_operations, _elimination != null, _onPacket, _onDisconnect);
+        _network.Poll(_operations, _elimination != null || _survival != null, _onPacket, _onDisconnect);
         _network.CompletePendingJoins(_canAdmit, _admit);
         if (_replayRequested && TryLockMatchConfig())
         {
@@ -192,7 +196,7 @@ internal sealed partial class MatchSession : IDisposable
             if (slot.ResumeUntil != 0 && (now >= slot.ResumeUntil || ActiveMatchId.Length == 0))
                 ReleaseDisconnectedSlot(slot, "rejoin window ended");
         _network.ExpireHandshakes(now);
-        _operations?.Step(now, _network.PlayerCount, _network.PendingCount + _slots.Count(slot => slot.ResumeUntil != 0));
+        _operations?.Step(now, _network.PlayerCount, _network.PendingCount + _slots.Count(static slot => slot.ResumeUntil != 0));
         roomControl?.Poll(_executeRoomCommand);
         if (_elimination?.Step(dt) == true)
         {
@@ -206,7 +210,7 @@ internal sealed partial class MatchSession : IDisposable
 
         bool weaponsAllowed = SessionMode switch
         {
-            ServerSessionMode.EndlessAirspace => true,
+            ServerSessionMode.EndlessAirspace or ServerSessionMode.OpenSurvival => true,
             ServerSessionMode.Elimination => _elimination?.Phase == RoomPhase.Playing,
             _ => _domSim.IsMatchActive && _domSim.Outcome == MatchOutcome.InProgress
         };
@@ -230,6 +234,8 @@ internal sealed partial class MatchSession : IDisposable
                 _slots[i].HumanAircraft?.ResetOnlineLaser();
         }
 
+        StepOpenSurvival(dt);
+
         // Broadcast authoritative world snapshots at 30 Hz (every 2 physics ticks at 60 Hz)
         if (_serverTick % 2 == 0 && _network.PlayerCount > 0)
         {
@@ -250,6 +256,17 @@ internal sealed partial class MatchSession : IDisposable
 
     private void InitializeRoomSlots()
     {
+        if (_survival != null)
+        {
+            _slots = Enumerable.Range(0, MaxHumanSlots + CarrierDefinition.BayCount)
+                .Select(i => new RoomSlot
+                {
+                    SlotIndex = i,
+                    TeamId = i < MaxHumanSlots ? i + 1 : SurvivalProtocol.CarrierTeamId,
+                    IsDedicatedBotSlot = i >= MaxHumanSlots
+                }).ToArray();
+            return;
+        }
         if (SessionMode == ServerSessionMode.Elimination)
         {
             MaxHumanSlots = NetProtocol.MaxRoomSlots;
@@ -329,13 +346,18 @@ internal sealed partial class MatchSession : IDisposable
 
     private void OnDamageApplied(DamageEvent ev)
     {
+        NoteCarrierAttack(ev);
+        _survival?.NoteScoutAttack(ev);
         if (ev.Weapon != WeaponKind.Laser || ev.ShieldJustBroke || ev.VictimDestroyed || _serverTick % 6u == 0u)
             BroadcastReliable(NetProtocol.WriteDamageEvent(ev));
         if (ev.VictimDestroyed) RecordRoomElimination(ev.VictimId, ev.AttackerId, "do va chạm");
     }
 
-    private void OnActorExploded(int actorId, Vector3 pos) =>
+    private void OnActorExploded(int actorId, Vector3 pos)
+    {
+        _survival?.OnDestroyed(actorId, pos);
         BroadcastReliable(NetProtocol.WriteExplosionEvent(actorId, pos));
+    }
 
     private void OnMissileLaunched(int ownerId, Vector3 position) =>
         BroadcastReliable(NetProtocol.WriteMissileLaunchedEvent(ownerId, position));
@@ -406,7 +428,7 @@ internal sealed partial class MatchSession : IDisposable
         if (load.IsFaulted)
             GD.PrintErr($"[SERVER CONFIG] Using cached configuration: {load.Exception?.GetBaseException().Message}");
         _rocketCatalogVersion = snapshot.RocketVersion;
-        _lockedMatchConfig = snapshot.Aircraft;
+        _lockedMatchConfig = _survival != null ? AircraftCatalog.DefaultSnapshot : snapshot.Aircraft;
         GD.Print($"[SERVER CONFIG LOCKED] mode={SessionMode} configVersion=v{_lockedMatchConfig.VersionNumber}");
         return true;
     }
@@ -703,7 +725,7 @@ internal sealed partial class MatchSession : IDisposable
                     }
                     break;
 
-                case NetMsgType.C2S_AircraftAppearance when SessionMode != ServerSessionMode.CarrierBattle:
+                case NetMsgType.C2S_AircraftAppearance when SessionMode is not (ServerSessionMode.CarrierBattle or ServerSessionMode.OpenSurvival):
                     _ = br.ReadInt32(); // The authenticated peer determines its own slot.
                     bool apex = br.ReadBoolean();
                     if (_network.TryGetSlot(peer, out int appearanceSlot) &&
@@ -718,7 +740,7 @@ internal sealed partial class MatchSession : IDisposable
                     }
                     break;
 
-                case NetMsgType.C2S_ExclusiveAppearance when SessionMode != ServerSessionMode.CarrierBattle:
+                case NetMsgType.C2S_ExclusiveAppearance when SessionMode is not (ServerSessionMode.CarrierBattle or ServerSessionMode.OpenSurvival):
                     _ = br.ReadInt32();
                     byte exclusive = br.ReadByte();
                     if (exclusive == (byte)AircraftClassId.KittyNeon &&
@@ -802,7 +824,7 @@ internal sealed partial class MatchSession : IDisposable
             : version == NetProtocol.OrbitalVersion ? BattleMapId.Orbital : BattleMapId.Archipelago;
         string? resumeMatchId = br.BaseStream.Position < br.BaseStream.Length ? br.ReadString() : null;
         if (resumeMatchId?.Length > 64) return;
-        const BattleMapId serverMap = BattleMapId.Archipelago;
+        BattleMapId serverMap = _survival != null ? BattleMapId.AzureCoast : BattleMapId.Archipelago;
         if (requestedMap != serverMap)
         {
             peer.Send(0, NetProtocol.WriteJoinRejected($"Máy chủ đang dùng {BattleMaps.Name(serverMap)}. Hãy chọn đúng bản đồ trong sảnh."),
@@ -813,7 +835,7 @@ internal sealed partial class MatchSession : IDisposable
         }
         bool flagshipRoom = _titanclawEnabled;
         bool wantsFlagship = requestedAircraftCode == TitanclawDefinition.CodeId;
-        if ((flagshipRoom && !hasFlagshipExtension) || (wantsFlagship && !flagshipRoom))
+        if (_survival == null && ((flagshipRoom && !hasFlagshipExtension) || (wantsFlagship && !flagshipRoom)))
         {
             string reason = flagshipRoom ? "Hãy cập nhật game để vào phiên hỗ trợ TITANCLAW-X."
                 : "Phòng này chưa hỗ trợ TITANCLAW-X. Hãy chọn máy bay khác.";
@@ -903,17 +925,17 @@ internal sealed partial class MatchSession : IDisposable
         }
 
         if (!string.IsNullOrWhiteSpace(verified.VerifiedCallsign)) safeCallsign = verified.VerifiedCallsign;
-        if (!flagshipRoom && verified.ApprovedClassId == AircraftClassId.Titanclaw)
+        if (_survival == null && !flagshipRoom && verified.ApprovedClassId == AircraftClassId.Titanclaw)
             verified = verified with { ApprovedClassId = AircraftClassId.FalconX, ApprovedAircraftCode = "falcon_x", FallbackApplied = true };
 
-        if (SessionMode != ServerSessionMode.CarrierBattle && verified.ApprovedClassId == AircraftClassId.Colossus)
+        if (_survival == null && SessionMode != ServerSessionMode.CarrierBattle && verified.ApprovedClassId == AircraftClassId.Colossus)
         {
             peer.Send(0, NetProtocol.WriteJoinRejected("Colossus dùng trong chế độ Chiến hạm 4v4."), (int)ENetPacketPeer.FlagReliable);
             peer.PeerDisconnectLater(1);
             return;
         }
 
-        if (SessionMode == ServerSessionMode.CarrierBattle && !string.IsNullOrEmpty(verified.PlayerId) &&
+        if ((SessionMode == ServerSessionMode.CarrierBattle || _survival != null) && !string.IsNullOrEmpty(verified.PlayerId) &&
             _slots.Any(slot => slot.HasHuman && slot.VerifiedPlayerId == verified.PlayerId && slot.SessionToken != sessionToken))
         {
             peer.Send(0, NetProtocol.WriteJoinRejected("Tài khoản này đã có người chơi trong trận."), (int)ENetPacketPeer.FlagReliable);
@@ -928,7 +950,7 @@ internal sealed partial class MatchSession : IDisposable
             {
                 if (_slots[i].HasHuman && _slots[i].SessionToken == sessionToken && _slots[i].Peer != null)
                 {
-                    if (_elimination != null || _slots[i].VerifiedPlayerId != verified.PlayerId)
+                    if (_elimination != null || _survival != null || _slots[i].VerifiedPlayerId != verified.PlayerId)
                     {
                         peer.Send(0, NetProtocol.WriteJoinRejected("Phi công này đang kết nối. Hãy thử lại khi phiên cũ đã ngắt."), (int)ENetPacketPeer.FlagReliable);
                         _network.Flush();
@@ -937,7 +959,7 @@ internal sealed partial class MatchSession : IDisposable
                     }
                     ENetPacketPeer oldPeer = _slots[i].Peer!;
                     HandlePeerDisconnected(oldPeer, "superseded by rejoin SessionToken");
-                    oldPeer.PeerDisconnectNow(0);
+                    oldPeer.PeerDisconnect(0);
                     break;
                 }
             }
@@ -970,6 +992,12 @@ internal sealed partial class MatchSession : IDisposable
         };
         playerBody.PlayerAccountToken = playerAccountToken;
         playerBody.VerifiedPlayerId = verified.PlayerId;
+        if (_survival != null)
+        {
+            playerBody.CustomSpawnLocator = _survival.FindSpawn;
+            playerBody.AllowManualReset = false;
+            playerBody.SuppressWeaponsWhileInvulnerable = true;
+        }
         if (_elimination != null)
         {
             playerBody.CustomSpawnLocator = GetEliminationSpawn;
@@ -988,9 +1016,11 @@ internal sealed partial class MatchSession : IDisposable
         }
         if (SessionMode == ServerSessionMode.CarrierBattle) ConfigureCarrierPilot(playerBody);
         _node.AddChild(playerBody);
-        playerBody.Initialize(_combatSim!, chosenSlot, slot.ActorId, slot.TeamId, safeCallsign, sessionToken, verified.ApprovedClassId);
-        AircraftClassSpec joinSpec = _lockedMatchConfig.Get(verified.ApprovedClassId);
+        AircraftClassId flightClass = _survival != null ? AircraftClassId.FalconX : verified.ApprovedClassId;
+        playerBody.Initialize(_combatSim!, chosenSlot, slot.ActorId, slot.TeamId, safeCallsign, sessionToken, flightClass);
+        AircraftClassSpec joinSpec = _lockedMatchConfig.Get(flightClass);
         playerBody.ApplyAircraftSpec(joinSpec);
+        if (_survival != null) playerBody.SetSurvivalLevel(1);
         playerBody.ResetToTeamSpawn();
         if (_elimination != null)
         {
@@ -1015,12 +1045,15 @@ internal sealed partial class MatchSession : IDisposable
         slot.SessionToken = sessionToken;
         slot.PlayerAccountToken = playerAccountToken;
         slot.VerifiedPlayerId = verified.PlayerId;
-        slot.ApprovedClass = verified.ApprovedClassId;
-        slot.UsesApexAppearance = verified.ApprovedClassId == AircraftClassId.VelyxApex;
-        slot.UsesKittyAppearance = verified.ApprovedClassId == AircraftClassId.KittyNeon;
+        slot.ApprovedClass = flightClass;
+        slot.SurvivalSkin = _survival != null && SurvivalRules.SupportsSkin(verified.ApprovedClassId)
+            ? verified.ApprovedClassId : AircraftClassId.FalconX;
+        slot.UsesApexAppearance = flightClass == AircraftClassId.VelyxApex;
+        slot.UsesKittyAppearance = flightClass == AircraftClassId.KittyNeon;
 
         _network.BindPeer(peer, chosenSlot);
         _humanActorIds.Add(slot.ActorId);
+        _survival?.AddPilot(playerBody);
         if (_network.PlayerCount > _peakHumans) _peakHumans = _network.PlayerCount;
         if (!string.IsNullOrWhiteSpace(sessionToken))
         {
@@ -1058,7 +1091,7 @@ internal sealed partial class MatchSession : IDisposable
             return -1;
         }
 
-        if (SessionMode == ServerSessionMode.EndlessAirspace)
+        if (SessionMode is ServerSessionMode.EndlessAirspace or ServerSessionMode.OpenSurvival)
         {
             for (int i = 0; i < MaxHumanSlots; i++)
             {
@@ -1093,7 +1126,7 @@ internal sealed partial class MatchSession : IDisposable
         if (slot.Peer is { } oldPeer)
         {
             _network.Unbind(oldPeer);
-            oldPeer.PeerDisconnectNow(0);
+            oldPeer.PeerDisconnect(0);
         }
         slot.Peer = peer;
         slot.ResumeUntil = 0;
@@ -1101,6 +1134,7 @@ internal sealed partial class MatchSession : IDisposable
         slot.HumanAircraft!.PlayerAccountToken = accountToken;
         slot.HumanAircraft.ResetInputSequence();
         _network.BindPeer(peer, slot.SlotIndex);
+        _survival?.SetConnected(slot.ActorId, true);
         SendWelcomeToSlot(peer, slot);
         BroadcastRoster();
         BroadcastRoomState();
@@ -1117,6 +1151,7 @@ internal sealed partial class MatchSession : IDisposable
         _network.Unbind(peer);
         RoomSlot slot = _slots[slotIdx];
         slot.Peer = null;
+        _survival?.SetConnected(slot.ActorId, false);
         if (allowResume && slot.SupportsResume && slot.VerifiedPlayerId != null &&
             slot.HumanAircraft != null && ActiveMatchId.Length != 0)
         {
@@ -1139,8 +1174,10 @@ internal sealed partial class MatchSession : IDisposable
             return;
         }
         _humanActorIds.Remove(slot.ActorId);
+        _survival?.RemovePilot(slot.ActorId);
         RecordRoomElimination(slot.ActorId, -1, "do rời phòng");
-        if (_elimination != null && !_elimination.ContainsPilot(slot.ActorId)) _tokenLastSlot.Remove(slot.SessionToken);
+        if (_survival != null || (_elimination != null && !_elimination.ContainsPilot(slot.ActorId)))
+            _tokenLastSlot.Remove(slot.SessionToken);
 
         if (slot.HumanAircraft != null)
         {
@@ -1149,6 +1186,7 @@ internal sealed partial class MatchSession : IDisposable
                 CaptureSlotMatchParticipant(slot);
             }
             if (_elimination != null) slot.HumanAircraft.SetEliminationAircraftActive(false);
+            if (_survival != null) _combatSim.RemoveProjectilesForActor(slot.ActorId);
             _combatSim?.UnregisterActor(slot.ActorId);
             if (GodotObject.IsInstanceValid(slot.HumanAircraft))
             {
@@ -1162,6 +1200,7 @@ internal sealed partial class MatchSession : IDisposable
         slot.UsesApexAppearance = false;
         slot.UsesKittyAppearance = false;
         slot.ApprovedClass = AircraftClassId.FalconX;
+        slot.SurvivalSkin = AircraftClassId.FalconX;
         slot.PlayerAccountToken = string.Empty;
         slot.VerifiedPlayerId = null;
         slot.Callsign = string.Empty;
@@ -1192,16 +1231,18 @@ internal sealed partial class MatchSession : IDisposable
             slot.ActorId,
             slot.TeamId,
             BuildRosterArray(),
-            BuildWorldSnapshot());
+            BuildWorldSnapshot(), survival: _survival != null);
         if (slot.SupportsResume && !string.IsNullOrEmpty(slot.VerifiedPlayerId))
             peer.Send(0, NetProtocol.WriteResumeMatch(ActiveMatchId), (int)ENetPacketPeer.FlagReliable);
 
         peer.Send(0, welcome, (int)ENetPacketPeer.FlagReliable);
         TrackOutbound(welcome.Length);
 
-        byte[] cfgSync = NetProtocol.WriteMatchConfigSync(_lockedMatchConfig, BuildSlotClassPairs());
+        byte[] cfgSync = WriteMatchConfigForSlots();
         peer.Send(0, cfgSync, (int)ENetPacketPeer.FlagReliable);
         TrackOutbound(cfgSync.Length);
+        SendSurvivalWorld(peer, slot, reliable: true);
+        SendCurrentHotspot(peer);
 
         if (SessionMode == ServerSessionMode.EndlessAirspace && _endlessSim != null)
         {
@@ -1216,7 +1257,9 @@ internal sealed partial class MatchSession : IDisposable
     private void BroadcastRoster()
     {
         BroadcastReliable(NetProtocol.WriteRoster(BuildRosterArray()));
-        BroadcastReliable(NetProtocol.WriteMatchConfigSync(_lockedMatchConfig, BuildSlotClassPairs()));
+        BroadcastReliable(WriteMatchConfigForSlots());
+        if (_survival != null) return; // Survival aircraft classes are fully defined by the slot configuration.
+
         foreach (RoomSlot slot in _slots)
         {
             if (slot.HumanAircraft?.CombatState.Titanclaw != null) continue;
@@ -1224,6 +1267,14 @@ internal sealed partial class MatchSession : IDisposable
             if (slot.HasHuman && slot.UsesKittyAppearance)
                 BroadcastReliable(NetProtocol.WriteExclusiveAppearance(false, slot.SlotIndex, (byte)AircraftClassId.KittyNeon));
         }
+    }
+
+    private byte[] WriteMatchConfigForSlots()
+    {
+        var slotClasses = BuildSlotClassPairs();
+        return _survival != null && ReferenceEquals(_lockedMatchConfig, AircraftCatalog.DefaultSnapshot)
+            ? NetProtocol.WriteDefaultMatchSlots(slotClasses)
+            : NetProtocol.WriteMatchConfigSync(_lockedMatchConfig, slotClasses);
     }
 
     private (int ActorId, string Callsign)[] ConnectedPilots() => _slots.Where(slot => slot.HasHuman)
@@ -1324,7 +1375,7 @@ internal sealed partial class MatchSession : IDisposable
     {
         if (!_network.IsBound || _network.PlayerCount == 0) return;
 
-        _network.Broadcast(0, payload, ENetPacketPeer.FlagReliable, admittedOnly: _elimination != null);
+        _network.Broadcast(0, payload, ENetPacketPeer.FlagReliable, admittedOnly: _elimination != null || _survival != null);
         TrackOutbound((long)payload.Length * _network.PlayerCount);
     }
 
@@ -1344,8 +1395,8 @@ internal sealed partial class MatchSession : IDisposable
 
         if (!EnableDistantEntityThrottle || SessionMode != ServerSessionMode.EndlessAirspace)
         {
-            byte[] bytes = NetProtocol.WriteSnapshot(fullSnap);
-            _network.Broadcast(1, bytes, ENetPacketPeer.FlagUnsequenced, admittedOnly: _elimination != null);
+            byte[] bytes = NetProtocol.WriteSnapshot(fullSnap, survival: _survival != null);
+            _network.Broadcast(1, bytes, ENetPacketPeer.FlagUnsequenced, admittedOnly: _elimination != null || _survival != null);
             TrackOutbound((long)bytes.Length * _network.PlayerCount, snapshotPackets: _network.PlayerCount);
             return;
         }
@@ -1410,7 +1461,8 @@ internal sealed partial class MatchSession : IDisposable
 
     private void RecordTickMetrics(double tickMs, float dt)
     {
-        _tickMsSamples.Add(tickMs);
+        float logInterval = MetricsLogIntervalSeconds;
+        if (logInterval > 0f) _tickMsSamples.Add(tickMs);
         if (_totalTickMsSamples.Count < 8192)
         {
             _totalTickMsSamples.Add(tickMs);
@@ -1424,7 +1476,7 @@ internal sealed partial class MatchSession : IDisposable
             _totalPeerTicks += _network.PlayerCount;
         }
 
-        if (MetricsLogIntervalSeconds > 0.0f && _metricsWindowSeconds >= MetricsLogIntervalSeconds)
+        if (logInterval > 0f && _metricsWindowSeconds >= logInterval)
         {
             EmitMetricsSummary("WINDOW");
             _tickMsSamples.Clear();
@@ -1518,7 +1570,7 @@ internal sealed partial class MatchSession : IDisposable
                 : (_domSim?.RemainingSeconds ?? 0.0f),
             BlueScore = _domSim?.BlueScore ?? 0,
             RedScore = _domSim?.RedScore ?? 0,
-            Outcome = SessionMode == ServerSessionMode.EndlessAirspace
+            Outcome = SessionMode is ServerSessionMode.EndlessAirspace or ServerSessionMode.OpenSurvival
                 ? MatchOutcome.InProgress
                 : (_domSim?.Outcome ?? MatchOutcome.InProgress)
         };
@@ -1551,6 +1603,8 @@ internal sealed partial class MatchSession : IDisposable
                 snap.Actors.Add(new ActorNetState
                 {
                     ActorId = p.ActorId,
+                    SurvivalLevel = p.SurvivalLevel,
+                    SurvivalSkin = s.SurvivalSkin,
                     SlotIndex = (byte)s.SlotIndex,
                     TeamId = (byte)s.TeamId,
                     IsBot = false,

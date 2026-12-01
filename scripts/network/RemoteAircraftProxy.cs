@@ -46,7 +46,8 @@ public partial class RemoteAircraftProxy : Node3D, ICombatActor
     private AircraftVisuals? _visuals;
     internal Vector3 GetLaserVisualMuzzle(Vector3 offset) => _visuals?.ToModelPivotGlobal(offset) ?? ToGlobal(offset);
 
-    public void Initialize(int slotIndex, int actorId, int teamId, bool isBot, string callsign, PackedScene? visualScene)
+    public void Initialize(int slotIndex, int actorId, int teamId, bool isBot, string callsign, PackedScene? visualScene,
+        string? modelPath = null, float modelScale = 1f)
     {
         // Update the rendered pose before the chase camera and HUD read it.
         ProcessPriority = -1;
@@ -56,7 +57,14 @@ public partial class RemoteAircraftProxy : Node3D, ICombatActor
         IsBot = isBot;
         DisplayName = callsign;
 
-        if (visualScene != null && DisplayServer.GetName() != "headless")
+        if (DisplayServer.GetName() == "headless") return;
+        if (modelPath != null)
+        {
+            Node3D model = GD.Load<PackedScene>(modelPath).Instantiate<Node3D>();
+            model.Scale = Vector3.One * modelScale;
+            AddChild(model);
+        }
+        else if (visualScene != null)
         {
             _visuals = visualScene.Instantiate<AircraftVisuals>();
             _visuals.Name = "VisualRoot";
@@ -75,14 +83,19 @@ public partial class RemoteAircraftProxy : Node3D, ICombatActor
 
     public void SetAppearance(AircraftClassId classId)
     {
-        AppearanceClass = classId;
+        SetCosmeticAppearance(classId);
         if (CombatState.AircraftClass != classId)
         {
             float health = CombatState.Health, shield = CombatState.Shield;
             CombatState.ApplyAircraftSpec(AircraftCatalog.Get(classId), 0);
             CombatState.Health = health; CombatState.Shield = shield;
         }
-        if (_visuals != null && _visuals.CurrentClassId != classId) _visuals.SetAircraftClass(classId);
+    }
+
+    internal void SetCosmeticAppearance(AircraftClassId classId)
+    {
+        AppearanceClass = classId;
+        if (_visuals is { } visuals && visuals.CurrentClassId != classId) visuals.SetAircraftClass(classId);
     }
 
     internal void ApplyHeavyTuning(HeavyAircraftTuning? tuning) => _visuals?.ApplyHeavyTuning(tuning);

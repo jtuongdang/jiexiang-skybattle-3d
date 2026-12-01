@@ -25,6 +25,7 @@ internal sealed class AzureServerOperations
     private ulong _nextStatusAt;
     private ulong _releaseShutdownAt;
     private Task? _deallocation;
+    private Task? _statusWrite;
 
     internal bool ShuttingDown { get; private set; }
 
@@ -95,26 +96,20 @@ internal sealed class AzureServerOperations
             _nextStatusAt = 0;
         }
 
-        if (now >= _nextStatusAt)
+        if (_statusWrite is { IsCompleted: true } completedWrite)
+        {
+            _statusWrite = null;
+            if (completedWrite.IsFaulted)
+            {
+                _nextStatusAt = now + 30_000;
+                _log($"[ADMIN] Could not publish server status: {completedWrite.Exception?.GetBaseException().Message}");
+            }
+        }
+
+        if (_statusWrite == null && now >= _nextStatusAt)
         {
             _nextStatusAt = now + 2_000;
-            PublishStatus(now, players, handshakes);
-        }
-    }
-
-    private void ReopenRoom(ulong now)
-    {
-        ShuttingDown = false;
-        _releaseShutdownAt = 0;
-        NoteConnection(now);
-    }
-
-    private void PublishStatus(ulong now, int players, int handshakes)
-    {
-        try
-        {
-            string temporaryPath = _statusPath + ".tmp";
-            File.WriteAllText(temporaryPath, JsonSerializer.Serialize(new
+            var status = new
             {
                 observedUtc = DateTimeOffset.UtcNow,
                 players,
@@ -123,14 +118,22 @@ internal sealed class AzureServerOperations
                 idleSeconds = (now - _lastOccupiedAt) / 1000,
                 idleAutoStopEnabled = _requestDeallocate != null,
                 shuttingDown = ShuttingDown
-            }));
-            File.Move(temporaryPath, _statusPath, overwrite: true);
+            };
+            string path = _statusPath;
+            _statusWrite = Task.Run(() =>
+            {
+                string temporaryPath = path + ".tmp";
+                File.WriteAllText(temporaryPath, JsonSerializer.Serialize(status));
+                File.Move(temporaryPath, path, overwrite: true);
+            });
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            _nextStatusAt = now + 30_000;
-            _log($"[ADMIN] Could not publish server status: {error.Message}");
-        }
+    }
+
+    private void ReopenRoom(ulong now)
+    {
+        ShuttingDown = false;
+        _releaseShutdownAt = 0;
+        NoteConnection(now);
     }
 
     private static async Task RequestDeallocationAsync(string resourceId)

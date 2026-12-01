@@ -36,6 +36,7 @@ public partial class ServerPlayerAircraft : CharacterBody3D, ICombatActor
     public bool SupportsOnlineLaser { get; init; }
     internal TrainingLaserSpec? OnlineLaserSpec { get; private set; }
     internal LaserBeamSample? OnlineLaserSample { get; private set; }
+    internal byte SurvivalLevel { get; private set; }
 
     public uint LastAcceptedInputSeq { get; private set; }
     public int RejectedStaleOrInvalidPackets { get; private set; }
@@ -106,6 +107,34 @@ public partial class ServerPlayerAircraft : CharacterBody3D, ICombatActor
 
     public void ApplyAircraftSpec(AircraftClassSpec spec)
     {
+        ConfigureAircraftSpec(spec);
+        float invuln = _combatSim?.Config.SpawnInvulnerabilitySeconds ?? 1.8f;
+        CombatState.ApplyAircraftSpec(spec, invuln, clearStats: false);
+        Flight.Reset(Config, GlobalTransform.Basis, GlobalPosition.Y);
+        Velocity = Flight.Velocity;
+    }
+
+    internal void SetSurvivalLevel(byte level)
+    {
+        float previousMaxHealth = CombatState.MaxHealth;
+        float previousMaxShield = CombatState.MaxShield;
+        bool levelUp = SurvivalLevel > 0 && level > SurvivalLevel && CombatState.IsAlive;
+        SurvivalLevel = level;
+        SurvivalRules.ApplyCombatLevel(CombatState, level);
+        if (levelUp)
+        {
+            // Grant the new capacity while preserving damage taken before leveling up.
+            CombatState.Health += CombatState.MaxHealth - previousMaxHealth;
+            CombatState.Shield += CombatState.MaxShield - previousMaxShield;
+        }
+        CombatState.Health = Mathf.Min(CombatState.Health, CombatState.MaxHealth);
+        CombatState.Shield = Mathf.Min(CombatState.Shield, CombatState.MaxShield);
+    }
+
+    internal bool SuppressWeaponsWhileInvulnerable { get; set; }
+
+    private void ConfigureAircraftSpec(AircraftClassSpec spec)
+    {
         ResetOnlineLaser();
         OnlineLaserSpec = SupportsOnlineLaser ? spec.TrainingLaser : null;
         if (OnlineLaserSpec is { } laser)
@@ -120,10 +149,6 @@ public partial class ServerPlayerAircraft : CharacterBody3D, ICombatActor
         }
         ApprovedClassId = spec.ClassId;
         spec.ApplyToFlightConfig(Config, invertPitch: false);
-        float invuln = _combatSim?.Config.SpawnInvulnerabilitySeconds ?? 1.8f;
-        CombatState.ApplyAircraftSpec(spec, invuln, clearStats: false);
-        Flight.Reset(Config, GlobalTransform.Basis, GlobalPosition.Y);
-        Velocity = Flight.Velocity;
     }
 
     internal void ResetInputSequence()
@@ -226,7 +251,8 @@ public partial class ServerPlayerAircraft : CharacterBody3D, ICombatActor
             return;
         }
 
-        bool localWeaponsAllowed = weaponsAllowed && (IsPositionWeaponsSuppressed == null || !IsPositionWeaponsSuppressed(GlobalPosition));
+        bool localWeaponsAllowed = weaponsAllowed && (!SuppressWeaponsWhileInvulnerable || CombatState.InvulnerableTimer <= 0f)
+            && (IsPositionWeaponsSuppressed == null || !IsPositionWeaponsSuppressed(GlobalPosition));
         if (localWeaponsAllowed && _combatSim != null)
         {
             if ((justPressed & InputButtons.ShieldAbility) != 0)
@@ -299,7 +325,8 @@ public partial class ServerPlayerAircraft : CharacterBody3D, ICombatActor
             endpoint = hit.Endpoint;
             normal = hit.Normal;
             if (damageTime > 0f && hit.Collider is ICombatActor target && _combatSim != null
-                && _combatSim.ApplyLaserDamage(this, target, spec.DamagePerSecond * damageTime, endpoint, !_laserHitCounted))
+                && _combatSim.ApplyLaserDamage(this, target, spec.DamagePerSecond * damageTime *
+                    (SurvivalLevel > 0 ? SurvivalRules.WeaponMultiplier(SurvivalLevel) : 1f), endpoint, !_laserHitCounted))
                 _laserHitCounted = true;
         }
         else if (phase == LaserFirePhase.Cooldown && OnlineLaserSample is { } last)

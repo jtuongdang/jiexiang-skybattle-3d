@@ -79,6 +79,12 @@ public partial class CombatSimulation : Node
         _missiles.Clear();
     }
 
+    internal void RemoveProjectilesForActor(int actorId)
+    {
+        _bullets.RemoveAll(projectile => projectile.OwnerId == actorId);
+        _missiles.RemoveAll(projectile => projectile.OwnerId == actorId || projectile.TargetActorId == actorId);
+    }
+
     public override void _PhysicsProcess(double delta)
     {
         float dt = (float)delta;
@@ -673,14 +679,18 @@ public partial class CombatSimulation : Node
                 st.Shield = Mathf.Min(st.MaxShield, st.Shield + Config.ShieldRegenPerSecond * dt);
             }
 
+            if (actor is SurvivalScoutDrone) continue;
+
             // Target Lock-on evaluation: pick best enemy inside forward lock cone & range (respects Phantom V Radar Stealth!)
             Vector3 forward = (-actor.CombatBasis.Z).Normalized();
             int bestTargetId = -1;
             float bestDot = cosLockCone;
+            int? restrictedTargetId = (actor as BotAircraft)?.RestrictedLockTargetId;
 
             foreach (ICombatActor other in _actors.Values)
             {
-                if (other.ActorId == actor.ActorId || other.TeamId == actor.TeamId || !other.CombatState.IsAlive)
+                if ((restrictedTargetId is int targetId && other.ActorId != targetId) ||
+                    other.ActorId == actor.ActorId || other.TeamId == actor.TeamId || !other.CombatState.IsAlive)
                 {
                     continue;
                 }
@@ -770,7 +780,8 @@ public partial class CombatSimulation : Node
                     continue;
                 }
 
-                float hitRadius = target.CombatState.AircraftClass == AircraftClassId.Colossus ? 85 : b.HitRadiusOverride > 0.01f ? b.HitRadiusOverride : Config.AircraftHitRadius;
+                float hitRadius = target.CombatState.AircraftClass == AircraftClassId.Colossus ? 85 : Mathf.Max(target.CombatHitRadius,
+                    b.HitRadiusOverride > 0.01f ? b.HitRadiusOverride : Config.AircraftHitRadius);
                 float hitDist = SegmentToPointDistance(b.PreviousPosition, b.Position, target.CombatPosition);
                 if (target.CombatState.AircraftClass == AircraftClassId.Colossus
                     ? HitsCarrier(b.PreviousPosition, b.Position, target) : hitDist <= hitRadius)
@@ -842,7 +853,7 @@ public partial class CombatSimulation : Node
 
                 float dist = SegmentToPointDistance(m.PreviousPosition, m.Position, actor.CombatPosition);
                 if (actor.CombatState.AircraftClass == AircraftClassId.Colossus
-                    ? HitsCarrier(m.PreviousPosition, m.Position, actor) : dist <= m.ProximityRadius)
+                    ? HitsCarrier(m.PreviousPosition, m.Position, actor) : dist <= Mathf.Max(actor.CombatHitRadius, m.ProximityRadius))
                 {
                     ApplyDamageToActor(m.OwnerId, actor, m.Damage, WeaponKind.HomingMissile, actor.CombatPosition);
                     MissileDetonated?.Invoke(actor.CombatPosition, true);

@@ -6,6 +6,7 @@ using SkyBattle3D.Api.Data;
 using SkyBattle3D.Api.Models;
 using SkyBattle3D.Api.Services;
 using SkyBattle3D.Rockets;
+using SkyBattle3D.Network;
 
 const string checkDatabaseOption = "--check-db";
 const string migrateOnlyOption = "--migrate-only";
@@ -39,6 +40,8 @@ builder.Services.AddSingleton<GameRepository>();
 builder.Services.AddSingleton<RocketRepository>();
 builder.Services.AddSingleton<AdminAuthService>();
 builder.Services.AddSingleton<ServerOperationsService>();
+builder.Services.AddSingleton<SurvivalSettingsService>();
+builder.Services.AddSingleton<SurvivalMapService>();
 builder.Services.AddSingleton<PlayerAuthSettings>();
 builder.Services.AddSingleton<PlayerJoinTickets>();
 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
@@ -415,6 +418,100 @@ adminGroup.MapGet("/dashboard", async (
             provider = dbOptions.Provider.ToString()
         }
     });
+});
+
+adminGroup.MapGet("/survival/map", async (SurvivalMapService service, CancellationToken ct) =>
+{
+    try
+    {
+        var (status, order) = await service.ReadAsync(ct);
+        var layout = new
+        {
+            center = new SurvivalMapPoint(SurvivalMapLayout.CenterX, SurvivalMapLayout.CenterZ),
+            sectorRadius = SurvivalMapLayout.SectorRadius,
+            focusRadius = SurvivalMapLayout.FocusRadius,
+            eventOrbit = SurvivalMapLayout.EventOrbit,
+            carrierOrbit = SurvivalMapLayout.CarrierOrbit,
+            densityGrid = SurvivalMapLayout.DensityGrid,
+            flockOffset = SurvivalMapLayout.FlockOffset,
+            flockZOffset = SurvivalMapLayout.EventFlock(default, 0).Z,
+            homes = Enumerable.Range(0, 4).Select(SurvivalMapLayout.FlockHome).ToArray()
+        };
+        return Results.Ok(new { layout, status, order });
+    }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+    { return Results.Problem("Không đọc được trạng thái bản đồ Survival.", statusCode: 503); }
+});
+
+adminGroup.MapPost("/survival/map/event", async (HttpContext ctx, SurvivalMapRequest request,
+    SurvivalMapService service, GameRepository repo, CancellationToken ct) =>
+{
+    if (!request.IsValid())
+        return Results.BadRequest(new { message = "Chọn điểm hợp lệ, từ 0–2 đàn và thời lượng từ 1–15 phút." });
+    return await ApplySurvivalMapAsync(ctx, request.Revision, request, service, repo, ct);
+});
+
+adminGroup.MapDelete("/survival/map/event", (HttpContext ctx, string? revision,
+    SurvivalMapService service, GameRepository repo, CancellationToken ct) =>
+    ApplySurvivalMapAsync(ctx, revision, null, service, repo, ct));
+
+static async Task<IResult> ApplySurvivalMapAsync(HttpContext ctx, string? revision, SurvivalMapRequest? request,
+    SurvivalMapService service, GameRepository repo, CancellationToken ct)
+{
+    try
+    {
+        var (order, error) = await service.ApplyAsync(revision, request, ct);
+        if (order == null) return Results.Conflict(new { message = error });
+        string action = request == null ? "EndSurvivalMapEvent" : "StartSurvivalMapEvent";
+        try
+        {
+            await repo.RecordAuditAsync(CurrentAdmin(ctx), action, "Survival", order.Revision,
+                request == null ? "Kết thúc điều phối con mồi" : "Điều phối Colossus và Scout Drone", true,
+                "Đã gửi lệnh cho worker Survival.", order, ClientIp(ctx), ct);
+        }
+        catch (Exception auditError) when (auditError is System.Data.Common.DbException or InvalidOperationException or OperationCanceledException)
+        {
+            ctx.RequestServices.GetRequiredService<ILogger<SurvivalMapService>>()
+                .LogError(auditError, "Survival map order {Revision} was accepted but its audit entry could not be saved.", order.Revision);
+        }
+        return Results.Accepted(value: order);
+    }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+    { return Results.Problem("Không gửi được lệnh điều phối Survival.", statusCode: 503); }
+}
+
+adminGroup.MapGet("/survival/config", async (SurvivalSettingsService service, CancellationToken ct) =>
+{
+    try
+    {
+        return Results.Ok(new { writable = service.Writable, tuning = await service.ReadAsync(ct) });
+    }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+    {
+        return Results.Problem("Không đọc được cấu hình Survival. Kiểm tra tệp trên máy chủ.", statusCode: 503);
+    }
+});
+
+adminGroup.MapPut("/survival/config", async (
+    HttpContext ctx, SurvivalTuning tuning, SurvivalSettingsService service, GameRepository repo, CancellationToken ct) =>
+{
+    if (!service.Writable)
+        return Results.Problem("Máy chủ chưa cấu hình nơi lưu thông số Survival.", statusCode: 503);
+    if (tuning.Validate() is { } error)
+        return Results.BadRequest(new { message = error });
+
+    try
+    {
+        await service.WriteAsync(tuning, ct);
+    }
+    catch (Exception writeError) when (writeError is IOException or UnauthorizedAccessException)
+    {
+        return Results.Problem("Không lưu được cấu hình Survival. Kiểm tra quyền ghi trên máy chủ.", statusCode: 503);
+    }
+
+    await repo.RecordAuditAsync(CurrentAdmin(ctx), "UpdateSurvivalConfig", "SurvivalConfig", "p0",
+        "Cập nhật thông số hệ sinh thái", true, "Áp dụng khi worker khởi động lại.", tuning, ClientIp(ctx), ct);
+    return Results.Ok(new { writable = true, tuning });
 });
 
 // Phase 1.3: Private Room (Elimination UDP 7781) Management

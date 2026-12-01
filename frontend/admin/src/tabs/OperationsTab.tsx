@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { apiFetch, PrivateRoomStatus } from '../api';
 import { attachDialogLightDismissFallback } from '../a11yForms';
 import { CommandIcon } from '../CommandIcon';
+import { SurvivalSettingsPanel } from './SurvivalSettingsPanel';
 import { CommandData, TelemetrySample } from '../commandData';
 
 function formatDuration(sec: number): string {
@@ -112,6 +113,8 @@ export function OperationsTab({ command }: { command: CommandData }) {
       <div className="metric-tile"><div className="metric-label">Tự ngắt phòng trống</div><div className="toggle-metric"><strong>{live ? dom.shuttingDown ? 'Đang ngắt' : dom.idleAutoStopEnabled ? 'Đang bật' : 'Đang tắt' : 'Chưa xác định'}</strong><button type="button" className="tactical-toggle" role="switch" aria-label="Tự ngắt phòng trống (chỉ xem)" aria-checked={live && dom.idleAutoStopEnabled} disabled title="API hiện tại chỉ cung cấp trạng thái, chưa hỗ trợ đổi chế độ tự ngắt."><span /></button></div><span className="metric-foot">Chỉ xem{live ? ` · Trống ${formatDuration(dom.idleSeconds)}` : ' · Chờ telemetry'}</span></div>
       <div className="metric-tile database-kpi"><div className="metric-label"><CommandIcon name="database" size={14} /> CSDL {data?.databaseSummary.provider === 'SqlServer' ? 'Azure SQL' : data?.databaseSummary.provider ?? '—'}</div><div className="database-numbers"><div><strong>{data?.databaseSummary.totalPlayers ?? '—'}</strong><span>Tài khoản</span></div><div><strong>{data?.databaseSummary.totalMatches ?? '—'}</strong><span>Trận đấu</span></div><div><strong>{data ? `v${data.databaseSummary.activeConfigVersion}` : '—'}</strong><span>Config</span></div></div><span className="metric-foot">{connected ? 'Dữ liệu truy vấn trực tiếp' : 'Chưa xác nhận kết nối'}</span></div>
     </section>
+
+    <SurvivalSettingsPanel />
 
     <div className="server-grid">
       <section className="card server-card" aria-labelledby="dom-telemetry-heading">

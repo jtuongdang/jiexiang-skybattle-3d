@@ -27,6 +27,7 @@ public partial class BotAircraft : CharacterBody3D, ICombatActor
     [Export] public bool AllowAttackingEnemies { get; set; } = true;
     [Export] public AircraftClassId BotClassId { get; set; } = AircraftClassId.FalconX;
     [Export] public bool AllowAutoRespawnOnDeath { get; set; } = true;
+    internal int? RestrictedLockTargetId { get; set; }
     [Export(PropertyHint.Range, "0.2,1.0,0.05")] public float BeginnerTurnCap { get; set; } = 0.60f;
     [Export(PropertyHint.Range, "0.2,0.95,0.05")] public float CruiseThrottleCap { get; set; } = 0.56f;
     [Export(PropertyHint.Range, "0.5,6.0,0.25")] public float AimDispersionDegrees { get; set; } = 3.5f;

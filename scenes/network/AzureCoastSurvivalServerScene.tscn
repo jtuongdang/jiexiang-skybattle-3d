@@ -1,0 +1,27 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://scripts/world/AzureCoastWorld.cs" id="1_world"]
+[ext_resource type="Script" path="res://scripts/combat/CombatSimulation.cs" id="2_combat"]
+[ext_resource type="Script" path="res://scripts/domination/DominationSimulation.cs" id="3_dom"]
+[ext_resource type="Script" path="res://scripts/network/DedicatedServerNode.cs" id="4_server"]
+[ext_resource type="Script" path="res://scripts/endless/EndlessAirspaceSimulation.cs" id="5_endless"]
+
+[sub_resource type="StandardMaterial3D" id="Material_terrain"]
+
+[node name="AzureCoastSurvivalServerScene" type="Node3D"]
+
+[node name="AzureCoastWorld" type="Node3D" parent="."]
+script = ExtResource("1_world")
+TerrainMaterial = SubResource("Material_terrain")
+
+[node name="CombatSimulation" type="Node" parent="."]
+script = ExtResource("2_combat")
+
+[node name="DominationSimulation" type="Node" parent="."]
+script = ExtResource("3_dom")
+
+[node name="EndlessAirspaceSimulation" type="Node" parent="."]
+script = ExtResource("5_endless")
+
+[node name="DedicatedServerNode" type="Node" parent="."]
+script = ExtResource("4_server")

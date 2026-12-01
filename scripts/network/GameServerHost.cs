@@ -49,6 +49,13 @@ internal sealed class GameServerHost(DedicatedServerNode node) : IDisposable
             return;
         }
         ParseCommandLineArgs(args);
+        if (_node.SessionMode == ServerSessionMode.OpenSurvival &&
+            _node.GetNodeOrNull<AzureCoastWorld>("../AzureCoastWorld")?.IsWorldReady != true)
+        {
+            GD.PrintErr("[SERVER] Open World Survival requires a ready Azure Coast collision world.");
+            _node.GetTree().Quit(2);
+            return;
+        }
         _operations = AzureServerOperations.FromEnvironment(message => GD.Print(message), Time.GetTicksMsec());
         if (_node.SessionMode == ServerSessionMode.Elimination)
         {
@@ -76,8 +83,30 @@ internal sealed class GameServerHost(DedicatedServerNode node) : IDisposable
             });
         }
 
+        SurvivalTuning? survivalTuning = null;
+        string? survivalConfigPath = null;
+        if (_node.SessionMode == ServerSessionMode.OpenSurvival)
+        {
+            try
+            {
+                survivalConfigPath = System.Environment.GetEnvironmentVariable(SurvivalTuning.EnvironmentKey);
+                survivalTuning = new SurvivalTuning();
+                if (!string.IsNullOrWhiteSpace(survivalConfigPath))
+                {
+                    try { survivalTuning = SurvivalTuning.Parse(File.ReadAllText(survivalConfigPath)); }
+                    catch (FileNotFoundException) { }
+                }
+            }
+            catch (Exception configError) when (configError is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+            {
+                GD.PrintErr($"[SERVER] Invalid Open World Survival configuration: {configError.Message}");
+                _node.GetTree().Quit(2);
+                return;
+            }
+        }
+
         var session = _sessions.Open(_node, _network, _resources, combat, domination, endless, _operations,
-            _titanclawEnabled, _customSupplyDuration, _customSupplyCooldown, _duplicateResultTestFlag);
+            _titanclawEnabled, _customSupplyDuration, _customSupplyCooldown, _duplicateResultTestFlag, survivalTuning);
         Error error = _network.Bind(_node.BindAddress, _node.Port, Mathf.Max(32, _node.MaxHumanSlots + 8));
         if (error != Error.Ok)
         {
@@ -87,6 +116,8 @@ internal sealed class GameServerHost(DedicatedServerNode node) : IDisposable
         }
 
         LogReady();
+        if (!string.IsNullOrWhiteSpace(survivalConfigPath))
+            session.EnableSurvivalMapControl(Path.GetDirectoryName(Path.GetFullPath(survivalConfigPath))!);
         session.Start();
         _started = true;
     }
@@ -137,7 +168,7 @@ internal sealed class GameServerHost(DedicatedServerNode node) : IDisposable
         }
         else
         {
-            GD.Print($"[SERVER READY] Mode={_node.SessionMode} | Map={BattleMaps.Code(BattleMapId.Archipelago)} | Listening on UDP {_node.BindAddress}:{_node.Port} | protocol={BattleMaps.Protocol(_node.SessionMode)} | botFill={_node.BotFillEnabled} | duration={_node.CustomMatchDurationSeconds:F0}s");
+            GD.Print($"[SERVER READY] Mode={_node.SessionMode} | Map={BattleMaps.Code(_node.SessionMode == ServerSessionMode.OpenSurvival ? BattleMapId.AzureCoast : BattleMapId.Archipelago)} | Listening on UDP {_node.BindAddress}:{_node.Port} | protocol={BattleMaps.Protocol(_node.SessionMode)} | botFill={_node.BotFillEnabled} | duration={_node.CustomMatchDurationSeconds:F0}s");
         }
     }
 
@@ -174,6 +205,7 @@ internal sealed class GameServerHost(DedicatedServerNode node) : IDisposable
                     "carrier" => ServerSessionMode.CarrierBattle,
                     "endless" or "endless_airspace" => ServerSessionMode.EndlessAirspace,
                     "elimination" => ServerSessionMode.Elimination,
+                    "open-survival" => ServerSessionMode.OpenSurvival,
                     _ => ServerSessionMode.Domination
                 };
             }
@@ -250,6 +282,14 @@ internal sealed class GameServerHost(DedicatedServerNode node) : IDisposable
         {
             if (!portExplicitlySet) _node.Port = NetProtocol.DefaultEndlessPort;
             if (!maxPlayersExplicitlySet) _node.MaxHumanSlots = NetProtocol.DefaultEndlessMaxPlayers;
+        }
+        else if (_node.SessionMode == ServerSessionMode.OpenSurvival)
+        {
+            if (!portExplicitlySet) _node.Port = SurvivalProtocol.Port;
+            _node.MaxHumanSlots = maxPlayersExplicitlySet
+                ? Math.Min(_node.MaxHumanSlots, SurvivalProtocol.MaxPilots) : 8;
+            _node.BotFillEnabled = false;
+            _titanclawEnabled = false;
         }
         else if (_node.SessionMode == ServerSessionMode.CarrierBattle && !portExplicitlySet) _node.Port = NetProtocol.CarrierPort;
         else if (_node.SessionMode == ServerSessionMode.Elimination && !portExplicitlySet)

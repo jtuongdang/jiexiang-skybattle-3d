@@ -205,6 +205,8 @@ public partial class HangarSceneController : Node3D
         {
             if (LaunchContext.OnlineVersionOverride == NetProtocol.EliminationVersion)
                 _onlineTargetMode = ServerSessionMode.Elimination;
+            else if (LaunchContext.OnlineVersionOverride == SurvivalProtocol.Version)
+                _onlineTargetMode = ServerSessionMode.OpenSurvival;
             ShowTab(HangarPanelTab.OnlineConnect);
             SetOnlineStatus(HangarOnlineUiState.Disconnected, $"⚠ Mất kết nối máy chủ: {returnAlert}");
         }
@@ -820,6 +822,17 @@ public partial class HangarSceneController : Node3D
     internal void StartOnlineConnectionAttempt(string? customVersionOverride = null, (string Host, int Port)? testEndpoint = null)
     {
         if (!CanEnterGame || _accountBusy) return;
+        if (_onlineTargetMode == ServerSessionMode.OpenSurvival)
+        {
+            if (!BattleMaps.AzureCoastAvailable) return;
+            var endpoint = testEndpoint ?? SkyBattleNetwork.Resolve(ServerSessionMode.OpenSurvival);
+            string pilot = _pilotProfile?.Player.Callsign ?? _callsignInput?.Text ?? UserSettings.PilotCallsign;
+            LaunchContext.SelectedMap = BattleMapId.AzureCoast;
+            LaunchContext.QueueOnlineMode(endpoint.Host, endpoint.Port, pilot, Guid.NewGuid().ToString("N"),
+                SurvivalProtocol.Version, PendingLaunchMode.OpenSurvivalOnline);
+            LaunchContext.TransitionViaLoading(GetTree(), LaunchContext.AzureCoastScenePath, "LOADING AZURE COAST...");
+            return;
+        }
         if (!(_onlineTargetMode == ServerSessionMode.CarrierBattle && LaunchContext.CarrierCaptainRequested) && IsBackendSynced &&
             UserSettings.SelectedAircraft != AircraftClassId.Titanclaw &&
             !IsAircraftOwned(UserSettings.SelectedAircraft))
@@ -1720,6 +1733,9 @@ public partial class HangarSceneController : Node3D
             () => OpenOnlineMode(ServerSessionMode.Domination));
         AddModeButton(_modePanel, "BtnEndlessAirspace", "Endless Airspace", "Phiên mở · Tiếp tế và kiểm soát khu vực",
             () => OpenOnlineMode(ServerSessionMode.EndlessAirspace));
+        if (BattleMaps.AzureCoastAvailable)
+            AddModeButton(_modePanel, "BtnOpenSurvival", "Open World Survival", "Azure Coast · Level up in battle",
+                () => OpenOnlineMode(ServerSessionMode.OpenSurvival));
         AddModeButton(_modePanel, "BtnEliminationOnline", "Phòng riêng", "Nhập mã phòng · Đấu một mạng",
             () => OpenOnlineMode(ServerSessionMode.Elimination));
     }
@@ -2093,11 +2109,14 @@ public partial class HangarSceneController : Node3D
         if (_roomCodeInput != null && isElimination) _roomCodeInput.Text = LaunchContext.RoomCode;
         if (_onlineTitleLabel != null)
         {
-            _onlineTitleLabel.Text = _onlineTargetMode == ServerSessionMode.CarrierBattle ? "Chiến hạm mẹ 4v4" : isElimination ? "Phòng riêng" : isEndless ? "Endless Airspace" : "Domination Online";
+            _onlineTitleLabel.Text = _onlineTargetMode == ServerSessionMode.OpenSurvival ? "Open World Survival"
+                : _onlineTargetMode == ServerSessionMode.CarrierBattle ? "Chiến hạm mẹ 4v4" : isElimination ? "Phòng riêng" : isEndless ? "Endless Airspace" : "Domination Online";
         }
         if (_onlineDescLabel != null)
         {
-            _onlineDescLabel.Text = _onlineTargetMode == ServerSessionMode.CarrierBattle
+            _onlineDescLabel.Text = _onlineTargetMode == ServerSessionMode.OpenSurvival
+                ? "Azure Coast · Collect energy to level up. Your Hangar aircraft is a skin in Survival."
+                : _onlineTargetMode == ServerSessionMode.CarrierBattle
                 ? (LaunchContext.CarrierCaptainRequested ? "Chỉ huy Colossus · W/S lực đẩy · Chuột lái và lên/xuống · Chuột trái laser · Chuột phải ngư lôi" : "Phi công · SHIFT cất cánh từ tàu mẹ · Hồi sinh trong khoang") : isElimination ? "Nhập mã mời. Trận bắt đầu khi quản trị viên mở phòng." : isEndless
                 ? "Phiên mở liên tục trên Archipelago Frontier."
                 : "Không chiến trực tuyến theo đội.";

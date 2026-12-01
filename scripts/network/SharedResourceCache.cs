@@ -11,12 +11,12 @@ internal sealed class SharedResourceCache
 
     internal Snapshot Current { get; private set; } = new(AircraftCatalog.DefaultSnapshot, 0);
 
-    internal async Task<(AircraftConfigSnapshot? Aircraft, int? Rockets)> Load()
+    internal async Task<(AircraftConfigSnapshot? Aircraft, int? Rockets)> Load(bool useDefaultAircraft = false)
     {
         Task<SkyBattle3D.Rockets.RocketCatalog?> rocketsTask = RocketSources.FetchCatalogAsync(null);
-        Task<AircraftConfigSnapshot?> aircraftTask = BackendEconomyClient.FetchPublishedConfigAsync();
+        Task<AircraftConfigSnapshot?>? aircraftTask = useDefaultAircraft ? null : BackendEconomyClient.FetchPublishedConfigAsync();
         var rockets = await rocketsTask.ConfigureAwait(false);
-        var aircraft = await aircraftTask.ConfigureAwait(false);
+        var aircraft = aircraftTask == null ? null : await aircraftTask.ConfigureAwait(false);
         return (aircraft, rockets?.Version);
     }
 
