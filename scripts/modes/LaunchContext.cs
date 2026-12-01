@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using Godot;
+using SkyBattle3D.Flight;
 using SkyBattle3D.Network;
 using SkyBattle3D.World;
 
@@ -90,6 +91,7 @@ public static class LaunchContext
     public static PendingLaunchMode PendingMode { get; private set; } = PendingLaunchMode.None;
     public static bool LaunchedFromHangar { get; private set; }
     public static BattleMapId SelectedMap { get; set; }
+    internal static AircraftClassSpec? OfflineWarshipSpec { get; set; }
     private static AzureCoastDeparture _azureCoastDeparture;
 
     public static string OnlineHost { get; private set; } = NetProtocol.DefaultHost;
@@ -116,6 +118,7 @@ public static class LaunchContext
 
     public static void QueueOfflineMode(PendingLaunchMode mode)
     {
+        OfflineWarshipSpec = null;
         PendingMode = mode;
         LaunchedFromHangar = true;
         PendingHangarOnlineAlert = string.Empty;
@@ -144,6 +147,7 @@ public static class LaunchContext
         PendingLaunchMode onlineMode = PendingLaunchMode.DominationOnline,
         string resumeMatchId = "")
     {
+        OfflineWarshipSpec = null;
         PendingMode = onlineMode;
         LaunchedFromHangar = true;
         OnlineHost = string.IsNullOrWhiteSpace(host) ? NetProtocol.DefaultHost : host.Trim();
@@ -187,6 +191,7 @@ public static class LaunchContext
 
     public static void SetReturnToHangarOnlineAlert(string errorMessage)
     {
+        OfflineWarshipSpec = null;
         PendingMode = PendingLaunchMode.None;
         PendingHangarOnlineAlert = errorMessage ?? string.Empty;
     }

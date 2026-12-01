@@ -73,6 +73,7 @@ public partial class OnlineClientController : Node
     public string LastErrorMessage { get; private set; } = string.Empty;
     internal SurvivalWorldSnapshot? LatestSurvivalWorld { get; private set; }
     internal SurvivalScoutSnapshot? LatestSurvivalScouts { get; private set; }
+    internal SurvivalBotSnapshot? LatestSurvivalBots { get; private set; }
     internal SurvivalHotspot? LatestSurvivalHotspot { get; private set; }
     public RoomState EliminationState { get; private set; } = new(RoomPhase.Closed, 0, 0, -1, Array.Empty<RoomStanding>());
     public string SpectatedCallsign => SpectatedAircraft?.DisplayName ?? string.Empty;
@@ -314,6 +315,7 @@ public partial class OnlineClientController : Node
         LatestServerTick = 0;
         LatestSurvivalWorld = null;
         LatestSurvivalScouts = null;
+        LatestSurvivalBots = null;
         LatestSurvivalHotspot = null;
 
         if (_combatSim != null)
@@ -673,7 +675,7 @@ public partial class OnlineClientController : Node
                 break;
 
             case NetMsgType.S2C_RosterUpdate:
-                SlotRosterEntry[] roster = NetProtocol.ReadRoster(br);
+                SlotRosterEntry[] roster = NetProtocol.ReadRoster(br, survival: ActiveSessionMode == ServerSessionMode.OpenSurvival);
                 ApplyRosterUpdate(roster);
                 break;
 
@@ -700,6 +702,11 @@ public partial class OnlineClientController : Node
 
             case NetMsgType.S2C_SurvivalHotspot when ActiveSessionMode == ServerSessionMode.OpenSurvival && State == OnlineConnectionState.InMatch:
                 LatestSurvivalHotspot = SurvivalProtocol.ReadHotspot(br);
+                break;
+            case NetMsgType.S2C_SurvivalBots when ActiveSessionMode == ServerSessionMode.OpenSurvival && State == OnlineConnectionState.InMatch:
+                var bots = SurvivalBotProtocol.Read(br);
+                if (LatestSurvivalBots == null || unchecked((int)(bots.Tick - LatestSurvivalBots.Tick)) > 0)
+                    LatestSurvivalBots = bots;
                 break;
 
             case NetMsgType.S2C_EndlessState:
@@ -863,10 +870,10 @@ public partial class OnlineClientController : Node
             RemoteAircraftProxy proxy = new() { Name = $"RemoteSlot_{entry.SlotIndex}_{entry.Callsign}" };
             AddChild(proxy);
             bool isCarrierEscort = ActiveSessionMode == ServerSessionMode.OpenSurvival && entry.IsBot &&
-                entry.TeamId == SurvivalProtocol.CarrierTeamId;
+                SurvivalProtocol.IsConvoyTeam(entry.TeamId);
+            var visual = isCarrierEscort ? SurvivalNpcModels.EscortVisual(entry.EscortModel) : (null, 1f);
             proxy.Initialize(entry.SlotIndex, entry.ActorId, entry.TeamId, entry.IsBot, entry.Callsign, _visualScene,
-                isCarrierEscort ? CarrierDefinition.DeckFighterPath : null,
-                isCarrierEscort ? CarrierDefinition.DeckFighterScale : 1f);
+                visual.Item1, visual.Item2);
             _combatSim?.RegisterActor(proxy, clearStats: true);
             _slotProxies[entry.SlotIndex] = proxy;
             proxy.SetAppearance(_aircraftAppearances.GetValueOrDefault(entry.SlotIndex));

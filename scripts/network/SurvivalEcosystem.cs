@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using Godot;
 using SkyBattle3D.Combat;
 
@@ -15,19 +16,39 @@ internal sealed class SurvivalEcosystem : IDisposable
     private readonly CombatSimulation _combat;
     private readonly SurvivalRules _rules;
     private readonly SurvivalScoutFlocks _scouts;
+    private readonly SurvivalBotDirector _bots;
+    private readonly ServerPlayerAircraft[] _connectedPilots = new ServerPlayerAircraft[SurvivalProtocol.MaxPilots];
     private readonly Random _random;
     private readonly Dictionary<int, Pilot> _pilots = new();
     private readonly List<Pickup> _pickups = new(MaxWorldPickups);
     private readonly List<NearbyPickup> _nearby = new(MaxWorldPickups);
     private readonly List<SurvivalBountySnapshot> _bounties = new(SurvivalProtocol.MaxPilots);
     private readonly Collector[] _collectors = new Collector[SurvivalProtocol.MaxPilots];
-    private SurvivalCargoCarrier? _ship;
-    internal SurvivalCargoCarrier? LiveCarrier => _ship is { CombatState.IsAlive: true } ? _ship : null;
+    private sealed class CargoRoute(SurvivalConvoyKind kind, SurvivalConvoyTuning tuning)
+    {
+        internal readonly SurvivalConvoyKind Kind = kind;
+        internal readonly SurvivalConvoyTuning LegacyTuning = tuning;
+        internal SurvivalConvoyTuning Tuning = tuning;
+        internal double NextSpawn = tuning.InitialDelaySeconds;
+        internal SurvivalCargoCarrier? Body;
+        internal SurvivalCargoCarrier? Live => Body is { CombatState.IsAlive: true } ? Body : null;
+    }
+
+    private readonly CargoRoute[] _routes;
+    private readonly SurvivalShipSnapshot[] _ships = new SurvivalShipSnapshot[SurvivalProtocol.ConvoyCount];
+    private int _shipCount;
     private int _nextPickupId;
     private double _clock;
     private double _nextFarm;
-    private double _nextShip;
-    private float _shipAngle;
+    private Task<PublishedWarshipConvoys?>? _warshipRequest;
+    private PublishedWarshipConvoys? _publishedWarships;
+    private double _nextWarshipCheck;
+    private bool _awaitingInitialWarships = true;
+    private readonly bool _readPublishedWarships = !BackendEconomyClient.IsBackendDisabledByCli();
+
+    internal SurvivalCargoCarrier? LiveCarrier(int index) => _routes[index].Live;
+    internal SurvivalEscortTuning Escort(int index) => _routes[index].Tuning.Escort;
+    internal int ActiveBotCount => _bots.ActiveCount;
     private SurvivalMapControl? _map;
     private SurvivalMapEvent? _mapEvent;
     private string? _appliedRevision;
@@ -78,9 +99,15 @@ internal sealed class SurvivalEcosystem : IDisposable
         _combat = combat;
         _tuning = tuning;
         _rules = SurvivalRules.P0(tuning);
-        _scouts = new(combat, tuning.ScoutDroneDamage,
+        _scouts = new(combat, tuning,
             actorId => _pilots.TryGetValue(actorId, out var pilot) && pilot.Connected ? pilot.Body : null);
-        _nextShip = tuning.InitialSupplyDelaySeconds;
+        _bots = new(combat);
+        _routes = new CargoRoute[SurvivalProtocol.ConvoyCount];
+        for (int i = 0; i < _routes.Length; i++)
+        {
+            var kind = (SurvivalConvoyKind)i;
+            _routes[i] = new(kind, tuning.Convoy(kind));
+        }
         _random = random ?? new Random();
     }
 
@@ -123,17 +150,18 @@ internal sealed class SurvivalEcosystem : IDisposable
 
     internal void OnDestroyed(int actorId, Vector3 position)
     {
-        if (actorId == SurvivalProtocol.ShipActorId)
+        int cargoIndex = actorId - SurvivalProtocol.ConvoyActorId(SurvivalConvoyKind.Colossus);
+        if (cargoIndex >= 0 && cargoIndex < _routes.Length)
         {
-            // CombatSimulation can be iterating its actor table while invoking this callback.
-            Scatter(position, _tuning.SupplyEnergy, 12);
-            _nextShip = _clock + _tuning.SupplyCooldownSeconds;
+            var route = _routes[cargoIndex];
+            Scatter(position, route.Tuning.Reward, 12);
+            route.NextSpawn = _clock + route.Tuning.RespawnSeconds;
             return;
         }
 
         if (SurvivalScoutProtocol.OwnsActor(actorId))
         {
-            Scatter(position, SurvivalScoutProtocol.EnergyPerDrone, 1, scatterRadius: 18f);
+            Scatter(position, _scouts.RewardForActor(actorId), 1, scatterRadius: 18f);
             return;
         }
 
@@ -149,6 +177,7 @@ internal sealed class SurvivalEcosystem : IDisposable
     internal void Step(float dt)
     {
         _clock += dt;
+        RefreshPublishedWarships();
         RefreshMapEvent();
         MaintainResources(dt);
         PublishMapStatus();
@@ -203,8 +232,28 @@ internal sealed class SurvivalEcosystem : IDisposable
     internal void SetPilotTier(int actorId, byte tier) => _pilots[actorId].Tier = tier;
     internal void NoteScoutAttack(DamageEvent damage) => _scouts.NoteAttack(damage, _clock);
     internal byte[] ScoutSnapshot(uint tick, Vector3 observer) => _scouts.Snapshot(tick, observer);
+    internal byte[] BotSnapshot(uint tick, Vector3 observer) => _bots.Snapshot(tick, observer);
+    internal void NoteBotAttack(DamageEvent damage)
+    {
+        int reward = _bots.NoteAttack(damage);
+        if (reward > 0) Scatter(damage.HitPoint, reward, 3, scatterRadius: 35f);
+    }
 
-    internal SurvivalWorldSnapshot Snapshot(uint tick, ServerPlayerAircraft observer, int connectedCount, byte dockedEscorts = 0)
+    internal void UpdateShipSnapshots(ReadOnlySpan<byte> dockedEscorts)
+    {
+        _shipCount = 0;
+        for (int i = 0; i < _routes.Length; i++)
+        {
+            var route = _routes[i];
+            if (route.Live is not { } ship) continue;
+            _ships[_shipCount++] = new(route.Kind, ship.CombatPosition, ship.CombatVelocity,
+                (ushort)Mathf.Ceil(ship.CombatState.Health), (ushort)route.Tuning.Health,
+                (ushort)Mathf.Ceil(ship.CombatState.Shield), (ushort)route.Tuning.Shield, (ushort)route.Tuning.Reward,
+                dockedEscorts[i], route.Tuning.Escort.Model);
+        }
+    }
+
+    internal SurvivalWorldSnapshot Snapshot(uint tick, ServerPlayerAircraft observer, int connectedCount)
     {
         Pilot self = _pilots[observer.ActorId];
         _nearby.Clear();
@@ -231,27 +280,29 @@ internal sealed class SurvivalEcosystem : IDisposable
                 (ushort)Math.Min(ushort.MaxValue, DropValue(pilot))));
         }
 
-        SurvivalShipSnapshot? ship = LiveCarrier is { } carrier
-            ? new(carrier.CombatPosition, carrier.CombatVelocity, (ushort)Mathf.Ceil(carrier.CombatState.Health),
-                (ushort)_tuning.SupplyHealth, (ushort)_tuning.SupplyEnergy, dockedEscorts)
-            : null;
         return new(tick, self.Tier, _rules.TierCount, (ushort)self.Energy, _rules.NextThreshold(self.Tier),
-            (byte)connectedCount, ship, nearby, _bounties.ToArray());
+            (byte)connectedCount, _ships.AsSpan(0, _shipCount).ToArray(), nearby, _bounties.ToArray());
     }
 
     public void Dispose()
     {
         _map?.Dispose();
         _scouts.Dispose();
-        _combat.UnregisterActor(SurvivalProtocol.ShipActorId);
+        _bots.Dispose();
+        foreach (var route in _routes) _combat.UnregisterActor(SurvivalProtocol.ConvoyActorId(route.Kind));
     }
 
     private void MaintainResources(float dt)
     {
         int connected = 0;
         foreach (Pilot pilot in _pilots.Values)
-            if (pilot.Connected) connected++;
+            if (pilot.Connected) _connectedPilots[connected++] = pilot.Body;
         _scouts.Step(dt, _clock, connected > 0);
+        var botPlan = _map == null ? SurvivalBotPlan.Default : _map.Bots;
+        if (botPlan != null) _bots.Use(botPlan);
+        _bots.Step(dt, _connectedPilots.AsSpan(0, connected));
+        _bots.StepFlight(dt);
+        Array.Clear(_connectedPilots, 0, connected);
 
         if (_clock >= _nextFarm)
         {
@@ -262,49 +313,95 @@ internal sealed class SurvivalEcosystem : IDisposable
             int missing = Math.Min(target - natural, 12);
             for (int n = 0; n < missing && _pickups.Count < MaxWorldPickups - 32; n++)
             {
-                float radius = n % 3 == 0 ? 3300f : Mathf.Sqrt((float)_random.NextDouble()) * 5000f;
+                int district = _random.Next(4);
+                var zone = SurvivalMapLayout.DispatchZones[district <= 1 ? 0 : district - 1];
+                float radius = Mathf.Sqrt((float)_random.NextDouble()) * (district <= 1 ? 5000f : 2900f);
                 float angle = (float)_random.NextDouble() * Mathf.Tau;
-                AddPickup(SectorPoint(angle, radius, SurvivalProtocol.SectorCenter.Y + 100f), _tuning.NaturalEnergy, 120f, natural: true);
+                Vector3 point = new(zone.Center.X + Mathf.Cos(angle) * radius, SurvivalProtocol.SectorCenter.Y + 100f,
+                    zone.Center.Z + Mathf.Sin(angle) * radius);
+                AddPickup(point, _tuning.NaturalEnergy, 120f, natural: true);
             }
             _nextFarm = _clock + _tuning.NaturalIntervalSeconds;
         }
 
-        if (_clock >= _nextShip && connected > 0 && LiveCarrier == null)
+        foreach (var route in _routes)
         {
-            if (_ship == null)
+            if (route.Live is { } carrier)
             {
-                _ship = new SurvivalCargoCarrier { Name = "SurvivalColossus" };
-                _combat.GetParent().AddChild(_ship);
+                MoveShip(route, carrier, dt);
+                continue;
             }
-
-            _shipAngle = (float)_random.NextDouble() * Mathf.Tau;
-            MoveShip(_ship, 0);
-            _combat.RegisterActor(_ship);
-            var state = _ship.CombatState;
-            state.AllowAutoRespawn = false;
-            state.InvulnerableTimer = 0;
-            state.MaxHealth = state.Health = _tuning.SupplyHealth;
-            state.MaxShield = state.Shield = 0;
-            _ship.CollisionLayer = 4;
+            var next = NextConvoyTuning(route);
+            double nextSpawn = route.Body == null ? next.InitialDelaySeconds : route.NextSpawn;
+            if (next.Enabled && !_awaitingInitialWarships && _clock >= nextSpawn && connected > 0)
+            {
+                route.Tuning = next;
+                SpawnShip(route);
+            }
         }
-        if (LiveCarrier is { } carrier)
-            MoveShip(carrier, dt);
     }
 
-    private void MoveShip(SurvivalCargoCarrier carrier, float dt)
+    private SurvivalConvoyTuning NextConvoyTuning(CargoRoute route) =>
+        _publishedWarships?.Get(route.Kind) ?? route.LegacyTuning;
+
+    private bool CanDispatch(CargoRoute route) => route.Live != null || NextConvoyTuning(route).Enabled;
+
+    private void RefreshPublishedWarships()
     {
-        Vector3 center = SurvivalProtocol.SectorCenter + Vector3.Up * 65f;
-        float radius = SurvivalMapLayout.CarrierOrbit;
-        if (_mapEvent is { } raid)
+        if (!_readPublishedWarships)
+        {
+            _awaitingInitialWarships = false;
+            return;
+        }
+        if (_warshipRequest is { IsCompleted: true } request)
+        {
+            _warshipRequest = null;
+            _awaitingInitialWarships = false;
+            if (request.IsCompletedSuccessfully && request.Result is { } balance && balance.Version != _publishedWarships?.Version)
+            {
+                _publishedWarships = balance;
+                GD.Print($"[SURVIVAL WARSHIPS] v{balance.Version} ready for subsequent spawns.");
+            }
+        }
+        if (_warshipRequest != null || _clock < _nextWarshipCheck) return;
+        _nextWarshipCheck = _clock + 5;
+        _warshipRequest = BackendEconomyClient.FetchPublishedWarshipsAsync();
+    }
+
+    private void SpawnShip(CargoRoute route)
+    {
+        if (route.Body == null)
+        {
+            route.Body = new SurvivalCargoCarrier { Name = $"SurvivalConvoy{route.Kind}", Kind = route.Kind };
+            _combat.GetParent().AddChild(route.Body);
+        }
+        var carrier = route.Body;
+        MoveShip(route, carrier, 0);
+        _combat.RegisterActor(carrier);
+        var state = carrier.CombatState;
+        state.AllowAutoRespawn = false;
+        state.InvulnerableTimer = 0;
+        state.MaxHealth = state.Health = route.Tuning.Health;
+        state.MaxShield = state.Shield = route.Tuning.Shield;
+        carrier.CollisionLayer = 4;
+    }
+
+    private void MoveShip(CargoRoute route, SurvivalCargoCarrier carrier, float dt)
+    {
+        var home = SurvivalMapLayout.PatrolCenter(route.Kind);
+        Vector3 center = new(home.X, SurvivalProtocol.SectorCenter.Y + 65f + (int)route.Kind * 210f, home.Z);
+        float radius = route.Tuning.PatrolRadius;
+        if (_mapEvent is { } raid && raid.Convoy == route.Kind)
         {
             center = new Vector3(raid.Focus.X, center.Y, raid.Focus.Z);
             radius = SurvivalMapLayout.EventOrbit;
         }
-        float speed = _tuning.SupplySpeed;
+        float speed = route.Tuning.Speed;
         if (dt == 0)
         {
-            carrier.GlobalPosition = center + new Vector3(Mathf.Cos(_shipAngle), 0, Mathf.Sin(_shipAngle)) * radius;
-            carrier.Velocity = new Vector3(-Mathf.Sin(_shipAngle), 0, Mathf.Cos(_shipAngle)) * speed;
+            float angle = (float)_random.NextDouble() * Mathf.Tau;
+            carrier.GlobalPosition = center + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * radius;
+            carrier.Velocity = new Vector3(-Mathf.Sin(angle), 0, Mathf.Cos(angle)) * speed;
         }
         else
         {
@@ -320,8 +417,7 @@ internal sealed class SurvivalEcosystem : IDisposable
             carrier.Velocity = new Vector3(Mathf.Cos(heading), 0, Mathf.Sin(heading)) * speed;
             carrier.GlobalPosition += carrier.Velocity * dt;
         }
-        if (carrier.Velocity.LengthSquared() > .01f)
-            carrier.GlobalBasis = Basis.LookingAt(carrier.Velocity.Normalized());
+        carrier.GlobalBasis = Basis.LookingAt(carrier.Velocity.Normalized());
     }
 
     private void RefreshMapEvent()
@@ -331,7 +427,7 @@ internal sealed class SurvivalEcosystem : IDisposable
         var order = _map.Order;
         DateTimeOffset now = DateTimeOffset.UtcNow;
         var desired = order?.Event;
-        if (desired?.EndsAtUtc <= now) desired = null;
+        if (desired != null && (desired.EndsAtUtc <= now || !CanDispatch(_routes[(int)desired.Convoy]))) desired = null;
         if (_mapEvent?.Id != desired?.Id) _scouts.SetEvent(desired);
         _mapEvent = desired;
         _appliedRevision = order?.Revision;
@@ -357,8 +453,15 @@ internal sealed class SurvivalEcosystem : IDisposable
         var density = new SurvivalMapDensity[cells.Count];
         int index = 0;
         foreach (var cell in cells) density[index++] = new(cell.Key, cell.Value);
-        SurvivalMapPoint? carrier = LiveCarrier is { } live ? new(live.GlobalPosition.X, live.GlobalPosition.Z) : null;
-        _map.Publish(new(DateTimeOffset.UtcNow, _appliedRevision, _mapEvent, carrier, _scouts.MapFlocks(), density, connected));
+        var convoys = new SurvivalMapConvoy[_routes.Length];
+        for (int i = 0; i < convoys.Length; i++)
+        {
+            var route = _routes[i];
+            SurvivalMapPoint? position = route.Live is { } live ? new(live.GlobalPosition.X, live.GlobalPosition.Z) : null;
+            convoys[i] = new(route.Kind, CanDispatch(route), position, route.Tuning.Speed, route.Tuning.PatrolRadius);
+        }
+        _map.Publish(new(DateTimeOffset.UtcNow, _appliedRevision, _mapEvent, convoys[0].Position, _scouts.MapFlocks(),
+            density, connected, convoys, SurvivalMapLayout.CurrentVersion, _bots.Status(), _bots.Revision));
     }
 
     private int DropValue(Pilot pilot) =>
@@ -368,10 +471,10 @@ internal sealed class SurvivalEcosystem : IDisposable
     {
         int count = Math.Min(maxClusters, energy);
         if (count == 0) return;
-        Vector2 offset = new(center.X - SurvivalProtocol.SectorCenter.X, center.Z - SurvivalProtocol.SectorCenter.Z);
+        Vector2 offset = new Vector2(center.X, center.Z) - SurvivalProtocol.PlayCenter;
         offset = offset.LimitLength(SurvivalProtocol.SectorRadius - 180f);
-        center.X = SurvivalProtocol.SectorCenter.X + offset.X;
-        center.Z = SurvivalProtocol.SectorCenter.Z + offset.Y;
+        center.X = SurvivalProtocol.PlayCenter.X + offset.X;
+        center.Z = SurvivalProtocol.PlayCenter.Y + offset.Y;
         center.Y = Mathf.Max(SurvivalProtocol.SectorCenter.Y - 150f, center.Y);
         for (int n = 0; n < count; n++)
         {

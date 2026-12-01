@@ -258,11 +258,11 @@ internal sealed partial class MatchSession : IDisposable
     {
         if (_survival != null)
         {
-            _slots = Enumerable.Range(0, MaxHumanSlots + CarrierDefinition.BayCount)
+            _slots = Enumerable.Range(0, MaxHumanSlots + SurvivalProtocol.ConvoyCount * SurvivalTuning.MaxEscortsPerConvoy)
                 .Select(i => new RoomSlot
                 {
                     SlotIndex = i,
-                    TeamId = i < MaxHumanSlots ? i + 1 : SurvivalProtocol.CarrierTeamId,
+                    TeamId = i < MaxHumanSlots ? i + 1 : SurvivalProtocol.ConvoyTeam((SurvivalConvoyKind)((i - MaxHumanSlots) / SurvivalTuning.MaxEscortsPerConvoy)),
                     IsDedicatedBotSlot = i >= MaxHumanSlots
                 }).ToArray();
             return;
@@ -342,28 +342,29 @@ internal sealed partial class MatchSession : IDisposable
     }
 
     private void OnGunShotFired(int shooterId, Vector3 pos, Vector3 vel) =>
-        BroadcastReliable(NetProtocol.WriteGunShotEvent(shooterId, pos, vel));
+        SendCombatEvent(NetProtocol.WriteGunShotEvent(shooterId, pos, vel), pos, shooterId);
 
     private void OnDamageApplied(DamageEvent ev)
     {
         NoteCarrierAttack(ev);
         _survival?.NoteScoutAttack(ev);
+        _survival?.NoteBotAttack(ev);
         if (ev.Weapon != WeaponKind.Laser || ev.ShieldJustBroke || ev.VictimDestroyed || _serverTick % 6u == 0u)
-            BroadcastReliable(NetProtocol.WriteDamageEvent(ev));
+            SendCombatEvent(NetProtocol.WriteDamageEvent(ev), ev.HitPoint, ev.AttackerId, ev.VictimId);
         if (ev.VictimDestroyed) RecordRoomElimination(ev.VictimId, ev.AttackerId, "do va chạm");
     }
 
     private void OnActorExploded(int actorId, Vector3 pos)
     {
         _survival?.OnDestroyed(actorId, pos);
-        BroadcastReliable(NetProtocol.WriteExplosionEvent(actorId, pos));
+        SendCombatEvent(NetProtocol.WriteExplosionEvent(actorId, pos), pos, actorId);
     }
 
     private void OnMissileLaunched(int ownerId, Vector3 position) =>
-        BroadcastReliable(NetProtocol.WriteMissileLaunchedEvent(ownerId, position));
+        SendCombatEvent(NetProtocol.WriteMissileLaunchedEvent(ownerId, position), position, ownerId);
 
     private void OnMissileDetonated(Vector3 pos, bool hitActor) =>
-        BroadcastReliable(NetProtocol.WriteMissileDetonatedEvent(pos, hitActor));
+        SendCombatEvent(NetProtocol.WriteMissileDetonatedEvent(pos, hitActor), pos);
 
     private void OnMatchEnded(MatchOutcome outcome)
     {
@@ -1241,6 +1242,7 @@ internal sealed partial class MatchSession : IDisposable
         byte[] cfgSync = WriteMatchConfigForSlots();
         peer.Send(0, cfgSync, (int)ENetPacketPeer.FlagReliable);
         TrackOutbound(cfgSync.Length);
+        _survival?.UpdateShipSnapshots(_dockedEscortMasks);
         SendSurvivalWorld(peer, slot, reliable: true);
         SendCurrentHotspot(peer);
 
@@ -1256,7 +1258,7 @@ internal sealed partial class MatchSession : IDisposable
 
     private void BroadcastRoster()
     {
-        BroadcastReliable(NetProtocol.WriteRoster(BuildRosterArray()));
+        BroadcastReliable(NetProtocol.WriteRoster(BuildRosterArray(), survival: _survival != null));
         BroadcastReliable(WriteMatchConfigForSlots());
         if (_survival != null) return; // Survival aircraft classes are fully defined by the slot configuration.
 
@@ -1387,13 +1389,31 @@ internal sealed partial class MatchSession : IDisposable
         TrackOutbound((long)payload.Length * _network.PlayerCount);
     }
 
+    private void SendCombatEvent(byte[] payload, Vector3 position, int sourceId = -1, int targetId = -1)
+    {
+        if (_survival == null)
+        {
+            BroadcastReliable(payload);
+            return;
+        }
+        const float rangeSquared = SurvivalProtocol.CombatInterestRadius * SurvivalProtocol.CombatInterestRadius;
+        foreach (var (peer, slotIndex) in _network.Routes)
+        {
+            if (_slots[slotIndex].HumanAircraft is not { } pilot) continue;
+            if (pilot.ActorId != sourceId && pilot.ActorId != targetId &&
+                pilot.CombatPosition.DistanceSquaredTo(position) > rangeSquared) continue;
+            peer.Send(0, payload, (int)ENetPacketPeer.FlagReliable);
+            TrackOutbound(payload.Length);
+        }
+    }
+
     private void BroadcastWorldSnapshots()
     {
         if (!_network.IsBound || _network.PlayerCount == 0) return;
 
         WorldSnapshotPacket fullSnap = BuildWorldSnapshot();
 
-        if (!EnableDistantEntityThrottle || SessionMode != ServerSessionMode.EndlessAirspace)
+        if (_survival == null && (!EnableDistantEntityThrottle || SessionMode != ServerSessionMode.EndlessAirspace))
         {
             byte[] bytes = NetProtocol.WriteSnapshot(fullSnap, survival: _survival != null);
             _network.Broadcast(1, bytes, ENetPacketPeer.FlagUnsequenced, admittedOnly: _elimination != null || _survival != null);
@@ -1403,7 +1423,8 @@ internal sealed partial class MatchSession : IDisposable
 
         // Distant-Entity Throttling: local + near actors (<= DistantEntityRangeMeters) at 30 Hz, far actors at 10 Hz (every 3rd snapshot)
         bool includeDistantThisSnap = (_snapshotSeq % 3) == 0;
-        float rangeSq = DistantEntityRangeMeters * DistantEntityRangeMeters;
+        float range = _survival != null ? SurvivalProtocol.CombatInterestRadius : DistantEntityRangeMeters;
+        float rangeSq = range * range;
 
         WorldSnapshotPacket peerSnap = new()
         {
@@ -1413,7 +1434,7 @@ internal sealed partial class MatchSession : IDisposable
             RedScore = fullSnap.RedScore,
             Outcome = fullSnap.Outcome,
             Zones = fullSnap.Zones,
-            Missiles = fullSnap.Missiles,
+            Missiles = _survival == null ? fullSnap.Missiles : new(16),
             RocketCatalogVersion = fullSnap.RocketCatalogVersion
         };
 
@@ -1422,6 +1443,13 @@ internal sealed partial class MatchSession : IDisposable
             ENetPacketPeer peer = kv.Key;
             RoomSlot ownerSlot = _slots[kv.Value];
             Vector3 refPos = ownerSlot.HumanAircraft?.GlobalPosition ?? Vector3.Zero;
+
+            if (_survival != null)
+            {
+                peerSnap.Missiles.Clear();
+                foreach (var missile in fullSnap.Missiles)
+                    if (missile.Position.DistanceSquaredTo(refPos) <= rangeSq) peerSnap.Missiles.Add(missile);
+            }
 
             peerSnap.Actors.Clear();
             foreach (ActorNetState a in fullSnap.Actors)
@@ -1444,8 +1472,9 @@ internal sealed partial class MatchSession : IDisposable
                     peerSnap.Lasers.Add(beam);
             }
 
-            byte[] bytes = NetProtocol.WriteSnapshot(peerSnap);
-            peer.Send(1, bytes, (int)ENetPacketPeer.FlagUnsequenced);
+            byte[] bytes = NetProtocol.WriteSnapshot(peerSnap, survival: _survival != null);
+            var flags = _survival != null && bytes.Length > 1100 ? ENetPacketPeer.FlagUnreliableFragment : ENetPacketPeer.FlagUnsequenced;
+            peer.Send(1, bytes, (int)flags);
             TrackOutbound(bytes.Length, snapshotPackets: 1);
         }
         _network.Flush();
@@ -1517,7 +1546,7 @@ internal sealed partial class MatchSession : IDisposable
 
         GD.Print(
             $"[SERVER METRICS {label}] mode={SessionMode} throttle={EnableDistantEntityThrottle} " +
-            $"humans={_network.PlayerCount} (avg={avgHumans:F1}, peak={_peakHumans}) bots={_activeBots.Count} | " +
+            $"humans={_network.PlayerCount} (avg={avgHumans:F1}, peak={_peakHumans}) bots={_activeBots.Count + (_survival?.ActiveBotCount ?? 0)} | " +
             $"tick_avg={avgMs:F3}ms tick_p95={p95Ms:F3}ms tick_max={maxMs:F3}ms | " +
             $"out_per_client={perClientKbps:F2}KB/s total_out={totalKbps:F2}KB/s avg_pkt={avgSnapBytes:F0}B | " +
             $"static_mem={staticMemMb:F1}MB");
@@ -1555,7 +1584,10 @@ internal sealed partial class MatchSession : IDisposable
                 s.ActorId,
                 occupied,
                 s.HasBot && !s.HasHuman,
-                s.Callsign);
+                s.Callsign,
+                _survival != null && s.IsDedicatedBotSlot
+                    ? _survival.Escort((i - MaxHumanSlots) / SurvivalTuning.MaxEscortsPerConvoy).Model
+                    : SurvivalEscortModel.DeckFighter);
         }
         return arr;
     }

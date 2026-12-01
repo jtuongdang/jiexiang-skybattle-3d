@@ -1,3 +1,5 @@
+import type { WarshipBalance } from './tabs/WarshipBalanceEditor';
+
 export interface AdminUser {
   username: string;
   role: string;
@@ -204,6 +206,7 @@ export interface StatsVersionFull {
     publishedAtUtc: string | null;
   };
   items: AircraftSimulationStats[];
+  warships?: WarshipBalance | null;
 }
 
 export interface LeaderboardEntry {

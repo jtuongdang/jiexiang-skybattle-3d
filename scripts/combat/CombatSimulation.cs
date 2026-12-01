@@ -320,7 +320,7 @@ public partial class CombatSimulation : Node
         }
     }
 
-    public bool TryFireGun(int actorId, float aimDispersionDeg = 0.0f)
+    public bool TryFireGun(int actorId, float aimDispersionDeg = 0.0f, float? maxRangeOverride = null)
     {
         if (!WeaponsEnabled || !_actors.TryGetValue(actorId, out ICombatActor? shooter) || CanUseLaser(shooter))
         {
@@ -362,7 +362,7 @@ public partial class CombatSimulation : Node
             Position = muzzlePos,
             PreviousPosition = muzzlePos,
             Velocity = bulletVel,
-            MaxRange = Config.GunMaxRange,
+            MaxRange = maxRangeOverride ?? Config.GunMaxRange,
             Damage = st.GunDamage * (st.Titanclaw?.Timers.Crown > 0f ? TitanclawDefinition.CrownGunMultiplier : 1f)
         };
 
@@ -421,7 +421,7 @@ public partial class CombatSimulation : Node
         return best;
     }
 
-    public bool TryFireMissile(int actorId)
+    public bool TryFireMissile(int actorId, float? damageOverride = null)
     {
         if (!WeaponsEnabled || !_actors.TryGetValue(actorId, out ICombatActor? shooter))
         {
@@ -465,7 +465,7 @@ public partial class CombatSimulation : Node
             Direction = forward,
             Speed = Mathf.Max(Config.MissileSpeed, shooter.CombatVelocity.Length() + 140.0f),
             TurnRateRad = Mathf.DegToRad(Config.MissileTurnRateDegrees),
-            Damage = st.AircraftClass == AircraftClassId.Colossus ? 2200 : Config.MissileDamage,
+            Damage = damageOverride ?? (st.AircraftClass == AircraftClassId.Colossus ? 2200 : Config.MissileDamage),
             ProximityRadius = Config.MissileProximityRadius,
             MaxLifetime = st.AircraftClass == AircraftClassId.Colossus ? 30 : Config.MissileMaxLifetime
         };
@@ -679,7 +679,8 @@ public partial class CombatSimulation : Node
                 st.Shield = Mathf.Min(st.MaxShield, st.Shield + Config.ShieldRegenPerSecond * dt);
             }
 
-            if (actor is SurvivalScoutDrone) continue;
+            if (actor is SurvivalScoutDrone or SurvivalCargoCarrier) continue;
+            if (actor is BotAircraft { SurvivalPilot: not null, RestrictedLockTargetId: -1 }) continue;
 
             // Target Lock-on evaluation: pick best enemy inside forward lock cone & range (respects Phantom V Radar Stealth!)
             Vector3 forward = (-actor.CombatBasis.Z).Normalized();
@@ -999,6 +1000,11 @@ public partial class CombatSimulation : Node
         Vector3 origin = inverse * (from - carrier.CombatPosition);
         Vector3 direction = inverse * (to - from);
         Vector3 minimum = new(-74, -20, -320), maximum = new(95, 120, 320);
+        if (carrier is SurvivalCargoCarrier { Kind: SurvivalConvoyKind.TitanFreighter })
+        {
+            maximum = SurvivalCargoCarrier.TitanHull * .5f;
+            minimum = -maximum;
+        }
         float near = 0, far = 1;
         for (int axis = 0; axis < 3; axis++)
         {

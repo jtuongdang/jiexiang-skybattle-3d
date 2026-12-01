@@ -5,6 +5,7 @@ using System.Text.Json;
 using SkyBattle3D.Api.Models;
 using SkyBattle3D.Combat;
 using SkyBattle3D.Api.Services;
+using SkyBattle3D.Network;
 
 namespace SkyBattle3D.Api.Data;
 
@@ -1183,6 +1184,23 @@ public sealed partial class GameRepository
         return (await GetStatsVersionInternalAsync(conn, null, ver, ct))!;
     }
 
+    public async Task<PublishedWarshipConvoys> GetPublishedWarshipsAsync(CancellationToken ct = default)
+    {
+        await using DbConnection conn = await _db.OpenConnectionAsync(ct);
+        await using DbCommand cmd = conn.CreateCommand();
+        cmd.CommandText = $@"
+            SELECT v.VersionNumber, v.WarshipBalanceJson, a.MaxHealth, a.MaxShield, a.MaxThrottleSpeed
+            FROM {_db.T("aircraft_stats_versions")} v
+            LEFT JOIN {_db.T("aircraft_stats_items")} a ON a.VersionNumber = v.VersionNumber AND a.AircraftCode = 'cvn01_colossus'
+            WHERE v.IsActivePublished = 1;";
+        await using DbDataReader reader = await cmd.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) return new(1, null, null);
+        int version = reader.GetInt32(0);
+        var warships = ReadWarshipBalance(reader, 1);
+        return warships == null || reader.IsDBNull(2) ? new(version, null, null) : warships.Resolve(version,
+            new(Convert.ToSingle(reader.GetValue(2)), Convert.ToSingle(reader.GetValue(3)), Convert.ToSingle(reader.GetValue(4))));
+    }
+
     public async Task<StatsVersionFullDto?> GetStatsVersionAsync(int version, CancellationToken ct = default)
     {
         await using DbConnection conn = await _db.OpenConnectionAsync(ct);
@@ -1192,17 +1210,17 @@ public sealed partial class GameRepository
     public async Task<IReadOnlyList<StatsVersionFullDto>> GetAllStatsVersionsAsync(CancellationToken ct = default)
     {
         await using DbConnection conn = await _db.OpenConnectionAsync(ct);
-        var headers = new List<StatsVersionHeaderDto>();
+        var headers = new List<(StatsVersionHeaderDto Header, WarshipBalance? Warships)>();
         await using (DbCommand cmd = conn.CreateCommand())
         {
             cmd.CommandText = $@"
-                SELECT VersionNumber, Status, IsActivePublished, Title, Notes, CreatedBy, CreatedAtUtc, PublishedBy, PublishedAtUtc
+                SELECT VersionNumber, Status, IsActivePublished, Title, Notes, CreatedBy, CreatedAtUtc, PublishedBy, PublishedAtUtc, WarshipBalanceJson
                 FROM {_db.T("aircraft_stats_versions")}
                 ORDER BY VersionNumber DESC;";
             await using DbDataReader r = await cmd.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct))
             {
-                headers.Add(new StatsVersionHeaderDto(
+                var header = new StatsVersionHeaderDto(
                     r.GetInt32(0),
                     r.GetString(1),
                     Convert.ToInt32(r.GetValue(2)) != 0,
@@ -1211,16 +1229,17 @@ public sealed partial class GameRepository
                     r.GetString(5),
                     r.GetString(6),
                     r.IsDBNull(7) ? null : r.GetString(7),
-                    r.IsDBNull(8) ? null : r.GetString(8)));
+                    r.IsDBNull(8) ? null : r.GetString(8));
+                headers.Add((header, ReadWarshipBalance(r, 9)));
             }
         }
 
         var result = new List<StatsVersionFullDto>(headers.Count);
-        foreach (var h in headers)
+        foreach (var (h, warships) in headers)
         {
             var items = await ReadStatsItemsInternalAsync(conn, null, h.VersionNumber, ct,
                 applySharedProfile: h.IsActivePublished || h.Status == "Draft");
-            result.Add(new StatsVersionFullDto(h, items));
+            result.Add(new StatsVersionFullDto(h, items, warships));
         }
         return result;
     }
@@ -1261,12 +1280,31 @@ public sealed partial class GameRepository
             if (obj != null && obj != DBNull.Value) draftVer = Convert.ToInt32(obj);
         }
 
+        int sourceVersion = draftVer != 0 ? draftVer : await GetActivePublishedVersionNumberInternalAsync(conn, tx, ct);
+        var warships = req.UseLegacyWarships ? null : req.Warships;
+        if (warships == null && !req.UseLegacyWarships)
+        {
+            await using DbCommand readWarships = conn.CreateCommand();
+            readWarships.Transaction = tx;
+            readWarships.CommandText = $"SELECT WarshipBalanceJson FROM {_db.T("aircraft_stats_versions")} WHERE VersionNumber = @ver;";
+            P(readWarships, "@ver", sourceVersion);
+            if (await readWarships.ExecuteScalarAsync(ct) is string json)
+                warships = JsonSerializer.Deserialize<WarshipBalance>(json, SurvivalTuning.JsonOptions);
+        }
+        if (warships != null)
+        {
+            var carrier = draftItems.Find(item => item.AircraftCode == "cvn01_colossus" && item.ClassId == 15);
+            if (carrier == null) return (false, "Bản nháp thiếu bộ thông số gốc của CVN-01 Colossus.", null);
+            if (warships.Validate(new(carrier.MaxHealth, carrier.MaxShield, carrier.MaxThrottleSpeed)) is { } error)
+                return (false, error, null);
+        }
+        object warshipJson = warships == null ? DBNull.Value : JsonSerializer.Serialize(warships, SurvivalTuning.JsonOptions);
+
         // An older admin client may save a draft without the laser fields.
         var savedLaser = new Dictionary<string, AircraftLaserStatsDto>();
         var savedHeavy = new Dictionary<string, HeavyAircraftTuning>();
         if (draftItems.Any(item => item.Laser == null || item.Heavy == null))
         {
-            int sourceVersion = draftVer != 0 ? draftVer : await GetActivePublishedVersionNumberInternalAsync(conn, tx, ct);
             foreach (var item in await ReadStatsItemsInternalAsync(conn, tx, sourceVersion, ct))
             {
                 if (item.Laser != null) savedLaser[item.AircraftCode] = item.Laser;
@@ -1287,15 +1325,16 @@ public sealed partial class GameRepository
             insVer.Transaction = tx;
             insVer.CommandText = $@"
                 INSERT INTO {_db.T("aircraft_stats_versions")} (
-                    VersionNumber, Status, IsActivePublished, Title, Notes, CreatedBy, CreatedAtUtc
+                    VersionNumber, Status, IsActivePublished, Title, Notes, CreatedBy, CreatedAtUtc, WarshipBalanceJson
                 ) VALUES (
-                    @ver, 'Draft', 0, @title, @notes, @by, @now
+                    @ver, 'Draft', 0, @title, @notes, @by, @now, @warships
                 );";
             P(insVer, "@ver", draftVer);
             P(insVer, "@title", title);
             P(insVer, "@notes", notes);
             P(insVer, "@by", adminUser);
             P(insVer, "@now", nowUtc);
+            P(insVer, "@warships", warshipJson);
             await insVer.ExecuteNonQueryAsync(ct);
         }
         else
@@ -1305,12 +1344,13 @@ public sealed partial class GameRepository
                 updVer.Transaction = tx;
                 updVer.CommandText = $@"
                     UPDATE {_db.T("aircraft_stats_versions")}
-                    SET Title = @title, Notes = @notes, CreatedBy = @by, CreatedAtUtc = @now
+                    SET Title = @title, Notes = @notes, CreatedBy = @by, CreatedAtUtc = @now, WarshipBalanceJson = @warships
                     WHERE VersionNumber = @ver;";
                 P(updVer, "@title", title);
                 P(updVer, "@notes", notes);
                 P(updVer, "@by", adminUser);
                 P(updVer, "@now", nowUtc);
+                P(updVer, "@warships", warshipJson);
                 P(updVer, "@ver", draftVer);
                 await updVer.ExecuteNonQueryAsync(ct);
             }
@@ -1653,6 +1693,9 @@ public sealed partial class GameRepository
         return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct));
     }
 
+    private static WarshipBalance? ReadWarshipBalance(DbDataReader reader, int index) => reader.IsDBNull(index) ? null :
+        JsonSerializer.Deserialize<WarshipBalance>(reader.GetString(index), SurvivalTuning.JsonOptions);
+
     private async Task<StatsVersionFullDto?> GetStatsVersionInternalAsync(
         DbConnection conn,
         DbTransaction? tx,
@@ -1660,11 +1703,12 @@ public sealed partial class GameRepository
         CancellationToken ct)
     {
         StatsVersionHeaderDto? header = null;
+        WarshipBalance? warships = null;
         await using (DbCommand cmd = conn.CreateCommand())
         {
             cmd.Transaction = tx;
             cmd.CommandText = $@"
-                SELECT VersionNumber, Status, IsActivePublished, Title, Notes, CreatedBy, CreatedAtUtc, PublishedBy, PublishedAtUtc
+                SELECT VersionNumber, Status, IsActivePublished, Title, Notes, CreatedBy, CreatedAtUtc, PublishedBy, PublishedAtUtc, WarshipBalanceJson
                 FROM {_db.T("aircraft_stats_versions")}
                 WHERE VersionNumber = @ver;";
             P(cmd, "@ver", versionNumber);
@@ -1681,12 +1725,13 @@ public sealed partial class GameRepository
                     r.GetString(6),
                     r.IsDBNull(7) ? null : r.GetString(7),
                     r.IsDBNull(8) ? null : r.GetString(8));
+                warships = ReadWarshipBalance(r, 9);
             }
         }
         if (header == null) return null;
         var items = await ReadStatsItemsInternalAsync(conn, tx, versionNumber, ct,
             applySharedProfile: header.IsActivePublished || header.Status == "Draft");
-        return new StatsVersionFullDto(header, items);
+        return new StatsVersionFullDto(header, items, warships);
     }
 
     private async Task<IReadOnlyList<AircraftCatalogRow>> ReadCatalogInternalAsync(

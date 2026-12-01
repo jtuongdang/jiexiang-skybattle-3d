@@ -265,14 +265,17 @@ internal sealed partial class WorldNavigationView : Control
         if (SurvivalWorld is { } survival)
         {
             DrawSurvivalBoundary(frame);
-            if (survival.Ship is { } ship)
-                DrawSurvivalMarker(font, frame, ship.Position, new Color("ffb45f"), "Colossus");
+            if (Expanded)
+                foreach (var zone in SurvivalMapLayout.DispatchZones)
+                    DrawSurvivalMarker(font, frame, new Vector3(zone.Center.X, 0, zone.Center.Z), Cyan, zone.Name);
+            foreach (var ship in survival.Ships)
+                DrawSurvivalMarker(font, frame, ship.Position, new Color("ffb45f"), SurvivalNpcModels.ConvoyName(ship.Kind));
             foreach (var bounty in survival.Bounties)
                 DrawSurvivalMarker(font, frame, bounty.Sector, new Color("ff767e"), $"Tier {bounty.Tier} bounty");
         }
         if (SurvivalScouts is { } scouts)
             foreach (var flock in scouts.Flocks)
-                DrawSurvivalMarker(font, frame, flock.Center, new Color("ffd477"), $"Scout drones ({flock.Alive})");
+                DrawSurvivalMarker(font, frame, flock.Center, new Color("ffd477"), $"{SurvivalNpcModels.DroneName(flock.Kind)} ({flock.Alive})");
         if (SurvivalHotspot is { } hotspot)
             DrawSurvivalMarker(font, frame, hotspot.Position, new Color("ff8062"), "Convoy hotspot");
 
@@ -297,8 +300,7 @@ internal sealed partial class WorldNavigationView : Control
 
     private void DrawSurvivalBoundary(Rect2 frame)
     {
-        Vector3 center = SurvivalProtocol.SectorCenter;
-        Vector2 center2 = new(center.X, center.Z);
+        Vector2 center2 = SurvivalProtocol.PlayCenter;
         Vector2 previous = WorldToScreen(center2 + Vector2.Right * SurvivalProtocol.SectorRadius);
         for (int step = 1; step <= 64; step++)
         {

@@ -183,6 +183,28 @@ try
         awarded.Rewards.Single().NewBalance != repeated.Rewards.Single().NewBalance)
         throw new Exception("Replaying the saved result awarded coins twice.");
     Console.WriteLine("MATCH RESULT QA PASS — retries survive restart and rewards are applied once");
+
+    var originalVersion = await repo.GetActivePublishedConfigAsync();
+    var carrierItems = originalVersion.Items.Select(item => item.AircraftCode == "cvn01_colossus"
+        ? item with { MaxHealth = 50000 } : item).ToArray();
+    var escort = new SurvivalEscortTuning { Count = 2, Model = SurvivalEscortModel.DroneC };
+    var cvn = new WarshipSurvivalProfile(new(.04f), new(0f), new(), true, 120, 20, 95, 2400, escort);
+    var titan = new WarshipSurvivalProfile(new(), new(), new(), true, 180, 55, 125, 3300, escort);
+    var warships = new WarshipBalance(new(2600, 450, 62), cvn, titan);
+    var invalid = await repo.SaveDraftVersionAsync(new("Invalid", "", carrierItems,
+        warships with { ColossusSurvival = cvn with { Health = new() } }), "qa");
+    var draft = await repo.SaveDraftVersionAsync(new("Warships", "", carrierItems, warships), "qa");
+    var oldAdminSave = await repo.SaveDraftVersionAsync(new("Older Admin", "", carrierItems), "qa");
+    if (invalid.Ok || !draft.Ok || oldAdminSave.Draft?.Warships != warships || (await repo.GetPublishedWarshipsAsync()).Colossus != null)
+        throw new Exception("Warship validation, legacy Admin save, or draft isolation failed.");
+    await repo.PublishVersionAsync(draft.Draft!.Header.VersionNumber, "qa");
+    var resolved = await repo.GetPublishedWarshipsAsync();
+    if (resolved.Colossus?.Health != 2000 || resolved.TitanFreighter?.Escort.Model != SurvivalEscortModel.DroneC)
+        throw new Exception("Publication did not resolve the inherited hull and separate escort profile.");
+    await repo.PublishVersionAsync(originalVersion.Header.VersionNumber, "qa");
+    if ((await repo.GetPublishedWarshipsAsync()).Colossus != null)
+        throw new Exception("Rollback did not restore the legacy Survival fallback.");
+    Console.WriteLine("WARSHIP QA PASS — validation, draft isolation, inherited stats, and rollback");
 }
 finally { try { Directory.Delete(scratch,true); } catch(IOException){} }
 

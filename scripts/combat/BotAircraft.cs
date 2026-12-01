@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Godot;
 using SkyBattle3D.Domination;
 using SkyBattle3D.Flight;
+using SkyBattle3D.Network;
 
 namespace SkyBattle3D.Combat;
 
@@ -28,6 +29,7 @@ public partial class BotAircraft : CharacterBody3D, ICombatActor
     [Export] public AircraftClassId BotClassId { get; set; } = AircraftClassId.FalconX;
     [Export] public bool AllowAutoRespawnOnDeath { get; set; } = true;
     internal int? RestrictedLockTargetId { get; set; }
+    internal SurvivalBotLayer? SurvivalPilot { get; private set; }
     [Export(PropertyHint.Range, "0.2,1.0,0.05")] public float BeginnerTurnCap { get; set; } = 0.60f;
     [Export(PropertyHint.Range, "0.2,0.95,0.05")] public float CruiseThrottleCap { get; set; } = 0.56f;
     [Export(PropertyHint.Range, "0.5,6.0,0.25")] public float AimDispersionDegrees { get; set; } = 3.5f;
@@ -129,6 +131,45 @@ public partial class BotAircraft : CharacterBody3D, ICombatActor
         Velocity = Flight.Velocity;
     }
 
+    internal void ConfigureSurvivalPilot(SurvivalBotLayer profile)
+    {
+        SurvivalPilot = profile;
+        RestrictedLockTargetId = -1;
+        var classId = profile.Ability switch
+        {
+            SurvivalBotAbility.Boost => AircraftClassId.ViperR,
+            SurvivalBotAbility.Stealth => AircraftClassId.PhantomV,
+            SurvivalBotAbility.Barrage => AircraftClassId.TitanG,
+            _ => AircraftClassId.FalconX
+        };
+        var spec = AircraftCatalog.Get(classId) with
+        {
+            MaxHealth = profile.EffectiveHealth, MaxShield = profile.EffectiveShield, GunDamage = profile.EffectiveDamage,
+            GunFireInterval = profile.FireInterval, MaxMissileCharges = profile.Missiles,
+            MaxThrottleSpeed = profile.Speed, BoostMaxSpeed = profile.Speed * 1.4f,
+            PitchSpeedDeg = 76f + profile.Skill * 5f, YawSpeedDeg = 45f + profile.Skill * 4f
+        };
+        AimDispersionDegrees = 3.6f - .52f * profile.Skill;
+        BeginnerTurnCap = .55f + .08f * profile.Skill;
+        Config = spec.BuildFlightConfig();
+        Flight.Reset(Config, GlobalBasis, GlobalPosition.Y);
+        Flight.Throttle = CruiseThrottleCap;
+        CombatState.ApplyAircraftSpec(spec, _combatSim?.Config.SpawnInvulnerabilitySeconds ?? 0f);
+        _lastKnownHealth = CombatState.Health + CombatState.Shield;
+        _missileFireCooldown = 3f + (TeamSlotIndex % 4) * .75f;
+    }
+
+    internal void SetSurvivalOpponent(ICombatActor? opponent)
+    {
+        if (!ReferenceEquals(_currentEnemy, opponent))
+        {
+            CombatState.CandidateTargetId = -1;
+            CombatState.LockProgress01 = 0f;
+        }
+        _currentEnemy = opponent;
+        RestrictedLockTargetId = opponent?.ActorId ?? -1;
+    }
+
     public override void _PhysicsProcess(double delta)
     {
         if (!CombatState.IsAlive)
@@ -156,7 +197,7 @@ public partial class BotAircraft : CharacterBody3D, ICombatActor
             _currentEnemy = null;
         }
 
-        RefreshNearestEnemyTarget();
+        if (SurvivalPilot == null) RefreshNearestEnemyTarget();
         UpdateTacticalStateMachine(dt);
 
         Vector3 desiredPoint = ComputeDesiredSteerPoint(dt);
@@ -377,11 +418,13 @@ public partial class BotAircraft : CharacterBody3D, ICombatActor
 
         // In Domination, prioritize reaching/capturing the objective before chasing distant enemies!
         float maxChaseFromZone = _domSim != null && _domSim.IsMatchActive ? 520.0f : 1350.0f;
+        if (SurvivalPilot is { } survival) maxChaseFromZone = survival.EngagementRadius;
 
         switch (TacticalState)
         {
             case BotTacticalState.Patrol:
-                if (distToEnemy < 680.0f && distFromObjective < maxChaseFromZone && _stateTimer > 1.5f)
+                if (distToEnemy < (SurvivalPilot != null ? 1100f : 680f) && distFromObjective < maxChaseFromZone &&
+                    _stateTimer > (SurvivalPilot is { } pilot ? 1.5f - .2f * pilot.Skill : 1.5f))
                 {
                     TacticalState = BotTacticalState.Engage;
                     _stateTimer = 0.0f;
@@ -389,7 +432,8 @@ public partial class BotAircraft : CharacterBody3D, ICombatActor
                 break;
 
             case BotTacticalState.Engage:
-                if (distToEnemy < 140.0f || _stateTimer > 6.5f || (recentlyDamaged && _stateTimer > 2.2f))
+                if (distToEnemy < 140.0f || _stateTimer > 6.5f || (recentlyDamaged && _stateTimer > 2.2f) ||
+                    (SurvivalPilot is { Skill: >= 3 } && _stateTimer > .65f && CombatState.IncomingMissileCount > 0))
                 {
                     EnterEvadeState();
                 }
@@ -425,12 +469,12 @@ public partial class BotAircraft : CharacterBody3D, ICombatActor
         float side = GD.Randf() > 0.5f ? 1.0f : -1.0f;
         Basis b = GlobalBasis.Orthonormalized();
         _evadeOffset = GlobalPosition + b.X * (side * 260.0f) + Vector3.Up * 55.0f + (-b.Z) * 220.0f;
-        _evadeOffset.Y = Mathf.Clamp(_evadeOffset.Y, 110.0f, 275.0f);
+        if (SurvivalPilot == null) _evadeOffset.Y = Mathf.Clamp(_evadeOffset.Y, 110.0f, 275.0f);
     }
 
     private Vector3 ComputeDesiredSteerPoint(float dt)
     {
-        _orbitAngle += dt * 0.48f;
+        _orbitAngle += dt * (SurvivalPilot != null ? .19f : .48f);
 
         Vector3 targetPoint = TacticalState switch
         {
@@ -444,6 +488,18 @@ public partial class BotAircraft : CharacterBody3D, ICombatActor
                 Mathf.Sin(_orbitAngle) * PatrolRadius)
         };
 
+        if (SurvivalPilot is { } pilot)
+        {
+            if (TacticalState == BotTacticalState.Engage && _currentEnemy is { } enemy && _combatSim != null)
+            {
+                float flightTime = Mathf.Min(.65f, GlobalPosition.DistanceTo(enemy.CombatPosition) / _combatSim.Config.GunMuzzleSpeed);
+                targetPoint = enemy.CombatPosition + enemy.CombatVelocity * (flightTime * (.60f + .09f * pilot.Skill));
+            }
+            targetPoint = PatrolAnchor + (targetPoint - PatrolAnchor).LimitLength(pilot.EngagementRadius - 180f);
+            targetPoint.Y = Mathf.Clamp(targetPoint.Y, SurvivalMapLayout.ScoutPatrolFloor + 130f, PatrolAnchor.Y + 650f);
+            if (GlobalPosition.Y < SurvivalMapLayout.ScoutPatrolFloor + 90f) targetPoint.Y = PatrolAnchor.Y + 190f;
+            return targetPoint;
+        }
 
         // Stay inside the coastal capture altitude band.
         float maxAlt = _domSim != null && _domSim.IsMatchActive ? 275.0f : 380.0f;
@@ -467,6 +523,8 @@ public partial class BotAircraft : CharacterBody3D, ICombatActor
         float cap = BeginnerTurnCap;
         float pitchCmd = Mathf.Clamp(toTarget.Dot(up) * 2.2f, -cap, cap);
         float yawCmd = Mathf.Clamp(toTarget.Dot(right) * 1.9f, -cap, cap);
+        if (SurvivalPilot != null && forward.Dot(toTarget) < -.85f && Mathf.Abs(yawCmd) < .12f)
+            yawCmd = TeamSlotIndex % 2 == 0 ? cap : -cap;
 
         Vector3 flatFwd = new Vector3(forward.X, 0.0f, forward.Z).Normalized();
         Vector3 flatDst = new Vector3(toTarget.X, 0.0f, toTarget.Z).Normalized();
@@ -490,6 +548,11 @@ public partial class BotAircraft : CharacterBody3D, ICombatActor
 
     private void HandleBotWeapons(float dt)
     {
+        if (SurvivalPilot is { Skill: >= 3 } && _combatSim != null && TacticalState == BotTacticalState.EvadeBreakOff &&
+            CombatState.AbilityCooldownTimer <= 0f && CombatState.AbilityKind != AircraftAbilityKind.HeavyBarrage &&
+            (CombatState.IncomingMissileCount > 0 || CombatState.Health < CombatState.MaxHealth * .45f))
+            _combatSim.TryActivateAbility(ActorId);
+
         if (!AllowAttackingEnemies || _combatSim == null || _currentEnemy == null || !_currentEnemy.CombatState.IsAlive)
         {
             return;
@@ -504,6 +567,11 @@ public partial class BotAircraft : CharacterBody3D, ICombatActor
         float dist = toEnemy.Length();
         Vector3 forward = (-GlobalBasis.Z).Normalized();
         float alignDot = forward.Dot(toEnemy / Mathf.Max(1.0f, dist));
+        if (SurvivalPilot is { } pilot)
+        {
+            float flightTime = Mathf.Min(.65f, dist / _combatSim.Config.GunMuzzleSpeed);
+            alignDot = forward.Dot((toEnemy + _currentEnemy.CombatVelocity * (flightTime * (.60f + .09f * pilot.Skill))).Normalized());
+        }
 
         _burstCooldown -= dt;
         if (_burstTimer > 0.0f)
@@ -538,11 +606,12 @@ public partial class BotAircraft : CharacterBody3D, ICombatActor
         }
 
         _missileFireCooldown -= dt;
-        if (_missileFireCooldown <= 0.0f && CombatState.HasFullLock && dist > 200.0f && dist < 860.0f)
+        if (_missileFireCooldown <= 0.0f && CombatState.HasFullLock && dist > 200.0f && dist < 860.0f &&
+            (SurvivalPilot == null || CombatState.CandidateTargetId == _currentEnemy.ActorId))
         {
-            if (_combatSim.TryFireMissile(ActorId))
+            if (_combatSim.TryFireMissile(ActorId, SurvivalPilot?.MissileDamage))
             {
-                _missileFireCooldown = 11.0f;
+                _missileFireCooldown = SurvivalPilot is { } missilePilot ? 13f - missilePilot.Skill : 11.0f;
             }
         }
     }

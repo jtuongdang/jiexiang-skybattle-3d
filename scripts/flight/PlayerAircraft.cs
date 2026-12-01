@@ -4,6 +4,7 @@ using SkyBattle3D.Combat;
 using SkyBattle3D.Network;
 using SkyBattle3D.Settings;
 using SkyBattle3D.Mobile;
+using SkyBattle3D.Modes;
 
 namespace SkyBattle3D.Flight;
 
@@ -98,7 +99,8 @@ public partial class PlayerAircraft : CharacterBody3D, ICombatActor
 
     public void ApplyAircraftClass(AircraftClassId classId)
     {
-        ApplyAircraftSpec(AircraftCatalog.Get(classId), preserveKinematics: false);
+        var spec = classId == AircraftClassId.Colossus ? LaunchContext.OfflineWarshipSpec : null;
+        ApplyAircraftSpec(spec ?? AircraftCatalog.Get(classId), preserveKinematics: false);
     }
 
     internal void SetCosmeticAppearance(AircraftClassId classId)

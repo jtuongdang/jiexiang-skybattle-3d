@@ -90,3 +90,7 @@ mobile-account.cfg
 *.jks
 *.keystore
 *.p8
+
+# Accidental SSH/SCP target files
+azureuser@*
+root@*

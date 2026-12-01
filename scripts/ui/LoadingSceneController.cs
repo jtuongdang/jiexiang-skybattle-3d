@@ -1,7 +1,10 @@
 using System;
 using Godot;
+using SkyBattle3D.Flight;
 using SkyBattle3D.Modes;
 using SkyBattle3D.Mobile;
+using SkyBattle3D.Network;
+using SkyBattle3D.Settings;
 
 namespace SkyBattle3D.UI;
 
@@ -35,6 +38,7 @@ public partial class LoadingSceneController : Control
     private bool _completed;
     private Godot.Collections.Array? _threadedProgress;
     private int _displayedPercent = -1;
+    private System.Threading.Tasks.Task<AircraftClassSpec?>? _offlineWarship;
 
     public override void _Ready()
     {
@@ -48,6 +52,11 @@ public partial class LoadingSceneController : Control
             : LaunchContext.PendingLoadTargetScene;
 
         BuildLoadingUi();
+
+        if (UserSettings.SelectedAircraft == AircraftClassId.Colossus &&
+            LaunchContext.PendingMode is PendingLaunchMode.TrainingOffline or PendingLaunchMode.FreeFlight or
+                PendingLaunchMode.DominationOffline or PendingLaunchMode.FreeForAll or PendingLaunchMode.TeamDeathmatch or PendingLaunchMode.Survival)
+            _offlineWarship = BackendEconomyClient.LoadOfflineWarshipAsync();
 
         Error reqErr = ResourceLoader.LoadThreadedRequest(_targetScenePath, useSubThreads: true);
         if (reqErr == Error.Ok)
@@ -109,8 +118,10 @@ public partial class LoadingSceneController : Control
 
         UpdateProgressUi(_displayedProgress);
 
-        if (resourceReady && _elapsedSeconds >= MinDisplaySeconds && _displayedProgress >= 0.995f)
+        if (resourceReady && _elapsedSeconds >= MinDisplaySeconds && _displayedProgress >= 0.995f &&
+            (_offlineWarship == null || _offlineWarship.IsCompleted))
         {
+            if (_offlineWarship?.IsCompletedSuccessfully == true) LaunchContext.OfflineWarshipSpec = _offlineWarship.Result;
             _completed = true;
             UpdateProgressUi(1.0f);
 

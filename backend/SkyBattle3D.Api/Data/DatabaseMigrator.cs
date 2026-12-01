@@ -142,7 +142,7 @@ public static class DatabaseMigrator
             await createMig.ExecuteNonQueryAsync(ct);
         }
 
-        foreach (string migrationId in new[] { "001_InitialSchema", "002_GooglePlayers", "003_PlayerDevices", "004_TrainingLaserStats", "005_RocketCatalog", "006_HeavyAircraft", "007_DesktopAutoApproval" })
+        foreach (string migrationId in new[] { "001_InitialSchema", "002_GooglePlayers", "003_PlayerDevices", "004_TrainingLaserStats", "005_RocketCatalog", "006_HeavyAircraft", "007_DesktopAutoApproval", "008_WarshipBalance" })
             await ApplyMigrationAsync(db, conn, migrationsTable, migrationId, logger, ct);
 
         await SeedDefaultsAsync(db, conn, logger, ct);

@@ -6,7 +6,6 @@ namespace SkyBattle3D.Network;
 
 internal sealed partial class MatchSession
 {
-    private const float EngagementSeconds = 22f;
     private const float LaunchSeconds = 1.5f;
     private const float RecoverySeconds = 1.6f;
     private const float LaunchDistance = 180f;
@@ -22,36 +21,46 @@ internal sealed partial class MatchSession
         public Transform3D RecoveryStart;
     }
 
-    private readonly EscortSortie[] _escorts = new EscortSortie[CarrierDefinition.BayCount];
-    private bool _carrierWasActive;
-    private int _escortTargetId = -1;
-    private float _escortAlertTime;
-    private float _escortLaunchCooldown;
-    private byte _dockedEscortMask;
+    private sealed class ConvoyDefense
+    {
+        internal readonly EscortSortie[] Sorties = new EscortSortie[SurvivalTuning.MaxEscortsPerConvoy];
+        internal bool CarrierWasActive;
+        internal int TargetId = -1;
+        internal float AlertTime;
+        internal float LaunchCooldown;
+    }
+
+    private readonly ConvoyDefense[] _defenses = [new(), new()];
+    private readonly byte[] _dockedEscortMasks = new byte[SurvivalProtocol.ConvoyCount];
+
+    private RoomSlot EscortSlot(int convoy, int bay) =>
+        _slots[MaxHumanSlots + convoy * SurvivalTuning.MaxEscortsPerConvoy + bay];
 
     private void NoteCarrierAttack(DamageEvent damage)
     {
-        if (damage.VictimId != SurvivalProtocol.ShipActorId || damage.VictimDestroyed ||
+        int index = damage.VictimId - SurvivalProtocol.ConvoyActorId(SurvivalConvoyKind.Colossus);
+        if (_survival == null || index < 0 || index >= _defenses.Length || damage.VictimDestroyed ||
             (damage.ShieldAbsorbed <= 0f && damage.HullDamage <= 0f) ||
-            _survival?.LiveCarrier is not { } carrier || EscortTarget(carrier, damage.AttackerId) == null)
+            _survival.LiveCarrier(index) is not { } carrier)
+            return;
+        var tuning = _survival.Escort(index);
+        if (tuning.Count == 0 || EscortTarget(carrier, damage.AttackerId, tuning) == null) return;
+        ConvoyDefense defense = _defenses[index];
+        if (defense.AlertTime > 0f && defense.TargetId != damage.AttackerId &&
+            EscortTarget(carrier, defense.TargetId, tuning) != null)
             return;
 
-        // Keep the current attacker while it is still a threat. Renew the alert on damage from that attacker.
-        if (_escortAlertTime > 0f && _escortTargetId != damage.AttackerId &&
-            EscortTarget(carrier, _escortTargetId) != null)
-            return;
-
-        _escortTargetId = damage.AttackerId;
-        _escortAlertTime = EngagementSeconds;
+        defense.TargetId = damage.AttackerId;
+        defense.AlertTime = tuning.AlertSeconds;
     }
 
-    private ServerPlayerAircraft? EscortTarget(SurvivalCargoCarrier carrier, int actorId)
+    private ServerPlayerAircraft? EscortTarget(SurvivalCargoCarrier carrier, int actorId, SurvivalEscortTuning tuning)
     {
         int slotIndex = actorId - _slots[0].ActorId;
         if (slotIndex < 0 || slotIndex >= MaxHumanSlots ||
             _slots[slotIndex] is not { Peer: not null, HumanAircraft: { } pilot } ||
             !pilot.CombatState.IsAlive || pilot.CombatPosition.DistanceSquaredTo(carrier.CombatPosition) >
-                SurvivalProtocol.CarrierDefenseRadius * SurvivalProtocol.CarrierDefenseRadius)
+                tuning.DefenseRadius * tuning.DefenseRadius)
             return null;
 
         return pilot;
@@ -60,19 +69,29 @@ internal sealed partial class MatchSession
     // Runs on the match thread, outside the combat actor iteration that raised the damage event.
     private bool StepCarrierDefense(float dt)
     {
-        byte previousDocked = _dockedEscortMask;
-        _dockedEscortMask = 0;
-        bool rosterChanged = false;
-        if (_survival?.LiveCarrier is not { } carrier)
+        bool changed = false, rosterChanged = false;
+        for (int i = 0; i < _defenses.Length; i++)
+            changed |= StepConvoyDefense(i, dt, ref rosterChanged);
+        if (rosterChanged) BroadcastRoster();
+        return changed || rosterChanged;
+    }
+
+    private bool StepConvoyDefense(int index, float dt, ref bool rosterChanged)
+    {
+        ConvoyDefense defense = _defenses[index];
+        var tuning = _survival!.Escort(index);
+        byte previousDocked = _dockedEscortMasks[index];
+        _dockedEscortMasks[index] = 0;
+        if (_survival.LiveCarrier(index) is not { } carrier)
         {
-            if (!_carrierWasActive) return false;
-            _carrierWasActive = false;
-            _escortTargetId = -1;
-            _escortAlertTime = 0f;
-            _escortLaunchCooldown = 0f;
-            for (int bay = 0; bay < _escorts.Length; bay++)
+            if (!defense.CarrierWasActive) return false;
+            defense.CarrierWasActive = false;
+            defense.TargetId = -1;
+            defense.AlertTime = 0f;
+            defense.LaunchCooldown = 0f;
+            for (int bay = 0; bay < tuning.Count; bay++)
             {
-                RoomSlot slot = _slots[MaxHumanSlots + bay];
+                RoomSlot slot = EscortSlot(index, bay);
                 if (slot.BotAircraft == null) continue;
                 RemoveEscort(slot);
                 rosterChanged = true;
@@ -80,38 +99,38 @@ internal sealed partial class MatchSession
         }
         else
         {
-            if (!_carrierWasActive)
+            if (!defense.CarrierWasActive)
             {
-                System.Array.Clear(_escorts);
-                _carrierWasActive = true;
+                System.Array.Clear(defense.Sorties);
+                defense.CarrierWasActive = true;
             }
 
             ServerPlayerAircraft? target = null;
-            if (_escortAlertTime > 0f)
+            if (defense.AlertTime > 0f)
             {
-                _escortAlertTime -= dt;
-                if (_escortAlertTime > 0f) target = EscortTarget(carrier, _escortTargetId);
-                if (target == null) _escortAlertTime = 0f;
+                defense.AlertTime -= dt;
+                if (defense.AlertTime > 0f) target = EscortTarget(carrier, defense.TargetId, tuning);
+                if (target == null) defense.AlertTime = 0f;
             }
 
-            _escortLaunchCooldown = Mathf.Max(0f, _escortLaunchCooldown - dt);
-            for (int bay = 0; bay < _escorts.Length; bay++)
+            defense.LaunchCooldown = Mathf.Max(0f, defense.LaunchCooldown - dt);
+            for (int bay = 0; bay < tuning.Count; bay++)
             {
-                RoomSlot slot = _slots[MaxHumanSlots + bay];
-                ref EscortSortie sortie = ref _escorts[bay];
+                RoomSlot slot = EscortSlot(index, bay);
+                ref EscortSortie sortie = ref defense.Sorties[bay];
                 sortie.Elapsed += dt;
                 if (sortie.Phase == EscortPhase.Docked)
                 {
-                    if (target != null && _escortLaunchCooldown <= 0f)
+                    if (target != null && defense.LaunchCooldown <= 0f)
                     {
-                        SpawnEscort(slot, carrier, bay);
-                        _escortLaunchCooldown = 0.35f;
+                        SpawnEscort(slot, carrier, bay, tuning);
+                        defense.LaunchCooldown = 0.35f;
                         sortie = new EscortSortie { Phase = EscortPhase.Launching };
                         rosterChanged = true;
                     }
                     else
                     {
-                        _dockedEscortMask |= (byte)(1 << bay);
+                        _dockedEscortMasks[index] |= (byte)(1 << bay);
                     }
                 }
                 else if (slot.BotAircraft is { } bot)
@@ -122,40 +141,46 @@ internal sealed partial class MatchSession
                         sortie.Phase = EscortPhase.Lost;
                         rosterChanged = true;
                     }
-                    else if (StepEscort(carrier, bot, bay, ref sortie, target, dt))
+                    else if (StepEscort(carrier, bot, bay, ref sortie, target, tuning, dt))
                     {
                         RemoveEscort(slot);
                         sortie = default;
-                        _dockedEscortMask |= (byte)(1 << bay);
+                        _dockedEscortMasks[index] |= (byte)(1 << bay);
                         rosterChanged = true;
                     }
                 }
             }
         }
 
-        if (rosterChanged) BroadcastRoster();
-        return rosterChanged || previousDocked != _dockedEscortMask;
+        return previousDocked != _dockedEscortMasks[index];
     }
 
-    private void SpawnEscort(RoomSlot slot, SurvivalCargoCarrier carrier, int bay)
+    private void SpawnEscort(RoomSlot slot, SurvivalCargoCarrier carrier, int bay, SurvivalEscortTuning tuning)
     {
-        string callsign = $"Colossus Escort {bay + 1}";
+        string callsign = $"{carrier.DisplayName} Escort {bay + 1}";
         BotAircraft bot = CreateLightweightServerBot(callsign, collisionLayer: 0, throttleCap: 0.56f);
-        bot.Name = $"ColossusEscort{bay + 1}";
+        bot.Name = $"Convoy{carrier.Kind}Escort{bay + 1}";
         bot.AllowAutoRespawnOnDeath = false;
         bot.RestrictedLockTargetId = -1;
         _node.AddChild(bot);
         bot.Initialize(_combatSim, null, slot.ActorId, callsign,
-            carrier.GlobalTransform * CarrierDefinition.StarboardBayPose(bay), carrier.GlobalPosition,
+            carrier.GlobalTransform * SurvivalNpcModels.Berth(carrier.Kind, bay), carrier.GlobalPosition,
             allowAttack: false, teamId: slot.TeamId, slotIndex: bay);
+        var spec = AircraftCatalog.Get(AircraftClassId.FalconX) with
+        {
+            MaxHealth = tuning.Health, MaxShield = tuning.Shield, GunDamage = tuning.GunDamage,
+            GunFireInterval = tuning.GunInterval, MaxMissileCharges = tuning.MissileCount,
+            MissileLockAcquireSeconds = tuning.MissileLockSeconds
+        };
+        bot.CombatState.ApplyAircraftSpec(spec, LaunchSeconds + .1f, clearStats: true);
         bot.SetPhysicsProcess(false);
         bot.Velocity = carrier.Velocity;
         bot.Flight.CurrentSpeed = bot.Velocity.Length();
         bot.CombatState.InvulnerableTimer = LaunchSeconds + 0.1f;
         bot.AddCollisionExceptionWith(carrier);
-        for (int lane = 0; lane < _escorts.Length; lane++)
+        for (int lane = 0; lane < tuning.Count; lane++)
         {
-            if (_slots[MaxHumanSlots + lane].BotAircraft is not { } other) continue;
+            if (EscortSlot((int)carrier.Kind, lane).BotAircraft is not { } other) continue;
             bot.AddCollisionExceptionWith(other);
             other.AddCollisionExceptionWith(bot);
         }
@@ -171,9 +196,9 @@ internal sealed partial class MatchSession
     }
 
     private bool StepEscort(SurvivalCargoCarrier carrier, BotAircraft bot, int bay, ref EscortSortie sortie,
-        ServerPlayerAircraft? target, float dt)
+        ServerPlayerAircraft? target, SurvivalEscortTuning tuning, float dt)
     {
-        Transform3D berth = CarrierDefinition.StarboardBayPose(bay);
+        Transform3D berth = SurvivalNpcModels.Berth(carrier.Kind, bay);
         Vector3 exit = berth.Origin + new Vector3(LaunchDistance, LaunchRise, 0f);
         if (sortie.Phase == EscortPhase.Launching)
         {
@@ -189,7 +214,7 @@ internal sealed partial class MatchSession
         }
 
         if (sortie.Phase == EscortPhase.Engaging && target != null &&
-            bot.GlobalPosition.DistanceTo(carrier.GlobalPosition) < SurvivalProtocol.CarrierDefenseRadius - 120f)
+            bot.GlobalPosition.DistanceTo(carrier.GlobalPosition) < tuning.DefenseRadius - 120f)
         {
             bot.RestrictedLockTargetId = target.ActorId;
             sortie.MissileCooldown -= dt;
@@ -199,12 +224,12 @@ internal sealed partial class MatchSession
             Vector3 lead = separation + target.Velocity * Mathf.Min(range / 600f, 0.6f);
             Vector3 formation = carrier.GlobalBasis.Z * ((bay - 1) * 85f);
             Vector3 velocity = target.Velocity + direction * Mathf.Clamp((range - 235f) * 0.65f, -90f, 135f) + formation;
-            MoveEscort(carrier, bot, velocity, lead, dt);
-            if (range > 50f && range < 650f && (-bot.GlobalBasis.Z).Dot(lead.Normalized()) > 0.98f)
-                _combatSim.TryFireGun(bot.ActorId);
-            if (sortie.MissileCooldown <= 0f && range < 1100f &&
-                bot.CombatState.CandidateTargetId == target.ActorId && _combatSim.TryFireMissile(bot.ActorId))
-                sortie.MissileCooldown = 4f;
+            MoveEscort(carrier, bot, velocity, lead, tuning, dt);
+            if (range > 50f && tuning.GunDamage > 0 && range < tuning.GunRange && (-bot.GlobalBasis.Z).Dot(lead.Normalized()) > 0.98f)
+                _combatSim.TryFireGun(bot.ActorId, maxRangeOverride: tuning.GunRange);
+            if (sortie.MissileCooldown <= 0f && range < 1100f && tuning.MissileDamage > 0 &&
+                bot.CombatState.CandidateTargetId == target.ActorId && _combatSim.TryFireMissile(bot.ActorId, tuning.MissileDamage))
+                sortie.MissileCooldown = tuning.MissileCooldown;
             return false;
         }
 
@@ -218,7 +243,7 @@ internal sealed partial class MatchSession
             // Match the carrier's velocity before switching to a carrier-relative docking path.
             if (toExit.LengthSquared() > 65f * 65f || (bot.Velocity - carrier.Velocity).LengthSquared() > 80f * 80f)
             {
-                MoveEscort(carrier, bot, carrier.Velocity + (toExit * 1.4f).LimitLength(155f), toExit, dt);
+                MoveEscort(carrier, bot, carrier.Velocity + (toExit * 1.4f).LimitLength(155f), toExit, tuning, dt);
                 return false;
             }
             sortie.Phase = EscortPhase.Recovering;
@@ -241,18 +266,20 @@ internal sealed partial class MatchSession
         bot.Flight.CurrentSpeed = bot.Velocity.Length();
     }
 
-    private void MoveEscort(SurvivalCargoCarrier carrier, BotAircraft bot, Vector3 velocity, Vector3 look, float dt)
+    private void MoveEscort(SurvivalCargoCarrier carrier, BotAircraft bot, Vector3 velocity, Vector3 look, SurvivalEscortTuning tuning, float dt)
     {
         if (look.LengthSquared() > 0.01f)
         {
             Vector3 direction = look.Normalized();
             Vector3 up = Mathf.Abs(direction.Dot(Vector3.Up)) > 0.99f ? Vector3.Forward : Vector3.Up;
-            bot.GlobalBasis = bot.GlobalBasis.Slerp(Basis.LookingAt(direction, up), 1f - Mathf.Exp(-3.5f * dt));
+            Quaternion current = bot.GlobalBasis.GetRotationQuaternion().Normalized();
+            Quaternion next = Basis.LookingAt(direction, up).GetRotationQuaternion().Normalized();
+            bot.GlobalBasis = new Basis(current.Slerp(next, 1f - Mathf.Exp(-3.5f * dt)).Normalized());
         }
-        bot.Velocity = bot.Velocity.MoveToward(velocity.LimitLength(300f), 210f * dt);
+        bot.Velocity = bot.Velocity.MoveToward(velocity.LimitLength(tuning.Speed), 210f * dt);
         bot.MoveAndSlide();
         Vector3 offset = bot.GlobalPosition - carrier.GlobalPosition;
-        Vector3 contained = offset.LimitLength(SurvivalProtocol.CarrierDefenseRadius);
+        Vector3 contained = offset.LimitLength(tuning.DefenseRadius);
         if (offset != contained) bot.GlobalPosition = carrier.GlobalPosition + contained;
         bot.Flight.CurrentSpeed = bot.Velocity.Length();
         _combatSim.ResolveFlightCollision(bot, hitWater: false);

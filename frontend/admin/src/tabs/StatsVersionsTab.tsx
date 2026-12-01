@@ -4,6 +4,7 @@ import { AircraftIdentity } from '../AircraftIdentity';
 import { titanclawCode, titanclawPresets } from '../titanclawPresets';
 import { attachDialogLightDismissFallback } from '../a11yForms';
 import { useAdminRefresh } from '../commandData';
+import { WarshipBalanceEditor, fromLegacy, type LegacyConvoys, type WarshipBalance } from './WarshipBalanceEditor';
 
 const laserFields = [
   { key: 'chargeSeconds', label: 'Thời gian nạp (giây)', min: 0.01, max: 5, step: 0.01 },
@@ -25,11 +26,26 @@ const heavyFields = [
   { key: 'boostMultiplier', label: 'Hệ số lửa khi Boost', min: 1, max: 3, step: .1 }
 ] as const;
 
-export function StatsVersionsTab({ active = true }: { active?: boolean }) {
+const carrierCode = 'cvn01_colossus';
+const titanclawVariants = ['ravager_midnight', 'ravager_reaper_overlord'];
+
+function aircraftGroup(item: AircraftSimulationStats) {
+  if (item.aircraftCode === carrierCode) return 'Chiến hạm';
+  if (item.aircraftCode === titanclawCode || titanclawVariants.includes(item.aircraftCode)) return 'Dòng TITANCLAW-X Ω';
+  return item.laser ? 'Chiến cơ có laser' : 'Chiến cơ tiêu chuẩn';
+}
+
+const hullFrom = (item?: AircraftSimulationStats) => item ?
+  { health: item.maxHealth, shield: item.maxShield, speed: item.maxThrottleSpeed } : null;
+
+export function StatsVersionsTab({ active = true, vehicle }: { active?: boolean; vehicle: 'aircraft' | 'warships' | 'convoys' }) {
   const [catalog, setCatalog] = useState<AircraftCatalogRow[]>([]);
   const [versions, setVersions] = useState<StatsVersionFull[]>([]);
   const [workingItems, setWorkingItems] = useState<AircraftSimulationStats[]>([]);
-  const [selectedAircraftCode, setSelectedAircraftCode] = useState<string>('falcon_x');
+  const [legacy, setLegacy] = useState<LegacyConvoys | null>(null);
+  const [workingWarships, setWorkingWarships] = useState<WarshipBalance | null>(null);
+  const [useLegacyWarships, setUseLegacyWarships] = useState(false);
+  const [preferredAircraftCode, setPreferredAircraftCode] = useState<string>('falcon_x');
   const [draftTitle, setDraftTitle] = useState<string>('Bản cân bằng thông số mô phỏng');
   const [draftNotes, setDraftNotes] = useState<string>('Điều chỉnh thông số bay & chiến đấu');
   const [busy, setBusy] = useState(false);
@@ -50,6 +66,8 @@ export function StatsVersionsTab({ active = true }: { active?: boolean }) {
     const base = existingDraft ?? activePub;
     if (base && (resetForm || !formEdited.current)) {
       setWorkingItems(structuredClone(base.items));
+      setWorkingWarships(base.warships ?? null);
+      setUseLegacyWarships(false);
       formEdited.current = false;
       if (existingDraft) {
         setDraftTitle(existingDraft.header.title);
@@ -62,16 +80,33 @@ export function StatsVersionsTab({ active = true }: { active?: boolean }) {
     loadVersions().catch((err) => setBanner({ ok: false, text: (err as Error).message }));
   }, []);
 
+  useEffect(() => {
+    if (!active || vehicle === 'aircraft' || legacy) return;
+    apiFetch<{ tuning: LegacyConvoys }>('/api/admin/survival/config')
+      .then(result => setLegacy(result.tuning))
+      .catch(err => setBanner({ ok: false, text: (err as Error).message }));
+  }, [active, vehicle, legacy]);
+
   useEffect(() => attachDialogLightDismissFallback(publishDialogRef.current), []);
   useAdminRefresh(() => loadVersions().catch(() => {}), active);
 
-  const sharesTitanclawProfile = ['ravager_midnight', 'ravager_reaper_overlord'].includes(selectedAircraftCode);
+  const selectable = workingItems.filter(item => (item.aircraftCode === carrierCode) === (vehicle === 'warships'));
+  const selectedAircraftCode = selectable.find(item => item.aircraftCode === preferredAircraftCode)?.aircraftCode
+    ?? selectable[0]?.aircraftCode;
+  const sharesTitanclawProfile = selectedAircraftCode !== undefined && titanclawVariants.includes(selectedAircraftCode);
   const currentAircraft = workingItems.find((i) =>
     i.aircraftCode === (sharesTitanclawProfile ? titanclawCode : selectedAircraftCode));
   const currentLaser = currentAircraft?.laser;
   const currentHeavy = currentAircraft?.heavy;
   const draftVersion = versions.find((v) => v.header.status === 'Draft');
   const activePublished = versions.find((v) => v.header.isActivePublished);
+  const publishedHull = hullFrom(activePublished?.items.find(item => item.aircraftCode === carrierCode));
+  const workingHull = hullFrom(workingItems.find(item => item.aircraftCode === carrierCode));
+  const legacyBalance = legacy && publishedHull ? fromLegacy(legacy, publishedHull) : null;
+  const publishedWarships = activePublished?.warships ?? legacyBalance;
+  const balance = workingWarships ?? (useLegacyWarships && legacy && workingHull ? fromLegacy(legacy, workingHull) : legacyBalance);
+  const carrierBaseChanged = publishedHull && workingHull && (publishedHull.health !== workingHull.health ||
+    publishedHull.shield !== workingHull.shield || publishedHull.speed !== workingHull.speed);
 
   const updateField = <K extends keyof AircraftSimulationStats>(key: K, value: AircraftSimulationStats[K]) => {
     formEdited.current = true;
@@ -102,7 +137,9 @@ export function StatsVersionsTab({ active = true }: { active?: boolean }) {
         body: JSON.stringify({
           title: draftTitle,
           notes: draftNotes,
-          items: workingItems
+          items: workingItems,
+          warships: workingWarships ?? (!useLegacyWarships && carrierBaseChanged ? legacyBalance : null),
+          useLegacyWarships,
         })
       });
       setBanner({ ok: true, text: res.message });
@@ -136,88 +173,54 @@ export function StatsVersionsTab({ active = true }: { active?: boolean }) {
     }
   };
 
+  const draftActions = <div className="btn-row">
+    <button type="submit" className="btn btn-primary" disabled={busy}>
+      Lưu Bản nháp (Draft {draftVersion ? `v${draftVersion.header.versionNumber}` : 'mới'})
+    </button>
+    <button
+      type="button"
+      className="btn"
+      disabled={busy || !draftVersion || formEdited.current}
+      onClick={() => publishDialogRef.current?.showModal()}
+    >
+      Công bố Bản nháp {draftVersion ? `v${draftVersion.header.versionNumber}` : ''} thành Phiên bản Chính thức...
+    </button>
+  </div>;
+
   return (
     <div className="panel-inner">
-      {banner?.ok && (
+      {banner && (
         <div role="status" className={`alert-banner ${banner.ok ? 'alert-ok' : 'alert-err'}`}>
           {banner.text}
         </div>
       )}
 
       {/* Version History Overview */}
-      <section className="card" aria-labelledby="versions-overview-heading">
-        <div className="btn-row" style={{ justifyContent: 'space-between' }}>
-          <h2 id="versions-overview-heading" style={{ margin: 0 }}>
-            Quản lý Phiên bản Thông số Mô phỏng
-          </h2>
-          <span className="badge badge-live">
-            Đang áp dụng cho trận mới: v{activePublished?.header.versionNumber ?? 1}
-          </span>
-        </div>
-        <p className="hint">
-          Trận online chốt phiên bản thông số khi bắt đầu. Huấn luyện Offline lấy cấu hình laser đã công bố khi vào lượt mới.
-        </p>
-
-        <div tabIndex={0} role="region" aria-labelledby="versions-table-caption" className="table-wrapper">
-          <table
-            style={{
-              ['--label-2' as string]: '"Trạng thái"',
-              ['--label-3' as string]: '"Tiêu đề"',
-              ['--label-4' as string]: '"Người tạo / công bố"',
-              ['--label-5' as string]: '"Thao tác"'
-            }}
-          >
-            <caption id="versions-table-caption">Lịch sử phiên bản thông số ({versions.length})</caption>
-            <thead>
-              <tr>
-                <th scope="col">Phiên bản</th>
-                <th scope="col">Trạng thái</th>
-                <th scope="col">Tiêu đề &amp; Ghi chú</th>
-                <th scope="col">Cập nhật bởi</th>
-                <th scope="col">Nạp vào trình sửa</th>
-              </tr>
-            </thead>
-            <tbody>
-              {versions.map((v) => (
-                <tr key={v.header.versionNumber}>
-                  <th scope="row">v{v.header.versionNumber}</th>
-                  <td>
-                    {v.header.isActivePublished
-                      ? '● ĐANG CÔNG BỐ (ACTIVE)'
-                      : v.header.status === 'Draft'
-                      ? '✎ BẢN NHÁP (DRAFT)'
-                      : 'Lưu trữ (Archived)'}
-                  </td>
-                  <td>
-                    <strong>{v.header.title}</strong> — {v.header.notes}
-                  </td>
-                  <td>{v.header.publishedBy ?? v.header.createdBy}</td>
-                  <td>
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() => {
-                        formEdited.current = true;
-                        setWorkingItems(structuredClone(v.items));
-                        setBanner({ ok: true, text: `Đã nạp thông số từ v${v.header.versionNumber} vào trình soạn bản nháp.` });
-                      }}
-                    >
-                      Nạp làm mẫu nháp
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {/* Simulation Parameter Draft Editor */}
-      {currentAircraft && (
+      {vehicle !== 'convoys' && versions.length > 0 && !selectedAircraftCode && <section className="card">
+        <p>Chưa có thông số cho loại phương tiện này trong phiên bản đang chọn.</p>
+      </section>}
+      {vehicle !== 'convoys' && selectedAircraftCode && currentAircraft && (
         <section className="card" aria-labelledby="sim-editor-heading">
-          <h2 id="sim-editor-heading">Soạn Bản nháp Thông số Mô phỏng (Tách biệt chỉ số hiển thị Hangar)</h2>
+          <h2 id="sim-editor-heading">{vehicle === 'warships' ? 'Thông số chiến hạm' : 'Thông số máy bay'}</h2>
 
           <form action="/api/admin/stats-versions/draft" method="POST" onSubmit={handleSaveDraft} aria-labelledby="sim-editor-heading">
+            {vehicle === 'warships' && <p className="hint">
+              Đây là bộ gốc của CVN-01. Colossus Survival nhận các giá trị theo quy tắc đang đặt ở mục Tàu hàng &amp; Hộ tống.
+            </p>}
+            <div className="field aircraft-model-field">
+              <label htmlFor="sim-aircraft-picker">{vehicle === 'warships' ? 'Chọn chiến hạm' : 'Chọn mẫu máy bay'}</label>
+              <select id="sim-aircraft-picker" name="aircraftPicker" value={selectedAircraftCode}
+                onChange={e => setPreferredAircraftCode(e.target.value)}>
+                {['Chiến cơ tiêu chuẩn', 'Chiến cơ có laser', 'Dòng TITANCLAW-X Ω', 'Chiến hạm'].map(group => {
+                  const items = selectable.filter(item => aircraftGroup(item) === group);
+                  return items.length > 0 && <optgroup key={group} label={group}>
+                    {items.map(item => <option key={item.aircraftCode} value={item.aircraftCode}>
+                      {catalog.find(entry => entry.aircraftCode === item.aircraftCode)?.displayName ?? item.aircraftCode}
+                    </option>)}
+                  </optgroup>;
+                })}
+              </select>
+            </div>
             <div className="field-grid">
               <div className="field">
                 <label htmlFor="draft-title-input">Tiêu đề bản nháp</label>
@@ -240,27 +243,16 @@ export function StatsVersionsTab({ active = true }: { active?: boolean }) {
                   onChange={(e) => { formEdited.current = true; setDraftNotes(e.target.value); }}
                 />
               </div>
-              <div className="field">
-                <label htmlFor="sim-aircraft-picker">Chọn máy bay để chỉnh thông số ({workingItems.length} chiếc)</label>
-                <select
-                  id="sim-aircraft-picker"
-                  name="aircraftPicker"
-                  value={selectedAircraftCode}
-                  onChange={(e) => setSelectedAircraftCode(e.target.value)}
-                >
-                  {workingItems.map((it) => (
-                    <option key={it.aircraftCode} value={it.aircraftCode}>
-                      {catalog.find((entry) => entry.aircraftCode === it.aircraftCode)?.displayName ?? it.aircraftCode}
-                    </option>
-                  ))}
-                </select>
-              </div>
+
             </div>
 
             <AircraftIdentity code={selectedAircraftCode}
               name={catalog.find((entry) => entry.aircraftCode === selectedAircraftCode)?.displayName} />
             {sharesTitanclawProfile && (
-              <p className="hint">Mẫu này dùng thông số của TITANCLAW-X Ω. Chọn TITANCLAW-X Ω để chỉnh thông số chung.</p>
+              <div className="btn-row">
+                <p className="hint">Mẫu này dùng chung thông số với TITANCLAW-X Ω.</p>
+                <button type="button" className="btn" onClick={() => setPreferredAircraftCode(titanclawCode)}>Mở thông số TITANCLAW-X Ω</button>
+              </div>
             )}
 
             {selectedAircraftCode === titanclawCode && (
@@ -401,22 +393,96 @@ export function StatsVersionsTab({ active = true }: { active?: boolean }) {
               </div>
             </fieldset>
 
-            <div className="btn-row">
-              <button type="submit" className="btn btn-primary" disabled={busy}>
-                Lưu Bản nháp (Draft {draftVersion ? `v${draftVersion.header.versionNumber}` : 'mới'})
-              </button>
-              <button
-                type="button"
-                className="btn"
-                disabled={busy || !draftVersion}
-                onClick={() => publishDialogRef.current?.showModal()}
-              >
-                Công bố Bản nháp {draftVersion ? `v${draftVersion.header.versionNumber}` : ''} thành Phiên bản Chính thức...
-              </button>
-            </div>
+            {draftActions}
           </form>
         </section>
       )}
+
+      {vehicle === 'convoys' && <section className="card" aria-labelledby="warship-convoy-editor">
+        <h2 id="warship-convoy-editor">Thông số tàu hàng và hộ tống Survival</h2>
+        <p className="hint">Công bố dùng chung với chiến hạm người chơi. Tàu đang hoạt động giữ nguyên thông số của lần xuất hiện đó.</p>
+        {balance && workingHull && publishedHull
+          ? <form onSubmit={handleSaveDraft}>
+              <WarshipBalanceEditor balance={balance} colossus={workingHull} published={publishedWarships} publishedColossus={publishedHull}
+                disabled={busy} onChange={value => {
+                  formEdited.current = true;
+                  setWorkingWarships(value);
+                  setUseLegacyWarships(false);
+                }} />
+              <label className="field aircraft-model-field">Tiêu đề bản nháp
+                <input value={draftTitle} required onChange={e => { formEdited.current = true; setDraftTitle(e.target.value); }} />
+              </label>
+              {draftActions}
+            </form>
+          : <p role="status">Đang lấy bộ thông số gốc và cấu hình Survival.</p>}
+      </section>}
+
+      <details className="card" aria-labelledby="versions-overview-heading">
+        <summary id="versions-overview-heading">Lịch sử thông số mô phỏng</summary>
+        <div className="btn-row" style={{ justifyContent: 'space-between' }}>
+          <span className="badge badge-live">
+            Đang áp dụng cho trận mới: v{activePublished?.header.versionNumber ?? 1}
+          </span>
+        </div>
+        <p className="hint">
+          Trận online chốt phiên bản thông số khi bắt đầu. Huấn luyện Offline lấy cấu hình laser đã công bố khi vào lượt mới.
+        </p>
+
+        <div tabIndex={0} role="region" aria-labelledby="versions-table-caption" className="table-wrapper">
+          <table
+            style={{
+              ['--label-2' as string]: '"Trạng thái"',
+              ['--label-3' as string]: '"Tiêu đề"',
+              ['--label-4' as string]: '"Người tạo / công bố"',
+              ['--label-5' as string]: '"Thao tác"'
+            }}
+          >
+            <caption id="versions-table-caption">Lịch sử phiên bản thông số ({versions.length})</caption>
+            <thead>
+              <tr>
+                <th scope="col">Phiên bản</th>
+                <th scope="col">Trạng thái</th>
+                <th scope="col">Tiêu đề &amp; Ghi chú</th>
+                <th scope="col">Cập nhật bởi</th>
+                <th scope="col">Nạp vào trình sửa</th>
+              </tr>
+            </thead>
+            <tbody>
+              {versions.map((v) => (
+                <tr key={v.header.versionNumber}>
+                  <th scope="row">v{v.header.versionNumber}</th>
+                  <td>
+                    {v.header.isActivePublished
+                      ? '● ĐANG CÔNG BỐ (ACTIVE)'
+                      : v.header.status === 'Draft'
+                      ? '✎ BẢN NHÁP (DRAFT)'
+                      : 'Lưu trữ (Archived)'}
+                  </td>
+                  <td>
+                    <strong>{v.header.title}</strong> — {v.header.notes}
+                  </td>
+                  <td>{v.header.publishedBy ?? v.header.createdBy}</td>
+                  <td>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => {
+                        formEdited.current = true;
+                        setWorkingItems(structuredClone(v.items));
+                        setWorkingWarships(v.warships ?? null);
+                        setUseLegacyWarships(v.warships == null);
+                        setBanner({ ok: true, text: `Đã nạp thông số từ v${v.header.versionNumber} vào trình soạn bản nháp.` });
+                      }}
+                    >
+                      Nạp làm mẫu nháp
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
 
       <dialog
         ref={publishDialogRef}
@@ -432,7 +498,7 @@ export function StatsVersionsTab({ active = true }: { active?: boolean }) {
       >
         <h1 id="publish-dialog-title">Công bố Phiên bản v{draftVersion?.header.versionNumber}?</h1>
         <p>
-          Các trận đấu mở mới từ thời điểm công bố sẽ khóa và đồng bộ thông số <strong>v{draftVersion?.header.versionNumber}</strong> giữa Dedicated Server và Godot Client. Các trận đang diễn ra tiếp tục giữ nguyên phiên bản cũ cho tới hết trận.
+          Các trận đấu mở mới từ thời điểm công bố sẽ khóa và đồng bộ thông số <strong>v{draftVersion?.header.versionNumber}</strong> giữa Dedicated Server và Godot Client. Trận đang diễn ra giữ phiên bản cũ. Survival dùng thông số mới từ lần tàu xuất hiện tiếp theo sau khi worker nhận bản công bố.
         </p>
         <form method="dialog" className="btn-row" style={{ justifyContent: 'flex-end' }}>
           <button type="submit" value="cancel" className="btn" autoFocus>

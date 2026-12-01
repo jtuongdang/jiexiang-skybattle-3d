@@ -1,0 +1,13 @@
+.aircraft-management-header { margin-bottom: 10px; }
+.aircraft-management-sections { display: flex; flex-wrap: wrap; gap: 8px; }
+.npc-editor { display: grid; grid-template-columns: minmax(172px, 220px) minmax(0, 1fr); gap: 16px; margin-top: 10px; }
+.npc-models { display: grid; align-content: start; gap: 6px; }
+.npc-models .btn { flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 8px 10px; }
+.npc-models small { font-size: 11px; }
+.npc-editor-fields { min-width: 0; }
+.aircraft-model-field { max-width: 420px; margin-bottom: 12px; }
+
+@media (max-width: 640px) {
+  .npc-editor { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .npc-models { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
+}

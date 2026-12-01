@@ -50,10 +50,11 @@ trap 'rm -rf -- "$work"' EXIT
 source_dir="$work/project"
 output="$work/output"
 game="$output/internal/linux-x64-dedicated-server"
+survival="$output/internal/linux-x64-survival-server"
 api="$output/internal/api-linux-x64"
 windows="$work/windows"
 mac="$work/mac/SkyBattle 3D.app"
-mkdir -p -- "$source_dir" "$game" "$api" "$windows" "$work/mac" "$output/$client_folder"
+mkdir -p -- "$source_dir" "$game" "$survival" "$api" "$windows" "$work/mac" "$output/$client_folder"
 
 # Copy only the inputs Godot and the API build need. Local configuration stays out of staging.
 exclude=(
@@ -82,6 +83,9 @@ mkdir -p -- "$work/web/assets/rockets" "$work/web/scripts/combat" "$work/web/scr
 cp -- "$project_dir"/assets/rockets/*.glb "$project_dir/assets/rockets/catalog.json" "$work/web/assets/rockets/"
 cp -- "$project_dir/scripts/combat/RocketCatalog.cs" "$project_dir/scripts/combat/HeavyAircraftTuning.cs" "$work/web/scripts/combat/"
 cp -- "$project_dir/scripts/network/SurvivalTuning.cs" "$work/web/scripts/network/"
+cp -- "$project_dir/scripts/network/SurvivalNpcTuning.cs" "$work/web/scripts/network/"
+cp -- "$project_dir/scripts/network/WarshipBalance.cs" "$work/web/scripts/network/"
+cp -- "$project_dir/scripts/network/SurvivalBotPlan.cs" "$work/web/scripts/network/"
 cp -- "$project_dir/scripts/network/SurvivalMapState.cs" "$work/web/scripts/network/"
 rsync -rlt --safe-links "${exclude[@]}" "$project_dir/frontend/admin" "$work/web/frontend/"
 # Keep shipped SQLite migration scripts even though local SQLite database files are excluded.
@@ -103,6 +107,7 @@ run_godot --editor --import
 run_godot --export-release 'macOS Client' "$mac"
 run_godot --export-release 'Windows x64 Client' "$windows/SkyBattle3D.exe"
 run_godot --export-release 'Linux x64 Dedicated Server' "$game/SkyBattle3DServer.x86_64"
+run_godot --export-release 'Linux x64 Open World Survival Server' "$survival/SkyBattle3DServer.x86_64"
 
 test -s "$mac/Contents/Resources/SkyBattle 3D.pck"
 test -s "$mac/Contents/Resources/data_SkyBattle3D_macos_arm64/SkyBattle3D.dll"
@@ -113,6 +118,9 @@ test -s "$windows/data_SkyBattle3D_windows_x86_64/SkyBattle3D.dll"
 test -x "$game/SkyBattle3DServer.x86_64"
 test -s "$game/SkyBattle3DServer.pck"
 test -s "$game/data_SkyBattle3D_linuxbsd_x86_64/SkyBattle3D.dll"
+test -x "$survival/SkyBattle3DServer.x86_64"
+test -s "$survival/SkyBattle3DServer.pck"
+test -s "$survival/data_SkyBattle3D_linuxbsd_x86_64/SkyBattle3D.dll"
 
 (
     cd -- "$work/web/frontend/admin"
@@ -135,9 +143,11 @@ for provider in sqlserver sqlite; do
         fail "Missing heavy aircraft migration for $provider."
     test -s "$api/Migrations/007_DesktopAutoApproval.$provider.sql" ||
         fail "Missing desktop approval migration for $provider."
+    test -s "$api/Migrations/008_WarshipBalance.$provider.sql" ||
+        fail "Missing warship balance migration for $provider."
 done
 
-forbidden=$(find "$mac" "$windows" "$game" "$api" -type f \( \
+forbidden=$(find "$mac" "$windows" "$game" "$survival" "$api" -type f \( \
     -name '*.cs' -o -name '*.pdb' -o -name '*.js.map' -o -name '*.env' -o -name '*.env.*' \
     -o -name '*.pem' -o -name '*.pfx' -o -name '*.p12' -o -name '*.key' \
     -o -name 'client_secret*.json' -o -name 'game-db.local.txt' -o -name 'secrets.json' \
@@ -148,6 +158,7 @@ ditto -c -k --keepParent "$mac" "$output/$client_folder/SkyBattle3D-$version-mac
 (cd -- "$windows" && zip -q -r "$output/$client_folder/SkyBattle3D-$version-windows-x64.zip" .)
 COPYFILE_DISABLE=1 tar -czf "$output/internal/SkyBattle3D-$version-api-linux-x64.tar.gz" -C "$api" .
 COPYFILE_DISABLE=1 tar -czf "$output/internal/SkyBattle3D-$version-server-linux-x64.tar.gz" -C "$game" .
+COPYFILE_DISABLE=1 tar -czf "$output/internal/SkyBattle3D-$version-survival-linux-x64.tar.gz" -C "$survival" .
 (cd -- "$output/$client_folder" && shasum -a 256 ./*.zip > SHA256SUMS)
 (cd -- "$output/internal" && shasum -a 256 ./*.tar.gz > SHA256SUMS)
 

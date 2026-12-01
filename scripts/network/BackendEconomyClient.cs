@@ -382,18 +382,30 @@ public static partial class BackendEconomyClient
     public static AircraftConfigSnapshot? FetchPublishedConfigSync(int timeoutMs = 1200) =>
         FetchPublishedConfigAsync(timeoutMs).GetAwaiter().GetResult();
 
+    internal static async Task<PublishedWarshipConvoys?> FetchPublishedWarshipsAsync()
+    {
+        if (IsBackendDisabledByCli()) return null;
+        try
+        {
+            using var timeout = new CancellationTokenSource(1800);
+            using var response = await Http.GetAsync($"{ResolveApiBaseUrl()}/api/config/warships", timeout.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode) return null;
+            string json = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+            var balance = JsonSerializer.Deserialize<PublishedWarshipConvoys>(json, JsonOpts);
+            return balance?.IsValid() == true ? balance : null;
+        }
+        catch (Exception error) when (error is HttpRequestException or OperationCanceledException or JsonException)
+        {
+            return null;
+        }
+    }
+
     public static async Task<AircraftConfigSnapshot?> FetchPublishedConfigAsync(int timeoutMs = 1200)
     {
         if (IsBackendDisabledByCli()) return null;
         try
         {
-            using var cts = new CancellationTokenSource(timeoutMs);
-            using var req = new HttpRequestMessage(HttpMethod.Get, $"{ResolveApiBaseUrl()}/api/config/published");
-            using var resp = await Http.SendAsync(req, cts.Token).ConfigureAwait(false);
-            if (!resp.IsSuccessStatusCode) return null;
-
-            string json = await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
-            var dto = JsonSerializer.Deserialize<PublishedConfigWireDto>(json, JsonOpts);
+            var dto = await ReadPublishedAircraftAsync(ResolveApiBaseUrl(), timeoutMs).ConfigureAwait(false);
             if (dto?.Header == null || dto.Items == null || dto.Items.Length == 0) return null;
 
             AircraftClassSpec[] specs = new AircraftClassSpec[AircraftCatalog.All.Count];
@@ -414,6 +426,60 @@ public static partial class BackendEconomyClient
             return null;
         }
     }
+
+    private static async Task<PublishedConfigWireDto?> ReadPublishedAircraftAsync(string apiBase, int timeoutMs)
+    {
+        using var cts = new CancellationTokenSource(timeoutMs);
+        using var response = await Http.GetAsync($"{apiBase}/api/config/published", cts.Token).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode) return null;
+        string json = await response.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
+        return JsonSerializer.Deserialize<PublishedConfigWireDto>(json, JsonOpts);
+    }
+
+    internal static async Task<AircraftClassSpec?> LoadOfflineWarshipAsync()
+    {
+        string apiBase = ResolveApiBaseUrl();
+        string path = ProjectSettings.GlobalizePath("user://published-colossus.json");
+        if (!IsBackendDisabledByCli())
+        {
+            try
+            {
+                var config = await ReadPublishedAircraftAsync(apiBase, 1200).ConfigureAwait(false);
+                if (config?.Items?.FirstOrDefault(IsColossusStats) is { } stats)
+                {
+                    string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                    try
+                    {
+                        string json = JsonSerializer.Serialize(new OfflineWarshipCache(apiBase, stats), JsonOpts);
+                        await File.WriteAllTextAsync(temporary, json).ConfigureAwait(false);
+                        File.Move(temporary, path, overwrite: true);
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                    {
+                        try { File.Delete(temporary); }
+                        catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
+                    }
+                    return MergeWireStats(AircraftCatalog.Get(AircraftClassId.Colossus), stats);
+                }
+            }
+            catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException) { }
+        }
+
+        try
+        {
+            string json = await File.ReadAllTextAsync(path).ConfigureAwait(false);
+            return JsonSerializer.Deserialize<OfflineWarshipCache>(json, JsonOpts) is { Stats: { } stats } cached &&
+                cached.ApiBase == apiBase && IsColossusStats(stats)
+                ? MergeWireStats(AircraftCatalog.Get(AircraftClassId.Colossus), stats) : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static bool IsColossusStats(SimStatsWireDto stats) =>
+        stats.ClassId == (int)AircraftClassId.Colossus && stats.AircraftCode == CarrierDefinition.Code;
 
     public static async Task<ServerJoinVerification> VerifyServerJoinAsync(
         string? playerToken,
@@ -600,6 +666,7 @@ public static partial class BackendEconomyClient
     private sealed record UnlockWireDto(bool Ok, bool AlreadyProcessed, string? Message, int CoinBalance);
     private sealed record PublishedHeaderWireDto(int VersionNumber);
     private sealed record PublishedConfigWireDto(PublishedHeaderWireDto? Header, SimStatsWireDto[]? Items);
+    private sealed record OfflineWarshipCache(string ApiBase, SimStatsWireDto Stats);
     private sealed record LaserStatsWireDto(float ChargeSeconds, float MaxDurationSeconds, float DamagePerSecond, float MaxRangeMeters);
     private sealed record VerifyJoinWireDto(
         string? PlayerId,
@@ -637,5 +704,6 @@ public static partial class BackendEconomyClient
         float RollResponsiveness,
         float MouseTurnBankAngleDeg,
         LaserStatsWireDto? Laser,
-        HeavyAircraftTuning? Heavy = null);
+        HeavyAircraftTuning? Heavy = null,
+        string? AircraftCode = null);
 }

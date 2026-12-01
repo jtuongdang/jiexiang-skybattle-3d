@@ -13,9 +13,12 @@ internal sealed class SurvivalMapControl(string directory) : IDisposable
     private readonly CancellationTokenSource _stop = new();
     private SurvivalMapOrder? _order;
     private SurvivalMapStatus? _status;
+    private SurvivalBotPlan _bots = SurvivalBotPlan.Default;
+    private bool _botsReady;
     private Task? _loop;
 
     internal SurvivalMapOrder? Order => Volatile.Read(ref _order);
+    internal SurvivalBotPlan? Bots => Volatile.Read(ref _botsReady) ? Volatile.Read(ref _bots) : null;
     internal void Publish(SurvivalMapStatus status) => Interlocked.Exchange(ref _status, status);
     internal void Start() => _loop = Task.Run(ReadAndPublishAsync);
 
@@ -25,14 +28,46 @@ internal sealed class SurvivalMapControl(string directory) : IDisposable
         var stop = _stop.Token;
         string orderPath = Path.Combine(directory, SurvivalMapLayout.OrderName);
         string statusPath = Path.Combine(directory, SurvivalMapLayout.StatusName);
+        string botPath = Path.Combine(directory, SurvivalBotPlan.FileName);
         string staged = statusPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         (DateTime Modified, long Length)? readStamp = null;
+        (DateTime Modified, long Length)? botStamp = null;
         string? orderError = null;
         string? statusError = null;
+        string? botError = null;
         try
         {
             while (!stop.IsCancellationRequested)
             {
+                try
+                {
+                    var info = new FileInfo(botPath);
+                    if (!info.Exists)
+                    {
+                        botStamp = null;
+                        Volatile.Write(ref _bots, SurvivalBotPlan.Default);
+                    }
+                    else
+                    {
+                        var stamp = (info.LastWriteTimeUtc, info.Length);
+                        if (stamp != botStamp)
+                        {
+                            var plan = await SurvivalMapLayout.ReadAsync<SurvivalBotPlan>(botPath, stop);
+                            if (plan?.Revision == null || plan.Validate() != null)
+                                throw new JsonException("Invalid Survival bot layers.");
+                            Volatile.Write(ref _bots, plan);
+                            botStamp = stamp;
+                        }
+                    }
+                    botError = null;
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+                {
+                    if (botError != error.Message) GD.PrintErr($"[SURVIVAL BOT SETTINGS] {error.Message}");
+                    botError = error.Message;
+                }
+                Volatile.Write(ref _botsReady, true);
+
                 try
                 {
                     var info = new FileInfo(orderPath);
@@ -48,7 +83,8 @@ internal sealed class SurvivalMapControl(string directory) : IDisposable
                         {
                             var order = await SurvivalMapLayout.ReadAsync<SurvivalMapOrder>(orderPath, stop);
                             if (order == null || (order.Event is { } raid &&
-                                !new SurvivalMapRequest(raid.Focus.X, raid.Focus.Z, 1, raid.ScoutFlocks, null).IsValid()))
+                                (!new SurvivalMapRequest(raid.Focus.X, raid.Focus.Z, 1, raid.ScoutFlocks, null, raid.Convoy).IsValid() ||
+                                 !raid.HasValidFlockIds())))
                                 throw new JsonException("Invalid Survival map order.");
                             Volatile.Write(ref _order, order);
                             readStamp = stamp;

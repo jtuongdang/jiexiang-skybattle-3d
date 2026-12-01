@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { apiFetch } from '../api';
+import { SurvivalNpcSettings, type NpcTuning } from './SurvivalNpcSettings';
 
 const groups = [
   { title: 'Tiến hóa và chiến lợi phẩm', fields: [
@@ -14,44 +15,55 @@ const groups = [
     ['naturalEnergy', 'Năng lượng mỗi cụm', 5, 100],
     ['naturalIntervalSeconds', 'Nhịp bổ sung (giây)', 2, 30],
   ] },
-  { title: 'Nhiệm vụ 2 · Scout Drone X1', fields: [
-    ['scoutDroneDamage', 'Sát thương phản kích mỗi phát (0 để tắt bắn)', 0, 200],
-  ] },
-  { title: 'Tàu tiếp tế', fields: [
-    ['supplyHealth', 'Máu', 300, 10000],
-    ['supplyEnergy', 'Năng lượng rơi', 20, 2000],
-    ['supplySpeed', 'Tốc độ (m/s)', 25, 130],
-    ['initialSupplyDelaySeconds', 'Xuất hiện lần đầu (giây)', 5, 180],
-    ['supplyCooldownSeconds', 'Xuất hiện lại sau khi bị hạ (giây)', 25, 600],
-  ] },
 ] as const;
 
 type Field = (typeof groups)[number]['fields'][number][0];
-type SurvivalConfig = { writable: boolean; tuning: Record<Field, number> };
+type SurvivalConfig = { writable: boolean; tuning: Record<Field, number> & NpcTuning };
+const path = '/api/admin/survival/config';
 
-export function SurvivalSettingsPanel() {
+export function SurvivalSettingsPanel({ section = 'general', active = false, onOpenAircraft }: {
+  section?: 'general' | 'drones'; active?: boolean; onOpenAircraft?: () => void;
+}) {
   const [config, setConfig] = useState<SurvivalConfig | null>(null);
+  const [saved, setSaved] = useState<SurvivalConfig['tuning'] | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
-  const path = '/api/admin/survival/config';
+  const headingId = useId();
+  const requested = useRef(false);
+  const edits = config && saved ? Object.fromEntries(Object.entries(config.tuning).filter(([key, value]) =>
+    value !== saved[key as keyof SurvivalConfig['tuning']])) : {};
+  const changed = Object.keys(edits).length > 0;
 
-  async function load() {
+  const accept = useCallback((next: SurvivalConfig) => {
+    setConfig(next);
+    setSaved(next.tuning);
+  }, []);
+
+  const load = useCallback(async () => {
     setBusy(true); setNotice('');
     try {
-      setConfig(await apiFetch<SurvivalConfig>(path));
+      accept(await apiFetch<SurvivalConfig>(path));
     } catch (error) {
       setNotice((error as Error).message);
     } finally {
       setBusy(false);
     }
-  }
+  }, [accept]);
+
+  useEffect(() => {
+    if (!active || requested.current) return;
+    requested.current = true;
+    void load();
+  }, [active, load]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!config?.writable) return;
+    if (!config?.writable || !changed) return;
     setBusy(true); setNotice('');
     try {
-      setConfig(await apiFetch<SurvivalConfig>(path, { method: 'PUT', body: JSON.stringify(config.tuning) }));
+      // Preserve unrelated settings changed from the separate Survival operations panel.
+      const latest = await apiFetch<SurvivalConfig>(path);
+      accept(await apiFetch<SurvivalConfig>(path, { method: 'PUT', body: JSON.stringify({ ...latest.tuning, ...edits }) }));
       setNotice('Đã lưu. Worker sẽ áp dụng thông số mới khi khởi động lại.');
     } catch (error) {
       setNotice((error as Error).message);
@@ -60,15 +72,19 @@ export function SurvivalSettingsPanel() {
     }
   }
 
-  return <section className="card server-card" aria-labelledby="survival-config-heading">
-    <h3 id="survival-config-heading">Open World Survival <span className="port-label">UDP 7783</span></h3>
-    <p>Azure Coast · Ba cấp tiến hóa. Thay đổi có hiệu lực sau khi khởi động lại worker.</p>
+  const general = section === 'general';
+  return <section className={general ? 'card server-card' : 'card'} aria-labelledby={headingId}>
+    <h3 id={headingId}>{general ? 'Open World Survival' : 'Drone theo loại'}
+      {general && <> <span className="port-label">UDP 7783</span></>}</h3>
+    <p className="hint">Thay đổi có hiệu lực sau khi khởi động lại worker Survival.</p>
     {notice && <p role="status">{notice}</p>}
-    {!config
-      ? <button className="btn" type="button" onClick={() => void load()} disabled={busy}>Tải cấu hình</button>
-      : <form onSubmit={save}>
+    {(!config || onOpenAircraft) && <div className="server-actions">
+      {!config && <button className="btn" type="button" onClick={() => void load()} disabled={busy}>Tải cấu hình</button>}
+      {onOpenAircraft && <button className="btn" type="button" onClick={onOpenAircraft}>Mở quản lý máy bay, drone & chiến hạm</button>}
+    </div>}
+    {config && <form onSubmit={save}>
         {!config.writable && <p>Máy chủ đang dùng thông số mặc định. Chưa cấu hình đường dẫn lưu từ Admin.</p>}
-        {groups.map(group => <fieldset key={group.title} disabled={busy || !config.writable} className="process-stats">
+        {general ? groups.map(group => <fieldset key={group.title} disabled={busy || !config.writable} className="process-stats">
           <legend>{group.title}</legend>
           {group.fields.map(([key, label, min, max]) => <label key={key}>
             {label}
@@ -78,9 +94,10 @@ export function SurvivalSettingsPanel() {
                 setConfig(current => current && ({ ...current, tuning: { ...current.tuning, [key]: value } }));
             }} />
           </label>)}
-        </fieldset>)}
+        </fieldset>) : <SurvivalNpcSettings value={config.tuning} disabled={busy || !config.writable}
+          onChange={tuning => setConfig(current => current && { ...current, tuning })} />}
         <div className="server-actions">
-          <button className="btn btn-primary" type="submit" disabled={busy || !config.writable}>Lưu cấu hình</button>
+          <button className="btn btn-primary" type="submit" disabled={busy || !config.writable || !changed}>Lưu cấu hình</button>
           <button className="btn" type="button" onClick={() => void load()} disabled={busy}>Đọc lại</button>
         </div>
       </form>}

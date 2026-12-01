@@ -47,7 +47,8 @@ public enum NetMsgType : byte
     S2C_ResumeMatch = 24,
     S2C_SurvivalWorld = 25,
     S2C_SurvivalScouts = 26,
-    S2C_SurvivalHotspot = 27
+    S2C_SurvivalHotspot = 27,
+    S2C_SurvivalBots = 28
 }
 
 public enum CombatNetEventKind : byte
@@ -89,7 +90,8 @@ public readonly record struct SlotRosterEntry(
     int ActorId,
     bool Occupied,
     bool IsBot,
-    string Callsign);
+    string Callsign,
+    SurvivalEscortModel EscortModel = SurvivalEscortModel.DeckFighter);
 
 public readonly record struct ZoneNetState(
     string Id,
@@ -548,7 +550,7 @@ public static class NetProtocol
         bw.Write((byte)slotIndex);
         bw.Write(actorId);
         bw.Write((byte)teamId);
-        WriteRosterBody(bw, roster);
+        WriteRosterBody(bw, roster, survival);
         WriteSnapshotBody(bw, initialSnapshot, survival);
         return ms.ToArray();
     }
@@ -568,21 +570,21 @@ public static class NetProtocol
         int slot = br.ReadByte();
         int actorId = br.ReadInt32();
         int teamId = br.ReadByte();
-        SlotRosterEntry[] roster = ReadRosterBody(br);
+        SlotRosterEntry[] roster = ReadRosterBody(br, survival);
         WorldSnapshotPacket snap = ReadSnapshotBody(br, survival);
         return (slot, actorId, teamId, roster, snap);
     }
 
-    public static byte[] WriteRoster(SlotRosterEntry[] roster)
+    public static byte[] WriteRoster(SlotRosterEntry[] roster, bool survival = false)
     {
         using MemoryStream ms = new(256);
         using BinaryWriter bw = new(ms);
         bw.Write((byte)NetMsgType.S2C_RosterUpdate);
-        WriteRosterBody(bw, roster);
+        WriteRosterBody(bw, roster, survival);
         return ms.ToArray();
     }
 
-    public static SlotRosterEntry[] ReadRoster(BinaryReader br) => ReadRosterBody(br);
+    public static SlotRosterEntry[] ReadRoster(BinaryReader br, bool survival = false) => ReadRosterBody(br, survival);
 
     public static byte[] WriteSnapshot(WorldSnapshotPacket snap, bool survival = false)
     {
@@ -750,7 +752,7 @@ public static class NetProtocol
             ReadVec3(br));
     }
 
-    private static void WriteRosterBody(BinaryWriter bw, SlotRosterEntry[] roster)
+    private static void WriteRosterBody(BinaryWriter bw, SlotRosterEntry[] roster, bool survival)
     {
         bw.Write((byte)roster.Length);
         foreach (SlotRosterEntry e in roster)
@@ -761,10 +763,11 @@ public static class NetProtocol
             bw.Write(e.Occupied);
             bw.Write(e.IsBot);
             bw.Write(e.Callsign ?? string.Empty);
+            if (survival) bw.Write((byte)e.EscortModel);
         }
     }
 
-    private static SlotRosterEntry[] ReadRosterBody(BinaryReader br)
+    private static SlotRosterEntry[] ReadRosterBody(BinaryReader br, bool survival)
     {
         int count = br.ReadByte();
         SlotRosterEntry[] arr = new SlotRosterEntry[count];
@@ -776,7 +779,8 @@ public static class NetProtocol
                 br.ReadInt32(),
                 br.ReadBoolean(),
                 br.ReadBoolean(),
-                br.ReadString());
+                br.ReadString(),
+                survival ? SurvivalProtocol.ReadEscortModel(br) : SurvivalEscortModel.DeckFighter);
         }
         return arr;
     }

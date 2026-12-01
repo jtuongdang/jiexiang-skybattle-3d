@@ -8,7 +8,7 @@ import { OperationsTab } from './tabs/OperationsTab';
 import { SurvivalMapTab } from './tabs/SurvivalMapTab';
 import { EconomyTab } from './tabs/EconomyTab';
 import { PlayersTab } from './tabs/PlayersTab';
-import { StatsVersionsTab } from './tabs/StatsVersionsTab';
+import { AircraftManagementTab } from './tabs/AircraftManagementTab';
 import { HistoryAuditTab } from './tabs/HistoryAuditTab';
 
 import { RocketManagementTab } from './tabs/RocketManagementTab';
@@ -17,10 +17,10 @@ type TabKey = 'ops' | 'survival-map' | 'economy' | 'players' | 'stats' | 'rocket
 
 const TABS: { key: TabKey; label: string; icon: CommandIconName }[] = [
   { key: 'ops', label: 'Vận hành & Phòng riêng', icon: 'pulse' },
+  { key: 'stats', label: 'Máy bay, Drone & Chiến hạm', icon: 'plane' },
   { key: 'survival-map', label: 'Bản đồ Survival', icon: 'plane' },
   { key: 'economy', label: 'Giá Xu & Máy bay', icon: 'coins' },
   { key: 'players', label: 'Tài khoản & Kho', icon: 'users' },
-  { key: 'stats', label: 'Thông số Mô phỏng (Version)', icon: 'sliders' },
   { key: 'rockets', label: 'Rocket Management', icon: 'plane' },
   { key: 'history', label: 'Xếp hạng, Lịch sử & Audit', icon: 'history' }
 ];
@@ -302,11 +302,10 @@ export function App() {
             >
               <CommandIcon name={t.icon} />
               {t.key === 'economy' ? `Giá Xu & ${command.counts.aircraft ?? '…'} Máy bay` : t.label}
-              {t.key !== 'survival-map' && <span className="tab-count" title={t.key === 'ops' ? 'Số tiến trình đang phản hồi' : t.key === 'history' ? 'Tổng số trận trong CSDL' : 'Số bản ghi'}>{({
+              {t.key !== 'survival-map' && t.key !== 'stats' && <span className="tab-count" title={t.key === 'ops' ? 'Số tiến trình đang phản hồi' : t.key === 'history' ? 'Tổng số trận trong CSDL' : 'Số bản ghi'}>{({
                 ops: command.data ? Number(command.data.dominationServer.healthState === 'live') + Number(command.data.privateRoom.serverReachable) : undefined,
                 economy: command.counts.aircraft,
                 players: command.data?.databaseSummary.totalPlayers,
-                stats: command.counts.versions,
                 rockets: undefined,
                 history: command.data?.databaseSummary.totalMatches
               })[t.key] ?? '—'}</span>}
@@ -334,7 +333,10 @@ export function App() {
           aria-labelledby="tab-ops"
           hidden={activeTab !== 'ops'}
         >
-          <OperationsTab command={command} />
+          <OperationsTab command={command} onOpenAircraft={() => {
+            setActiveTab('stats');
+            tabRefs.current.stats?.focus();
+          }} />
         </div>
 
         <div ref={el => { panelRefs.current['survival-map'] = el; }} role="tabpanel"
@@ -375,7 +377,7 @@ export function App() {
           aria-labelledby="tab-stats"
           hidden={activeTab !== 'stats'}
         >
-          <StatsVersionsTab active={activeTab === 'stats'} />
+          <AircraftManagementTab active={activeTab === 'stats'} />
         </div>
 
         <div ref={el => { panelRefs.current.rockets = el; }} role="tabpanel"

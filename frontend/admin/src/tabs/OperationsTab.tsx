@@ -30,7 +30,7 @@ function Sparkline({ samples }: { samples: TelemetrySample[] }) {
   </svg>;
 }
 
-export function OperationsTab({ command }: { command: CommandData }) {
+export function OperationsTab({ command, onOpenAircraft }: { command: CommandData; onOpenAircraft: () => void }) {
   const { data, connected, lastReceived, samples, lines, addLine } = command;
   const [room, setRoom] = useState<PrivateRoomStatus | null>(null);
   const [maxPlayers, setMaxPlayers] = useState(8);
@@ -114,7 +114,7 @@ export function OperationsTab({ command }: { command: CommandData }) {
       <div className="metric-tile database-kpi"><div className="metric-label"><CommandIcon name="database" size={14} /> CSDL {data?.databaseSummary.provider === 'SqlServer' ? 'Azure SQL' : data?.databaseSummary.provider ?? '—'}</div><div className="database-numbers"><div><strong>{data?.databaseSummary.totalPlayers ?? '—'}</strong><span>Tài khoản</span></div><div><strong>{data?.databaseSummary.totalMatches ?? '—'}</strong><span>Trận đấu</span></div><div><strong>{data ? `v${data.databaseSummary.activeConfigVersion}` : '—'}</strong><span>Config</span></div></div><span className="metric-foot">{connected ? 'Dữ liệu truy vấn trực tiếp' : 'Chưa xác nhận kết nối'}</span></div>
     </section>
 
-    <SurvivalSettingsPanel />
+    <SurvivalSettingsPanel onOpenAircraft={onOpenAircraft} />
 
     <div className="server-grid">
       <section className="card server-card" aria-labelledby="dom-telemetry-heading">

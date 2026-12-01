@@ -6,18 +6,17 @@ namespace SkyBattle3D.Network;
 
 internal sealed partial class SurvivalScoutDrone : CharacterBody3D, ICombatActor
 {
-    internal static AircraftClassSpec Spec { get; } = AircraftCatalog.Get(AircraftClassId.FalconX) with
-    {
-        MaxHealth = SurvivalScoutProtocol.MaxHealth,
-        MaxShield = 0,
-        GunDamage = 0,
-        GunFireInterval = 0.65f,
-        MaxMissileCharges = 0
-    };
+    internal static AircraftClassSpec CreateSpec(SurvivalDroneTuning tuning) =>
+        AircraftCatalog.Get(AircraftClassId.FalconX) with
+        {
+            MaxHealth = tuning.Health, MaxShield = 0, GunDamage = tuning.Damage,
+            GunFireInterval = tuning.FireInterval, MaxMissileCharges = 0
+        };
 
+    internal SurvivalDroneKind Kind { get; init; }
     public int ActorId { get; init; }
     public int TeamId => SurvivalScoutProtocol.TeamId;
-    public string DisplayName => "Scout Drone X1";
+    public string DisplayName => SurvivalNpcModels.DroneName(Kind);
     public Vector3 CombatPosition => GlobalPosition;
     public Vector3 CombatVelocity => Velocity;
     public Basis CombatBasis => GlobalBasis;
@@ -33,7 +32,7 @@ internal sealed partial class SurvivalScoutDrone : CharacterBody3D, ICombatActor
         CollisionMask = 0;
         AddChild(new CollisionShape3D
         {
-            Shape = new BoxShape3D { Size = new Vector3(11.64f, 2.4f, 7.61f) },
+            Shape = new BoxShape3D { Size = Kind == SurvivalDroneKind.ScoutX1 ? new Vector3(11.64f, 2.4f, 7.61f) : new Vector3(9f, 9f, 10f) },
             Position = new Vector3(0, 0.33f, -0.1f)
         });
     }

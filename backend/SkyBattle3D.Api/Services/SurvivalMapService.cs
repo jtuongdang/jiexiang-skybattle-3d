@@ -32,9 +32,40 @@ public sealed class SurvivalMapService(IConfiguration configuration)
                 return (null, "Worker đang áp dụng lệnh trước.");
             if (request != null && current?.Event is { } active && active.EndsAtUtc > DateTimeOffset.UtcNow)
                 return (null, "Kết thúc sự kiện đang chạy trước khi mở sự kiện mới.");
+            if (request != null && status.Convoys is { } convoys &&
+                !convoys.Any(convoy => convoy.Kind == request.Convoy && convoy.Enabled))
+                return (null, "Đoàn tàu đã chọn đang tắt trong worker.");
+            if (request != null && request.ScoutFlocks > status.Flocks.Length)
+                return (null, "Số đàn điều phối vượt số đàn đang cấu hình.");
+
+            int[]? flockIds = null;
+            if (request != null && SurvivalMapLayout.FindDispatchZone(new(request.X, request.Z))?.Id != "lighthouse")
+            {
+                if (status.LayoutVersion < SurvivalMapLayout.CurrentVersion)
+                    return (null, "Worker hiện tại chưa hỗ trợ tuyến ngoài khơi.");
+                var ship = status.Convoys?.FirstOrDefault(convoy => convoy.Kind == request.Convoy);
+                if (ship?.Position is not { } position || ship.Speed <= 0)
+                    return (null, "Chờ đoàn tàu xuất hiện để tính thời gian đến điểm ngoài khơi.");
+
+                SurvivalMapPoint focus = new(request.X, request.Z);
+                var candidates = status.Flocks.OrderByDescending(flock => flock.Alive > 0)
+                    .ThenBy(flock => SurvivalMapLayout.Distance(flock.Position, focus)).ThenBy(flock => flock.Id)
+                    .Take(request.ScoutFlocks).ToArray();
+                float travel = Math.Max(0, SurvivalMapLayout.Distance(position, focus) - SurvivalMapLayout.EventOrbit) / ship.Speed + 15;
+                for (int i = 0; i < candidates.Length; i++)
+                    if (candidates[i].Alive > 0)
+                        travel = Math.Max(travel, SurvivalMapLayout.Distance(candidates[i].Position, SurvivalMapLayout.EventFlock(focus, i)) /
+                            Math.Max(1, candidates[i].TransitSpeed));
+                int minimumMinutes = (int)Math.Ceiling((travel + 60) / 60);
+                if (request.DurationMinutes < minimumMinutes)
+                    return (null, minimumMinutes <= 15
+                        ? $"Chọn từ {minimumMinutes} phút để đoàn tàu và drone có thời gian tới điểm hội tụ."
+                        : "Đoàn tàu quá xa điểm hội tụ. Chọn tuyến gần hơn.");
+                flockIds = candidates.Select(flock => flock.Id).ToArray();
+            }
 
             SurvivalMapEvent? raid = request == null ? null : new(Guid.NewGuid(), new(request.X, request.Z),
-                request.ScoutFlocks, DateTimeOffset.UtcNow.AddMinutes(request.DurationMinutes));
+                request.ScoutFlocks, DateTimeOffset.UtcNow.AddMinutes(request.DurationMinutes), request.Convoy, flockIds);
             var order = new SurvivalMapOrder(Guid.NewGuid().ToString("N"), raid);
             string path = ResolveFile(SurvivalMapLayout.OrderName)!;
             string temporary = path + "." + order.Revision + ".tmp";

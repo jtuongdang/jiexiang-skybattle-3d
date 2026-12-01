@@ -10,7 +10,7 @@ SkyBattle 3D is an arcade aerial combat game with online builds for macOS, Windo
 
 ## Download
 
-**1.1.0-rc.12 desktop playtest** · [macOS ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.12/SkyBattle3D-1.1.0-rc.12-macOS.zip) · [Windows x64 ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.12/SkyBattle3D-1.1.0-rc.12-windows-x64.zip) · [Release notes and checksums](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/tag/v1.1.0-rc.12)
+**1.1.0-rc.13 desktop playtest** · [macOS ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.13/SkyBattle3D-1.1.0-rc.13-macOS.zip) · [Windows x64 ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.13/SkyBattle3D-1.1.0-rc.13-windows-x64.zip) · [Release notes and checksums](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/tag/v1.1.0-rc.13)
 
 Extract the ZIP, then open **SkyBattle 3D.app** on macOS or **SkyBattle3D.exe** on Windows.
 
@@ -47,9 +47,13 @@ On desktop, sign in with Google and choose an online mode and map. The Azure pla
 
 ## Open World Survival
 
-On desktop, choose **Open World Survival** from the server list. Pilots collect energy to level up during the session and keep their selected aircraft appearance. Scout Drone X1 flights patrol in four groups and retaliate when attacked. Colossus carries energy and launches escorts in response to attacks. Energy dropped in combat can be collected by any pilot.
+On desktop, choose **Open World Survival** from the server list. Pilots collect energy to level up during the session and keep their selected aircraft appearance. Scout Drone X1 and Drone A/B/C flights patrol the sector and retaliate when attacked. Colossus and the CT789 Titan Freighter carry energy and launch configurable escorts in response to attacks. Energy dropped in combat can be collected by any pilot.
 
-The Admin **Survival Map** tab shows live patrol locations and approximate pilot density across the 12.4 km sector. Operators can preview a convoy destination, move up to two scout flights with Colossus and set the event to last 1–15 minutes. The HUD and minimap show an active hotspot, and the patrols return to their regular routes after the event.
+The Admin **Survival Map** tab shows live patrol locations and approximate pilot density across the 34 km sector, including Lighthouse Reach, East Channel and Outer Isles. Operators can preview a convoy destination, move up to two scout flights with Colossus and set the event to last 1–15 minutes. The HUD and minimap show an active hotspot, and the patrols return to their regular routes after the event.
+
+The Admin aircraft console groups aircraft, drones, warships and AI pilots. Five default AI pilot layers provide 20 bots at levels 1–5 while human pilots are connected; bots are removed when the sector is empty. Operators can tune layers, levels, skins, skills and combat parameters, apply changes live and recall layers. A worker caps active AI pilots at 32. These bots use programmed combat decisions; expert human performance has not been established.
+
+RC.13 uses Survival protocol v7. Install the matching desktop client to join the updated Survival worker. Other online modes retain their existing protocols.
 
 ![Survival Map showing Colossus and two scout flights moving toward an eastward hotspot](.github/readme/survival-map-hotspot.webp)
 

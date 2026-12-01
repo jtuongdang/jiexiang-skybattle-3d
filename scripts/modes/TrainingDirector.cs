@@ -725,8 +725,9 @@ public partial class TrainingDirector : Node
         if (_player is { } player)
         {
             AircraftClassId classId = player.SelectedClassId;
-            player.SetTrainingLaser(AircraftCatalog.Get(classId).TrainingLaser);
-            if (player.TrainingLaser.HasValue)
+            var offlineWarship = classId == AircraftClassId.Colossus ? LaunchContext.OfflineWarshipSpec : null;
+            player.SetTrainingLaser((offlineWarship ?? AircraftCatalog.Get(classId)).TrainingLaser);
+            if (player.TrainingLaser.HasValue && offlineWarship == null)
                 _ = LoadTrainingLaserAsync(classId, requestId);
         }
     }

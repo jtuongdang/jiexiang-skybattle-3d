@@ -12,14 +12,14 @@ public sealed class SurvivalSettingsService(IConfiguration configuration)
 
     public async Task<SurvivalTuning> ReadAsync(CancellationToken cancellationToken)
     {
-        if (!Writable) return new SurvivalTuning();
+        if (!Writable) return new SurvivalTuning().WithNpcDefaults();
         try
         {
             return SurvivalTuning.Parse(await File.ReadAllTextAsync(_path!, cancellationToken));
         }
         catch (FileNotFoundException)
         {
-            return new SurvivalTuning();
+            return new SurvivalTuning().WithNpcDefaults();
         }
     }
 

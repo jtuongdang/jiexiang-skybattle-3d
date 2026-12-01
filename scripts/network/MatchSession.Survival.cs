@@ -40,17 +40,24 @@ internal sealed partial class MatchSession
             BroadcastReliable(SurvivalProtocol.WriteHotspot(raid));
         }
         if (!sendWorld && !sendScouts) return;
+        if (sendWorld) _survival.UpdateShipSnapshots(_dockedEscortMasks);
         foreach (RoomSlot slot in _slots)
         {
             if (slot.Peer is not { } peer || slot.HumanAircraft is not { } pilot) continue;
             if (sendWorld) SendSurvivalWorld(peer, slot, reliable: changed);
             if (sendScouts)
             {
-                byte[] scouts = _survival.ScoutSnapshot(_serverTick, pilot.CombatPosition);
-                peer.Send(1, scouts, (int)ENetPacketPeer.FlagUnsequenced);
-                TrackOutbound(scouts.Length);
+                SendSurvivalPositions(peer, _survival.ScoutSnapshot(_serverTick, pilot.CombatPosition));
+                SendSurvivalPositions(peer, _survival.BotSnapshot(_serverTick, pilot.CombatPosition));
             }
         }
+    }
+
+    private void SendSurvivalPositions(ENetPacketPeer peer, byte[] payload)
+    {
+        var flags = payload.Length > 1100 ? ENetPacketPeer.FlagUnreliableFragment : ENetPacketPeer.FlagUnsequenced;
+        peer.Send(1, payload, (int)flags);
+        TrackOutbound(payload.Length);
     }
 
     private void SendCurrentHotspot(ENetPacketPeer peer)
@@ -64,7 +71,7 @@ internal sealed partial class MatchSession
     private void SendSurvivalWorld(ENetPacketPeer peer, RoomSlot slot, bool reliable)
     {
         if (_survival == null || slot.HumanAircraft is not { } pilot) return;
-        byte[] payload = SurvivalProtocol.Write(_survival.Snapshot(_serverTick, pilot, _network.PlayerCount, _dockedEscortMask));
+        byte[] payload = SurvivalProtocol.Write(_survival.Snapshot(_serverTick, pilot, _network.PlayerCount));
         peer.Send(reliable ? 0 : 1, payload, (int)(reliable ? ENetPacketPeer.FlagReliable : ENetPacketPeer.FlagUnsequenced));
         TrackOutbound(payload.Length);
     }

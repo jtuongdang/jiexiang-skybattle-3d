@@ -1,4 +1,5 @@
 using SkyBattle3D.Combat;
+using SkyBattle3D.Network;
 
 namespace SkyBattle3D.Api.Models;
 
@@ -80,7 +81,8 @@ public sealed record StatsVersionHeaderDto(
 
 public sealed record StatsVersionFullDto(
     StatsVersionHeaderDto Header,
-    IReadOnlyList<AircraftSimulationStatsDto> Items);
+    IReadOnlyList<AircraftSimulationStatsDto> Items,
+    WarshipBalance? Warships = null);
 
 public sealed record EconomySettingsDto(
     int WinCoins,
@@ -287,7 +289,9 @@ public sealed record RevokeAircraftRequest(
 public sealed record SaveDraftVersionRequest(
     string Title,
     string Notes,
-    IReadOnlyList<AircraftSimulationStatsDto> Items);
+    IReadOnlyList<AircraftSimulationStatsDto> Items,
+    WarshipBalance? Warships = null,
+    bool UseLegacyWarships = false);
 
 public sealed record PublishVersionRequest(string? Reason);
 

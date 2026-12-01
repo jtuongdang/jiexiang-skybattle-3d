@@ -6,7 +6,7 @@ namespace SkyBattle3D.UI;
 public partial class FlightHud
 {
     private Label? _survivalStatus;
-    private bool _survivalShipAnnounced;
+    private int _announcedConvoys;
     private System.Guid? _announcedHotspot;
 
     private void RefreshSurvivalStatus(bool mapOpen)
@@ -37,18 +37,24 @@ public partial class FlightHud
         string progress = world.NextTierEnergy == 0 ? $"{world.Energy:N0} ENERGY · MAX TIER"
             : $"{world.Energy:N0}/{world.NextTierEnergy:N0} ENERGY";
         string objective = "Collect energy clusters";
-        if (world.Ship is { } ship)
+        int visibleConvoys = 0;
+        foreach (var ship in world.Ships)
         {
-            if (!_survivalShipAnnounced) PushNotification($"Colossus spotted · {ship.Reward} energy");
-            _survivalShipAnnounced = true;
+            string name = SurvivalNpcModels.ConvoyName(ship.Kind);
+            int bit = 1 << (int)ship.Kind;
+            visibleConvoys |= bit;
+            if ((_announcedConvoys & bit) == 0) PushNotification($"{name} spotted · {ship.Reward} energy");
             int docked = System.Numerics.BitOperations.PopCount((uint)ship.DockedEscorts);
-            objective = $"COLOSSUS · {ObjectiveVector(ship.Position - own)} · {ship.Health} HP · {ship.Reward} ENERGY · {docked} DOCKED";
+            string status = $"{name.ToUpperInvariant()} · {ObjectiveVector(ship.Position - own)} · {ship.Health} HP";
+            if (ship.Shield > 0) status += $" + {ship.Shield} SHIELD";
+            status += $" · {ship.Reward} ENERGY · {docked} DOCKED";
+            objective = visibleConvoys == bit ? status : objective + "\n" + status;
         }
-        else _survivalShipAnnounced = false;
+        _announcedConvoys = visibleConvoys;
         if (_onlineClient.LatestSurvivalHotspot is { } hotspot)
         {
             if (_announcedHotspot != hotspot.Id)
-                PushNotification("Colossus convoy is moving toward a new hotspot.");
+                PushNotification($"{SurvivalNpcModels.ConvoyName(hotspot.Convoy)} is moving toward a new hotspot.");
             _announcedHotspot = hotspot.Id;
             int seconds = hotspot.SecondsRemaining;
             objective += $"\nCONVOY HOTSPOT · {ObjectiveVector(hotspot.Position - own)} · {seconds / 60:00}:{seconds % 60:00}";
@@ -66,8 +72,8 @@ public partial class FlightHud
                 distance = distanceToFlock;
             }
             objective += nearest.Alive > 0
-                ? $"\nMISSION 2 · SCOUT DRONE X1 · {ObjectiveVector(nearest.Center - own)} · {nearest.Alive} ACTIVE · {SurvivalScoutProtocol.EnergyPerDrone} ENERGY EACH"
-                : "\nMISSION 2 · SCOUT DRONE X1 · REGROUPING";
+                ? $"\nMISSION 2 · {SurvivalNpcModels.DroneName(nearest.Kind).ToUpperInvariant()} · {ObjectiveVector(nearest.Center - own)} · {nearest.Alive} ACTIVE · {nearest.Reward} ENERGY EACH"
+                : "\nMISSION 2 · NO ACTIVE DRONE FLOCKS";
         }
         if (world.Pickups.Length > 0)
             objective += $"\nNEAREST ENERGY · {ObjectiveVector(world.Pickups[0].Position - own)}";

@@ -42,6 +42,7 @@ builder.Services.AddSingleton<AdminAuthService>();
 builder.Services.AddSingleton<ServerOperationsService>();
 builder.Services.AddSingleton<SurvivalSettingsService>();
 builder.Services.AddSingleton<SurvivalMapService>();
+builder.Services.AddSingleton<SurvivalBotSettingsService>();
 builder.Services.AddSingleton<PlayerAuthSettings>();
 builder.Services.AddSingleton<PlayerJoinTickets>();
 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
@@ -97,8 +98,9 @@ app.UseForwardedHeaders();
 app.Use(async (context, next) =>
 {
     var path = context.Request.Path;
+    bool isLoopback = context.Connection.RemoteIpAddress is { } address && System.Net.IPAddress.IsLoopback(address);
     if ((path.StartsWithSegments("/admin") || path.StartsWithSegments("/api/admin")) &&
-        (context.Connection.RemoteIpAddress is not { } address || !System.Net.IPAddress.IsLoopback(address)))
+        !context.Request.IsHttps && !isLoopback)
     {
         context.Response.StatusCode = StatusCodes.Status403Forbidden;
         return;
@@ -146,14 +148,17 @@ app.MapGet("/health", async (GameRepository repo, CancellationToken ct) =>
 app.MapGet("/api/config/published", async (GameRepository repo, CancellationToken ct) =>
 {
     var active = await repo.GetActivePublishedConfigAsync(ct);
-    return Results.Ok(active);
+    return Results.Ok(new { active.Header, active.Items });
 });
+
+app.MapGet("/api/config/warships", async (GameRepository repo, CancellationToken ct) =>
+    Results.Ok(await repo.GetPublishedWarshipsAsync(ct)));
 
 app.MapGet("/api/config/versions/{version:int}", async (int version, GameRepository repo, CancellationToken ct) =>
 {
     var ver = await repo.GetStatsVersionAsync(version, ct);
     return ver != null
-        ? Results.Ok(ver)
+        ? Results.Ok(new { ver.Header, ver.Items })
         : Results.NotFound(new { message = $"Không tìm thấy phiên bản thông số v{version}." });
 });
 
@@ -425,17 +430,23 @@ adminGroup.MapGet("/survival/map", async (SurvivalMapService service, Cancellati
     try
     {
         var (status, order) = await service.ReadAsync(ct);
+        bool expanded = status == null || status.LayoutVersion >= SurvivalMapLayout.CurrentVersion;
         var layout = new
         {
-            center = new SurvivalMapPoint(SurvivalMapLayout.CenterX, SurvivalMapLayout.CenterZ),
-            sectorRadius = SurvivalMapLayout.SectorRadius,
+            center = expanded ? SurvivalMapLayout.PlayCenter : SurvivalMapLayout.Lighthouse,
+            sectorRadius = expanded ? SurvivalMapLayout.SectorRadius : SurvivalMapLayout.LegacySectorRadius,
             focusRadius = SurvivalMapLayout.FocusRadius,
             eventOrbit = SurvivalMapLayout.EventOrbit,
             carrierOrbit = SurvivalMapLayout.CarrierOrbit,
             densityGrid = SurvivalMapLayout.DensityGrid,
             flockOffset = SurvivalMapLayout.FlockOffset,
             flockZOffset = SurvivalMapLayout.EventFlock(default, 0).Z,
-            homes = Enumerable.Range(0, 4).Select(SurvivalMapLayout.FlockHome).ToArray()
+            homes = Enumerable.Range(0, 4).Select(SurvivalMapLayout.FlockHome).ToArray(),
+            zones = expanded ? SurvivalMapLayout.DispatchZones : SurvivalMapLayout.DispatchZones.Take(1).ToArray(),
+            patrols = Enum.GetValues<SurvivalConvoyKind>().Select(kind => new
+            {
+                kind, center = expanded ? SurvivalMapLayout.PatrolCenter(kind) : SurvivalMapLayout.Lighthouse
+            }).ToArray()
         };
         return Results.Ok(new { layout, status, order });
     }
@@ -447,7 +458,7 @@ adminGroup.MapPost("/survival/map/event", async (HttpContext ctx, SurvivalMapReq
     SurvivalMapService service, GameRepository repo, CancellationToken ct) =>
 {
     if (!request.IsValid())
-        return Results.BadRequest(new { message = "Chọn điểm hợp lệ, từ 0–2 đàn và thời lượng từ 1–15 phút." });
+        return Results.BadRequest(new { message = "Chọn điểm trong vùng điều phối, từ 0–2 đàn và thời lượng 1–15 phút." });
     return await ApplySurvivalMapAsync(ctx, request.Revision, request, service, repo, ct);
 });
 
@@ -480,6 +491,34 @@ static async Task<IResult> ApplySurvivalMapAsync(HttpContext ctx, string? revisi
     { return Results.Problem("Không gửi được lệnh điều phối Survival.", statusCode: 503); }
 }
 
+adminGroup.MapGet("/survival/bots", async (SurvivalBotSettingsService service, SurvivalMapService map, CancellationToken ct) =>
+{
+    try
+    {
+        var plan = await service.ReadAsync(ct);
+        var (status, _) = await map.ReadAsync(ct);
+        return Results.Ok(new { plan, writable = service.Writable, zones = SurvivalMapLayout.DispatchZones,
+            worker = status?.BotLayers == null ? null : new { revision = status.BotRevision, layers = status.BotLayers } });
+    }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+    { return Results.Problem("Không đọc được cấu hình bot Survival.", statusCode: 503); }
+});
+
+adminGroup.MapPut("/survival/bots", async (HttpContext ctx, SurvivalBotPlan request,
+    SurvivalBotSettingsService service, GameRepository repo, CancellationToken ct) =>
+{
+    if (request.Validate() is { } error) return Results.BadRequest(new { message = error });
+    if (!service.Writable) return Results.Problem("Worker chưa cấu hình nơi lưu layer bot.", statusCode: 503);
+    SurvivalBotPlan? saved;
+    try { saved = await service.SaveAsync(request, ct); }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+    { return Results.Problem("Không lưu được layer bot Survival.", statusCode: 503); }
+    if (saved == null) return Results.Conflict(new { message = "Cấu hình đã thay đổi. Hãy tải lại trước khi lưu." });
+    await repo.RecordAuditAsync(CurrentAdmin(ctx), "ApplySurvivalBots", "SurvivalBotPlan", saved.Revision!,
+        "Cập nhật layer phi công AI", true, "Đã lưu cấu hình cho worker.", saved, ClientIp(ctx), ct);
+    return Results.Ok(saved);
+});
+
 adminGroup.MapGet("/survival/config", async (SurvivalSettingsService service, CancellationToken ct) =>
 {
     try
@@ -499,6 +538,7 @@ adminGroup.MapPut("/survival/config", async (
         return Results.Problem("Máy chủ chưa cấu hình nơi lưu thông số Survival.", statusCode: 503);
     if (tuning.Validate() is { } error)
         return Results.BadRequest(new { message = error });
+    tuning = tuning.WithNpcDefaults();
 
     try
     {
