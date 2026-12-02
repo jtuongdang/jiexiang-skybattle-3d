@@ -8,6 +8,9 @@ using SkyBattle3D.Api.Services;
 using SkyBattle3D.Network;
 
 PublicRoomDirectoryChecks.Run();
+await NoticeChecks.Run();
+await AutoUpdateChecks.Run();
+await PaymentChecks.Run();
 
 var sender=new CaptureSender();
 var clock=new TestClock();

@@ -28,6 +28,7 @@ public partial class MobilePlaytest : Node
             return;
         }
         UserSettings.EnsureLoaded();
+        if(MobilePlatform.OnlineEnabled)SkyBattle3D.Updates.DesktopUpdateAgent.Ensure(GetTree());
         UserSettings.SetGraphicsPreset(GraphicsQualityPreset.Performance, save: false);
         Engine.MaxFps = OS.HasFeature("ios") ? 30 : 15;
         Input.EmulateMouseFromTouch = false;

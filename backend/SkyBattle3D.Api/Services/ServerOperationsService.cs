@@ -43,7 +43,7 @@ public sealed record SetPrivateRoomLockRequest(bool? Locked);
 /// 1) Domination Dedicated Server telemetry JSON (SKYBATTLE_STATUS_FILE) with Live / Stale / Unreachable classification
 /// 2) Elimination Private Room filesystem IPC (SKYBATTLE_ROOM_CONTROL_DIR) matching EliminationRoom.RoomControl.
 /// </summary>
-public sealed class ServerOperationsService
+public sealed partial class ServerOperationsService
 {
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web)
     {
@@ -66,6 +66,7 @@ public sealed class ServerOperationsService
             ?? "/run/skybattle-elimination";
 
         TryLoadPersistedRoomCode();
+        LoadPersistedPolicy();
     }
 
     public string RoomControlDirectory => _roomControlDir;

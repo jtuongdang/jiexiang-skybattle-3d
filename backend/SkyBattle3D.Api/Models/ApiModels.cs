@@ -386,3 +386,26 @@ public sealed record AdminAuditLogDto(
     string PayloadJson,
     string IpAddress,
     string CreatedAtUtc);
+
+public sealed record LevelTierDto(
+    int Level,
+    int XpRequired,
+    double HpBonusPct,
+    double ShieldBonusPct,
+    double DamageBonusPct,
+    double SpeedBonusPct,
+    int CoinReward,
+    int DiamondReward,
+    string Title);
+
+public sealed record LevelProgressionConfigDto(
+    int Revision,
+    int MaxLevel,
+    IReadOnlyList<LevelTierDto> Levels,
+    string UpdatedBy,
+    string UpdatedAtUtc);
+
+public sealed record SaveLevelProgressionRequest(
+    int MaxLevel,
+    IReadOnlyList<LevelTierDto> Levels,
+    string? Reason = null);

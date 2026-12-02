@@ -20,22 +20,31 @@ public partial class FlightHud
     // panel attached to the corresponding screen edge when the viewport expands.
     private void BuildAircraftHud(Control root)
     {
-        // Ultra-slim frameless floating Shield & HP strip anchored near the bottom edge
-        // so the space directly under the aircraft thrusters stays completely open.
+        // Compact, thicker XP + Shield + HP stack placed cleanly to the right of the Minimap (24px clear gap)
+        // and completely clear of the center jet exhaust.
         Control strip = PlaceHud(root, new Control { Name = "AircraftStatus" },
-            new Rect2(-190, -56, 380, 42), new Vector2(0.5f, 1));
+            new Rect2(298, -88, 410, 72), new Vector2(0, 1));
 
-        // Row 1: Shield (thin cyan bar)
-        PlaceHud(strip, new HudIcon { Kind = HudIconKind.Shield, IconColor = HudCyan }, new Rect2(0, 2, 15, 15));
-        _shieldBar = PlaceHud(strip, new HudMeter { Flat = true }, new Rect2(24, 6, 286, 6));
-        _shieldLabel = PlaceHud(strip, HudLabel("", 14, Colors.White, HorizontalAlignment.Left), new Rect2(318, 0, 120, 18));
+        // Row 0: Pilot Level & Live XP bar directly above Shield
+        Label xpStar = PlaceHud(strip, HudLabel("★", 15, new Color("#ffd46a"), HorizontalAlignment.Center), new Rect2(0, 0, 18, 19));
+        xpStar.AddThemeColorOverride("font_outline_color", new Color("#041420"));
+        xpStar.AddThemeConstantOverride("outline_size", 4);
+        _xpBar = PlaceHud(strip, new HudMeter { Flat = true }, new Rect2(24, 6, 168, 8));
+        _xpLevelLabel = PlaceHud(strip, HudLabel("LV.1 · 0/40 XP", 13, new Color("#ffd46a"), HorizontalAlignment.Left), new Rect2(200, 0, 210, 19));
+        _xpLevelLabel.AddThemeColorOverride("font_outline_color", new Color("#041420"));
+        _xpLevelLabel.AddThemeConstantOverride("outline_size", 4);
+
+        // Row 1: Shield (thicker cyan bar)
+        PlaceHud(strip, new HudIcon { Kind = HudIconKind.Shield, IconColor = HudCyan }, new Rect2(0, 26, 17, 17));
+        _shieldBar = PlaceHud(strip, new HudMeter { Flat = true }, new Rect2(24, 29, 168, 10));
+        _shieldLabel = PlaceHud(strip, HudLabel("", 14, Colors.White, HorizontalAlignment.Left), new Rect2(200, 24, 110, 19));
         _shieldLabel.AddThemeColorOverride("font_outline_color", new Color("#041420"));
         _shieldLabel.AddThemeConstantOverride("outline_size", 4);
 
-        // Row 2: HP (crisp emerald bar)
-        PlaceHud(strip, new HudIcon { Kind = HudIconKind.Health, IconColor = HudHealthColor }, new Rect2(0, 22, 15, 15));
-        _hpBar = PlaceHud(strip, new HudMeter { Flat = true }, new Rect2(24, 25, 286, 9));
-        _hpLabel = PlaceHud(strip, HudLabel("", 15, Colors.White, HorizontalAlignment.Left), new Rect2(318, 20, 120, 20));
+        // Row 2: HP (bold, thicker emerald bar)
+        PlaceHud(strip, new HudIcon { Kind = HudIconKind.Health, IconColor = HudHealthColor }, new Rect2(0, 48, 17, 17));
+        _hpBar = PlaceHud(strip, new HudMeter { Flat = true }, new Rect2(24, 50, 168, 13));
+        _hpLabel = PlaceHud(strip, HudLabel("", 15, Colors.White, HorizontalAlignment.Left), new Rect2(200, 46, 110, 21));
         _hpLabel.AddThemeColorOverride("font_outline_color", new Color("#041420"));
         _hpLabel.AddThemeConstantOverride("outline_size", 4);
     }
@@ -133,7 +142,7 @@ public partial class FlightHud
 
         // Vertical throttle gauge tucked neatly on the left side of the flight telemetry cluster.
         _throttleValueLabel = PlaceHud(root, HudLabel("THR 62%", 12, new Color("#b8eeff"), HorizontalAlignment.Center),
-            new Rect2(-310, -172, 62, 18), bottomRight);
+            new Rect2(-312, -172, 56, 18), bottomRight);
         _throttleValueLabel.AddThemeColorOverride("font_outline_color", new Color("#041420"));
         _throttleValueLabel.AddThemeConstantOverride("outline_size", 3);
 

@@ -83,18 +83,53 @@ public sealed class SurvivalMapService(IConfiguration configuration)
                 if (fleet.Enabled is { } enabled) updated.Add(new(fleet.Kind, enabled, nextRevision));
                 settings = updated.ToArray();
             }
-            var order = new SurvivalMapOrder(nextRevision, raid, settings);
-            string path = ResolveFile(SurvivalMapLayout.OrderName)!;
-            string temporary = path + "." + order.Revision + ".tmp";
-            try
-            {
-                await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(order, SurvivalTuning.JsonOptions), ct);
-                File.Move(temporary, path, overwrite: true);
-            }
-            finally { if (File.Exists(temporary)) File.Delete(temporary); }
+            var order = new SurvivalMapOrder(nextRevision, raid, settings, current?.SectorRadiusMeters);
+            await WriteOrderAtomicAsync(order, ct);
             return (order, null);
         }
         finally { _writes.Release(); }
+    }
+
+    public async Task<(SurvivalMapOrder? Order, string? Error)> ApplySectorRadiusAsync(
+        string? revision, int sectorRadiusMeters, CancellationToken ct)
+    {
+        if (sectorRadiusMeters < (int)SurvivalMapLayout.MinSectorRadius ||
+            sectorRadiusMeters > (int)SurvivalMapLayout.MaxSectorRadius)
+        {
+            return (null, $"Bán kính vùng chơi phải từ {(int)SurvivalMapLayout.MinSectorRadius / 1000} km đến {(int)SurvivalMapLayout.MaxSectorRadius / 1000} km.");
+        }
+
+        await _writes.WaitAsync(ct);
+        try
+        {
+            if (string.IsNullOrWhiteSpace(_settingsPath))
+                return (null, "Chưa cấu hình đường dẫn Operations:SurvivalConfigFile.");
+            var (status, current) = await ReadAsync(ct);
+            if (revision != null && current != null && revision != current.Revision)
+                return (null, "Bản đồ đã thay đổi. Tải lại trạng thái rồi thử lại.");
+
+            string nextRevision = Guid.NewGuid().ToString("N");
+            var activeEvent = status?.Event is { } ev && ev.EndsAtUtc > DateTimeOffset.UtcNow
+                ? ev
+                : current?.Event is { } curEv && curEv.EndsAtUtc > DateTimeOffset.UtcNow ? curEv : null;
+            var order = new SurvivalMapOrder(nextRevision, activeEvent, current?.Fleet, sectorRadiusMeters);
+            await WriteOrderAtomicAsync(order, ct);
+            return (order, null);
+        }
+        finally { _writes.Release(); }
+    }
+
+    private async Task WriteOrderAtomicAsync(SurvivalMapOrder order, CancellationToken ct)
+    {
+        string path = ResolveFile(SurvivalMapLayout.OrderName)!;
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        string temporary = path + "." + order.Revision + ".tmp";
+        try
+        {
+            await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(order, SurvivalTuning.JsonOptions), ct);
+            File.Move(temporary, path, overwrite: true);
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
 
     private string? ResolveFile(string name) => string.IsNullOrWhiteSpace(_settingsPath) ? null :

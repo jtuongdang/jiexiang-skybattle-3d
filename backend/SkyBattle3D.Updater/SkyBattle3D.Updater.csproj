@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../scripts/updates/UpdateCore.cs" Link="UpdateCore.cs" />
+    <Compile Include="../../scripts/network/ReleaseVersion.cs" Link="ReleaseVersion.cs" />
+    <Compile Include="../../scripts/network/GameNotices.cs" Link="GameNotices.cs" />
+    <EmbeddedResource Include="../../resources/update-trust.json" LogicalName="SkyBattle.UpdateTrust.json" />
+  </ItemGroup>
+</Project>

@@ -66,6 +66,49 @@ public sealed record PublicMonetizationSnapshot(
     DiamondPackInfo[]? Packs,
     string? ContactInstruction);
 
+public sealed record LeaderboardPilotEntry(
+    int Rank,
+    string PlayerId,
+    string Callsign,
+    int RatingPoints,
+    int TotalKills,
+    int Wins);
+
+public sealed record LevelTierSpec(
+    int Level,
+    int XpRequired,
+    double HpBonusPct,
+    double ShieldBonusPct,
+    double DamageBonusPct,
+    double SpeedBonusPct,
+    int CoinReward,
+    int DiamondReward,
+    string Title);
+
+public sealed record LevelProgressionSnapshot(
+    int Revision,
+    int MaxLevel,
+    LevelTierSpec[]? Levels,
+    string? UpdatedBy,
+    string? UpdatedAtUtc);
+
+public sealed record PrivateRoomCreateResult(
+    bool Ok,
+    string Code,
+    int Port,
+    int Capacity,
+    string Phase,
+    string Message);
+
+public readonly record struct ResolvedLevelProgress(
+    int Level,
+    int MaxLevel,
+    bool IsMaxLevel,
+    int XpIntoLevel,
+    int XpNeededForNext,
+    float Progress01,
+    LevelTierSpec? ActiveTier);
+
 public sealed record UnlockAttemptResult(
     bool NetworkError,
     bool Ok,
@@ -452,6 +495,134 @@ public static partial class BackendEconomyClient
         }
     }
 
+    private static volatile LevelProgressionSnapshot? _cachedLevelProgression;
+
+    public static LevelProgressionSnapshot? CachedLevelProgression => _cachedLevelProgression;
+
+    public static async Task<LevelProgressionSnapshot?> FetchLevelProgressionAsync(CancellationToken ct = default)
+    {
+        if (IsBackendDisabledByCli()) return _cachedLevelProgression;
+        try
+        {
+            using var res = await Http.GetAsync($"{ResolveApiBaseUrl()}/api/progression/levels", ct);
+            if (!res.IsSuccessStatusCode) return _cachedLevelProgression;
+            string body = await res.Content.ReadAsStringAsync(ct);
+            var parsed = JsonSerializer.Deserialize(body, AccountJson.Default.LevelProgressionSnapshot);
+            if (parsed?.Levels is { Length: > 0 })
+            {
+                _cachedLevelProgression = parsed;
+            }
+            return _cachedLevelProgression;
+        }
+        catch
+        {
+            return _cachedLevelProgression;
+        }
+    }
+
+    public static ResolvedLevelProgress ResolveLevelProgress(int xp)
+    {
+        int clampedXp = Math.Max(0, xp);
+        var cfg = _cachedLevelProgression;
+        if (cfg?.Levels is { Length: > 0 } tiers)
+        {
+            // O(log N) binary search over strictly increasing XpRequired array
+            int lo = 0;
+            int hi = tiers.Length - 1;
+            int bestIdx = 0;
+            while (lo <= hi)
+            {
+                int mid = lo + ((hi - lo) >> 1);
+                if (tiers[mid].XpRequired <= clampedXp)
+                {
+                    bestIdx = mid;
+                    lo = mid + 1;
+                }
+                else
+                {
+                    hi = mid - 1;
+                }
+            }
+
+            var tier = tiers[bestIdx];
+            bool isMax = bestIdx >= tiers.Length - 1;
+            if (isMax)
+            {
+                return new ResolvedLevelProgress(tier.Level, cfg.MaxLevel, true, 0, 1, 1.0f, tier);
+            }
+
+            int floorXp = tier.XpRequired;
+            int nextXp = tiers[bestIdx + 1].XpRequired;
+            int into = Math.Max(0, clampedXp - floorXp);
+            int needed = Math.Max(1, nextXp - floorXp);
+            return new ResolvedLevelProgress(
+                tier.Level,
+                cfg.MaxLevel,
+                false,
+                into,
+                needed,
+                Math.Clamp((float)into / needed, 0f, 1f),
+                tier);
+        }
+
+        // Offline / pre-fetch fallback matching default backend curve (Max Lv.50)
+        const int fallbackMax = 50;
+        int lv = Math.Clamp(1 + (int)MathF.Floor(MathF.Sqrt(clampedXp / 40f)), 1, fallbackMax);
+        if (lv >= fallbackMax)
+            return new ResolvedLevelProgress(fallbackMax, fallbackMax, true, 0, 1, 1.0f, null);
+
+        int fFloor = 40 * (lv - 1) * (lv - 1);
+        int fNext = 40 * lv * lv;
+        int fInto = Math.Max(0, clampedXp - fFloor);
+        int fNeeded = Math.Max(1, fNext - fFloor);
+        return new ResolvedLevelProgress(lv, fallbackMax, false, fInto, fNeeded, Math.Clamp((float)fInto / fNeeded, 0f, 1f), null);
+    }
+
+    public static async Task<PrivateRoomCreateResult> CreatePrivateRoomAsync(int maxPlayers = 8, CancellationToken ct = default)
+    {
+        if (IsBackendDisabledByCli())
+            return new(false, "", 7781, maxPlayers, "offline", "Chế độ offline không thể tạo phòng online.");
+        if (string.IsNullOrWhiteSpace(PlayerToken))
+            return new(false, "", 7781, maxPlayers, "closed", "Cần đăng nhập tài khoản trước khi tạo phòng riêng.");
+        try
+        {
+            using var req = new System.Net.Http.HttpRequestMessage(
+                System.Net.Http.HttpMethod.Post,
+                $"{ResolveApiBaseUrl()}/api/rooms/private/create");
+            req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", PlayerToken);
+            string payload = JsonSerializer.Serialize(
+                new CreatePrivateRoomWireReq(Math.Clamp(maxPlayers, 2, 8)),
+                AccountJson.Default.CreatePrivateRoomWireReq);
+            req.Content = new System.Net.Http.StringContent(payload, System.Text.Encoding.UTF8, "application/json");
+            using var resp = await Http.SendAsync(req, ct);
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            var parsed = JsonSerializer.Deserialize(body, AccountJson.Default.PrivateRoomCreateResult);
+            if (parsed != null) return parsed;
+            return new(false, "", 7781, maxPlayers, "closed", $"Máy chủ trả về lỗi ({(int)resp.StatusCode}).");
+        }
+        catch
+        {
+            return new(false, "", 7781, maxPlayers, "offline", "Không kết nối được tới máy chủ API để tạo phòng.");
+        }
+    }
+
+    public static async Task<LeaderboardPilotEntry[]?> FetchLeaderboardAsync(int limit = 50, CancellationToken ct = default)
+    {
+        if (IsBackendDisabledByCli()) return null;
+        try
+        {
+            using var resp = await Http.GetAsync($"{ResolveApiBaseUrl()}/api/leaderboard?limit={Math.Clamp(limit, 1, 100)}", ct);
+            if (!resp.IsSuccessStatusCode) return null;
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            var parsed = JsonSerializer.Deserialize(body, AccountJson.Default.LeaderboardReplyWireDto);
+            return parsed?.Items;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public static async Task NotifySelectedAircraftAsync(string aircraftCode, CancellationToken ct = default)
     {
         if (IsBackendDisabledByCli()) return;
@@ -759,6 +930,8 @@ public static partial class BackendEconomyClient
     private sealed record UnlockWireDto(bool Ok, bool AlreadyProcessed, string? Message, int CoinBalance);
     private sealed record UnlockDiamondsPayload(string AircraftCode, string IdempotencyKey, int? ExpectedDiamondPrice);
     private sealed record UnlockDiamondsWireDto(bool Ok, bool AlreadyProcessed, string? Message, int DiamondBalance);
+    private sealed record LeaderboardReplyWireDto(LeaderboardPilotEntry[]? Items);
+    private sealed record CreatePrivateRoomWireReq(int MaxPlayers);
     private sealed record PublishedHeaderWireDto(int VersionNumber);
     private sealed record PublishedConfigWireDto(PublishedHeaderWireDto? Header, SimStatsWireDto[]? Items);
     private sealed record OfflineWarshipCache(string ApiBase, SimStatsWireDto Stats);

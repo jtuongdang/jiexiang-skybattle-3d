@@ -10,8 +10,8 @@ type Convoy = { kind: number; enabled: boolean; position: Point | null; speed?: 
   name?: string | null; description?: string | null };
 type Flock = { id: number; position: Point; alive: number; kind: number; capacity: number; transitSpeed?: number };
 const droneLabels = ['Scout', 'A', 'B', 'C'];
-type Order = { revision: string; event: Raid | null; fleet?: { kind: number; enabled: boolean }[] | null };
-type Layout = { center: Point; sectorRadius: number; focusRadius: number; eventOrbit: number; carrierOrbit: number;
+type Order = { revision: string; event: Raid | null; fleet?: { kind: number; enabled: boolean }[] | null; sectorRadiusMeters?: number | null };
+type Layout = { center: Point; sectorRadius: number; minSectorRadius?: number; maxSectorRadius?: number; focusRadius: number; eventOrbit: number; carrierOrbit: number;
   densityGrid: number; flockOffset: number; flockZOffset: number; homes: Point[]; zones: Zone[];
   patrols: { kind: number; center: Point }[] };
 type MapState = { layout: Layout; order: Order | null; status: {
@@ -19,6 +19,7 @@ type MapState = { layout: Layout; order: Order | null; status: {
   layoutVersion: number; botLayers?: { id: number; alive: number; center: Point }[];
   flocks: Flock[]; density: { position: Point; pilots: number }[]; pilots: number;
   room?: { capacity: number; reconnecting: number; connecting: number } | null;
+  sectorRadiusMeters?: number | null;
 } | null };
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -30,6 +31,7 @@ const middle = width / 2;
 const mapWidth = 128_000;
 const mapHeight = 144_000;
 const mapOrigin = { x: -64_000, z: -64_000 };
+const radiusPresets = [10000, 17000, 32000, 64000] as const;
 
 export function SurvivalMapTab() {
   const [data, setData] = useState<MapState | null>(null);
@@ -40,6 +42,8 @@ export function SurvivalMapTab() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [fleetNotice, setFleetNotice] = useState('');
+  const [radiusDraft, setRadiusDraft] = useState<number | null>(null);
+  const [radiusNotice, setRadiusNotice] = useState('');
   const [readError, setReadError] = useState('');
   const [now, setNow] = useState(Date.now());
   const orderMutation = useRef(0);
@@ -151,6 +155,37 @@ export function SurvivalMapTab() {
     } finally { setBusy(false); }
   }
 
+  const previewRadius = radiusDraft ?? layout.sectorRadius;
+  const minRadius = layout.minSectorRadius ?? 4000;
+  const maxRadius = layout.maxSectorRadius ?? 64000;
+  const areaKm2 = Math.round(Math.PI * (previewRadius / 1000) * (previewRadius / 1000));
+  const coveragePct = Math.min(100, (areaKm2 / 16384) * 100);
+
+  async function saveSectorRadius() {
+    if (busy) return;
+    setBusy(true);
+    setRadiusNotice('');
+    try {
+      const next = await apiFetch<Order>(`${mapPath}/sector-radius`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          revision: order?.revision ?? null,
+          sectorRadiusMeters: Math.round(previewRadius)
+        })
+      });
+      orderMutation.current++;
+      setData(previous => previous && ({
+        ...previous,
+        layout: { ...previous.layout, sectorRadius: Math.round(previewRadius) },
+        order: next
+      }));
+      setRadiusDraft(null);
+      setRadiusNotice(`Đã áp dụng bán kính ${(previewRadius / 1000).toLocaleString('vi-VN')} km (đường kính ${(previewRadius * 2 / 1000).toLocaleString('vi-VN')} km).`);
+    } catch (error) {
+      setRadiusNotice((error as Error).message);
+    } finally { setBusy(false); }
+  }
+
   return <section className="card survival-map">
     <header className="survival-map-header">
       <div><h2>Bản đồ điều phối Survival</h2><p>Azure Coast · Chọn điểm hội tụ của đoàn tàu và các đàn drone</p></div>
@@ -242,11 +277,56 @@ export function SurvivalMapTab() {
           <svg viewBox="0 0 128 144" role="img" aria-label="Vị trí vùng Survival trên toàn bản đồ Azure Coast">
             <image href={mapImage} width="128" height="144" />
             <circle cx={(layout.center.x - mapOrigin.x) / 1000} cy={(layout.center.z - mapOrigin.z) / 1000}
-              r={layout.sectorRadius / 1000} fill="#ffb66b52" stroke="#ffd6a1" strokeWidth="1.5" />
+              r={previewRadius / 1000} fill="#ffb66b52" stroke="#ffd6a1" strokeWidth="1.5" />
           </svg>
-          <div><h3>Azure Coast</h3><p>Vùng Survival rộng {(layout.sectorRadius * 2 / 1000).toLocaleString('vi-VN')} km theo đường kính.</p>
+          <div><h3>Azure Coast</h3>
+            <p>Bán kính <strong>{(previewRadius / 1000).toLocaleString('vi-VN')} km</strong> · Đường kính {(previewRadius * 2 / 1000).toLocaleString('vi-VN')} km (~{areaKm2.toLocaleString('vi-VN')} km², {coveragePct.toFixed(1)}% map).</p>
             <strong>{live ? `${status.pilots} phi công online` : 'Chưa có số liệu online'}</strong></div>
         </div>
+        <section className="survival-map-plan" aria-labelledby="survival-radius-heading">
+          <h3 id="survival-radius-heading">Bán kính vùng chơi Online</h3>
+          <label style={{ display: 'block', marginBlockEnd: '0.45rem' }}>
+            <span>Bán kính: <strong>{(previewRadius / 1000).toLocaleString('vi-VN')} km</strong> ({Math.round(previewRadius).toLocaleString('vi-VN')} m)</span>
+            <input
+              type="range"
+              min={minRadius}
+              max={maxRadius}
+              step={500}
+              value={previewRadius}
+              onChange={(e) => setRadiusDraft(Number(e.target.value))}
+              style={{ width: '100%', marginBlockStart: '0.35rem' }}
+            />
+          </label>
+          <div className="survival-map-directions" role="group" aria-label="Mức bán kính nhanh" style={{ marginBlockEnd: '0.5rem' }}>
+            {radiusPresets.map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                className="btn"
+                aria-pressed={Math.round(previewRadius) === preset}
+                onClick={() => setRadiusDraft(preset)}
+              >
+                {preset === 64000 ? '64 km (Toàn map)' : `${preset / 1000} km`}
+              </button>
+            ))}
+          </div>
+          <div className="survival-fleet-actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy || Math.round(previewRadius) === Math.round(layout.sectorRadius)}
+              onClick={() => void saveSectorRadius()}
+            >
+              {busy ? 'Đang áp dụng…' : 'Áp dụng bán kính'}
+            </button>
+            {radiusDraft !== null && (
+              <button type="button" className="btn" disabled={busy} onClick={() => setRadiusDraft(null)}>
+                Hủy xem trước
+              </button>
+            )}
+          </div>
+          {radiusNotice && <p role="status" style={{ marginBlockStart: '0.4rem' }}>{radiusNotice}</p>}
+        </section>
         <section className="survival-map-plan" aria-labelledby="survival-fleet">
           <h3 id="survival-fleet">Tàu mẹ trên bản đồ</h3>
           {live && status.layoutVersion < 3 && <p>Cần cập nhật worker để điều khiển đội tàu.</p>}

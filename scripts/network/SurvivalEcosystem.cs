@@ -345,7 +345,9 @@ internal sealed class SurvivalEcosystem : IDisposable
             (byte)Math.Clamp((int)MathF.Round(_energyPlan.TargetDiameterMeters), 4, 32),
             (byte)Math.Clamp((int)MathF.Round(_energyPlan.SpinSpeed * 10f), 0, 60),
             (byte)Math.Clamp((int)MathF.Round(_energyPlan.BobAmplitude * 10f), 0, 100),
-            (byte)Math.Clamp((int)MathF.Round(_energyPlan.GlowMultiplier * 10f), 2, 50));
+            (byte)Math.Clamp((int)MathF.Round(_energyPlan.GlowMultiplier * 10f), 2, 50),
+            (ushort)Math.Clamp((int)MathF.Round(SurvivalProtocol.SectorRadius),
+                (int)SurvivalMapLayout.MinSectorRadius, (int)SurvivalMapLayout.MaxSectorRadius));
     }
 
     public void Dispose()
@@ -528,6 +530,8 @@ internal sealed class SurvivalEcosystem : IDisposable
         var order = _map.Order;
         if (order?.Revision != _appliedRevision)
         {
+            if (order?.SectorRadiusMeters is { } radius)
+                SurvivalProtocol.SetActiveSectorRadius(radius);
             foreach (var route in _routes)
             {
                 var setting = Array.Find(order?.Fleet ?? [], setting => setting.Kind == route.Kind);
@@ -580,7 +584,8 @@ internal sealed class SurvivalEcosystem : IDisposable
             naturalPickups, _pickups.Count - naturalPickups, _energyPlan.PickupRadius);
         _map.Publish(new(DateTimeOffset.UtcNow, _appliedRevision, _mapEvent, convoys[0].Position, _scouts.MapFlocks(),
             density, connected, convoys, SurvivalMapLayout.CurrentVersion, _bots.Status(), _bots.Revision, energyStatus,
-            new SurvivalRoomLoad(capacity, reconnecting, connecting)));
+            new SurvivalRoomLoad(capacity, reconnecting, connecting),
+            (int)MathF.Round(SurvivalProtocol.SectorRadius)));
     }
 
     private int DropValue(Pilot pilot) =>

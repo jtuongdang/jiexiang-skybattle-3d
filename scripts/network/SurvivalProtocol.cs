@@ -11,7 +11,8 @@ internal readonly record struct SurvivalShipSnapshot(SurvivalConvoyKind Kind, Ve
 internal readonly record struct SurvivalBountySnapshot(int ActorId, Vector3 Sector, byte Tier, ushort Reward);
 internal sealed record SurvivalWorldSnapshot(uint Tick, byte Tier, byte MaxTier, ushort Energy, ushort NextTierEnergy,
     byte PilotCount, SurvivalShipSnapshot[] Ships, SurvivalPickupSnapshot[] Pickups, SurvivalBountySnapshot[] Bounties,
-    byte EnergyDiameterMeters = 16, byte EnergySpinTenths = 14, byte EnergyBobTenths = 22, byte EnergyGlowTenths = 16)
+    byte EnergyDiameterMeters = 16, byte EnergySpinTenths = 14, byte EnergyBobTenths = 22, byte EnergyGlowTenths = 16,
+    ushort SectorRadiusMeters = (ushort)SurvivalMapLayout.SectorRadius)
 {
     internal string ConvoyName(SurvivalConvoyKind kind)
     {
@@ -50,7 +51,13 @@ internal static class SurvivalProtocol
     internal static bool IsConvoyTeam(int team) => team is 240 or 242 or 244;
     internal static readonly Vector3 SectorCenter = new(SurvivalMapLayout.CenterX, SurvivalMapLayout.CruiseAltitude, SurvivalMapLayout.CenterZ);
     internal static readonly Vector2 PlayCenter = new(SurvivalMapLayout.PlayCenter.X, SurvivalMapLayout.PlayCenter.Z);
-    internal const float SectorRadius = SurvivalMapLayout.SectorRadius;
+    private static volatile float _activeSectorRadius = SurvivalMapLayout.SectorRadius;
+    internal static float SectorRadius => _activeSectorRadius;
+    internal static void SetActiveSectorRadius(float meters)
+    {
+        float clamped = SurvivalMapLayout.ClampSectorRadius(meters);
+        if (_activeSectorRadius != clamped) _activeSectorRadius = clamped;
+    }
     internal const float BoundaryWarningDistance = 700f;
     internal static float DistanceToBoundary(Vector3 p) =>
         SectorRadius - new Vector2(p.X, p.Z).DistanceTo(PlayCenter);
@@ -86,7 +93,7 @@ internal static class SurvivalProtocol
 
     internal static byte[] Write(SurvivalWorldSnapshot world)
     {
-        const int headerBytes = 19;
+        const int headerBytes = 21;
         const int shipBytes = 37;
         const int pickupBytes = 19;
         const int bountyBytes = 19;
@@ -137,6 +144,7 @@ internal static class SurvivalProtocol
             writer.Write(bounty.Tier);
             writer.Write(bounty.Reward);
         }
+        writer.Write(world.SectorRadiusMeters);
         return stream.ToArray();
     }
 
@@ -175,8 +183,12 @@ internal static class SurvivalProtocol
         var bounties = new SurvivalBountySnapshot[count];
         for (int i = 0; i < count; i++)
             bounties[i] = new(reader.ReadInt32(), NetProtocol.ReadVec3(reader), reader.ReadByte(), reader.ReadUInt16());
+        ushort sectorRadius = reader.BaseStream.Position + 2 <= reader.BaseStream.Length
+            ? reader.ReadUInt16()
+            : (ushort)SurvivalMapLayout.SectorRadius;
+        SetActiveSectorRadius(sectorRadius);
         return new(tick, tier, maxTier, energy, next, pilots, ships, pickups, bounties,
-            energyDiameter, energySpin, energyBob, energyGlow);
+            energyDiameter, energySpin, energyBob, energyGlow, sectorRadius);
     }
 
     internal static SurvivalEscortModel ReadEscortModel(BinaryReader reader)

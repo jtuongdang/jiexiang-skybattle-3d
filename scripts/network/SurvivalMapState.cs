@@ -39,7 +39,9 @@ public sealed record SurvivalMapEvent(Guid Id, SurvivalMapPoint Focus, int Scout
 }
 public sealed record SurvivalMapFleetRequest(string? Revision, SurvivalConvoyKind Kind, bool? Enabled);
 public sealed record SurvivalMapFleetSetting(SurvivalConvoyKind Kind, bool Enabled, string Revision);
-public sealed record SurvivalMapOrder(string Revision, SurvivalMapEvent? Event, SurvivalMapFleetSetting[]? Fleet = null)
+public sealed record SurvivalMapSectorRadiusRequest(string? Revision, int SectorRadiusMeters);
+public sealed record SurvivalMapOrder(string Revision, SurvivalMapEvent? Event, SurvivalMapFleetSetting[]? Fleet = null,
+    int? SectorRadiusMeters = null)
 {
     internal bool HasValidFleet()
     {
@@ -61,7 +63,8 @@ public sealed record SurvivalMapStatus(DateTimeOffset ReportedAtUtc, string? App
     SurvivalMapPoint? Carrier, SurvivalMapFlock[] Flocks, SurvivalMapDensity[] Density, int Pilots,
     SurvivalMapConvoy[]? Convoys = null, int LayoutVersion = 1,
     SurvivalBotLayerStatus[]? BotLayers = null, string? BotRevision = null,
-    SurvivalEnergyStatus? Energy = null, SurvivalRoomLoad? Room = null);
+    SurvivalEnergyStatus? Energy = null, SurvivalRoomLoad? Room = null,
+    int? SectorRadiusMeters = null);
 
 public static class SurvivalMapLayout
 {
@@ -72,7 +75,10 @@ public static class SurvivalMapLayout
     public const float CruiseAltitude = 4200f;
     public const float ScoutPatrolFloor = 3950f;
     public const float SectorRadius = 17000f;
+    public const float MinSectorRadius = 4000f;
+    public const float MaxSectorRadius = 64000f;
     public const float LegacySectorRadius = 6200f;
+    public static float ClampSectorRadius(float meters) => Math.Clamp(meters, MinSectorRadius, MaxSectorRadius);
     public const float FocusRadius = 3900f;
     public const float CarrierOrbit = 2400f;
     public const float EventOrbit = 620f;

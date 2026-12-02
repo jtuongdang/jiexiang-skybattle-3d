@@ -57,6 +57,10 @@ public sealed class AdminAuthService
         _serverKeyBytes = Encoding.UTF8.GetBytes(serverKey);
     }
 
+    public bool VerifyCredentials(string username, string password) =>
+        string.Equals(username?.Trim(), _adminUser, StringComparison.Ordinal) &&
+        CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(password ?? ""), _adminPasswordBytes);
+
     public (string SessionToken, AdminUserDto User)? TryLogin(string username, string password)
     {
         if (!string.Equals(username?.Trim(), _adminUser, StringComparison.Ordinal))

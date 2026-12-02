@@ -2,7 +2,7 @@ using System;
 using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
-using System.Text.RegularExpressions;
+using SkyBattle3D.Network;
 using System.Threading.Tasks;
 
 namespace SkyBattle3D.UI;
@@ -20,10 +20,6 @@ internal static class ReleaseUpdateChecker
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
     };
-    private static readonly Regex TagPattern = new(
-        @"\Av?(?<core>(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))(?:-(?<prerelease>[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*))?\z",
-        RegexOptions.CultureInvariant);
-
     internal sealed record Update(string Version, string DownloadUrl, string NotesUrl);
     private sealed record Asset(string? Name, string? State);
     private sealed record Release(string? TagName, bool Draft, bool Prerelease, Asset?[]? Assets);
@@ -48,14 +44,14 @@ internal static class ReleaseUpdateChecker
 
     internal static Update? FindUpdate(string json, string installedVersion, string platform)
     {
-        if (platform is not ("macOS" or "windows-x64") || ParseTag(installedVersion) is not { } installed) return null;
+        if (platform is not ("macOS" or "windows-x64") || ReleaseVersion.Parse(installedVersion) is not { } installed) return null;
         Release?[] releases = JsonSerializer.Deserialize<Release?[]>(json, JsonOptions) ?? [];
-        ReleaseTag newest = installed;
+        ReleaseVersion newest = installed;
         Update? update = null;
         foreach (Release? release in releases)
         {
             if (release is not { Draft: false, TagName: { } tag, Assets: { } assets } ||
-                ParseTag(tag) is not { } candidate || candidate.CompareTo(newest) <= 0) continue;
+                ReleaseVersion.Parse(tag) is not { } candidate || candidate.CompareTo(newest) <= 0) continue;
             if (installed.Prerelease.Length == 0 && (release.Prerelease || candidate.Prerelease.Length > 0)) continue;
 
             string version = tag.StartsWith('v') ? tag[1..] : tag;
@@ -67,38 +63,4 @@ internal static class ReleaseUpdateChecker
         return update;
     }
 
-    private static ReleaseTag? ParseTag(string version)
-    {
-        Match match = TagPattern.Match(version);
-        if (!match.Success || !Version.TryParse(match.Groups["core"].Value, out Version? core)) return null;
-        Group suffix = match.Groups["prerelease"];
-        string[] identifiers = suffix.Success ? suffix.Value.Split('.') : [];
-        if (identifiers.Any(id => id.Length > 1 && id[0] == '0' && id.All(char.IsAsciiDigit))) return null;
-        return new ReleaseTag(core, identifiers);
-    }
-
-    private sealed record ReleaseTag(Version Core, string[] Prerelease) : IComparable<ReleaseTag>
-    {
-        public int CompareTo(ReleaseTag? other)
-        {
-            if (other == null) return 1;
-            int order = Core.CompareTo(other.Core);
-            if (order != 0) return order;
-            if (Prerelease.Length == 0 || other.Prerelease.Length == 0)
-                return (Prerelease.Length == 0).CompareTo(other.Prerelease.Length == 0);
-
-            for (int index = 0; index < Math.Min(Prerelease.Length, other.Prerelease.Length); index++)
-            {
-                string left = Prerelease[index];
-                string right = other.Prerelease[index];
-                bool leftNumeric = left.All(char.IsAsciiDigit);
-                bool rightNumeric = right.All(char.IsAsciiDigit);
-                if (leftNumeric != rightNumeric) return leftNumeric ? -1 : 1;
-                if (leftNumeric && left.Length != right.Length) return left.Length.CompareTo(right.Length);
-                order = string.CompareOrdinal(left, right);
-                if (order != 0) return order;
-            }
-            return Prerelease.Length.CompareTo(other.Prerelease.Length);
-        }
-    }
 }

@@ -48,8 +48,12 @@ builder.Services.AddSingleton<PlayerAuthSettings>();
 builder.Services.AddSingleton<PlayerJoinTickets>();
 builder.Services.AddSingleton<PublicRoomDirectory>();
 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
+builder.Services.AddSingleton<GameNoticeService>();
 builder.Services.AddSingleton<ILoginEmailSender,SmtpLoginEmailSender>();
 builder.Services.AddSingleton<EmailOtpService>();
+builder.Services.AddSingleton<PaymentSecurity>();
+builder.Services.AddSingleton<IPaymentEmailSender, PaymentEmailSender>();
+builder.Services.AddHostedService<PaymentMailService>();
 builder.Services.AddHttpClient<GooglePlayerAuth>(client => client.Timeout = TimeSpan.FromSeconds(10))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
@@ -57,6 +61,15 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("client-version",context=>RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString()??"unknown",
+        _=>new FixedWindowRateLimiterOptions {PermitLimit=600,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true}));
+    options.AddPolicy("game-notices", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions
+        { PermitLimit=600,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true }));
+    options.AddPolicy("notice-admin", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions
+        { PermitLimit=20,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true }));
     options.AddPolicy("player-email", context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions
         { PermitLimit=12,Window=TimeSpan.FromMinutes(10),QueueLimit=0,AutoReplenishment=true }));
@@ -71,6 +84,18 @@ builder.Services.AddRateLimiter(options =>
             PermitLimit = 60, Window = TimeSpan.FromSeconds(10), SegmentsPerWindow = 5, QueueLimit = 0,
             AutoReplenishment = true
         }));
+    options.AddPolicy("payments-read", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions
+        { PermitLimit = 240, Window = TimeSpan.FromMinutes(1), QueueLimit = 0, AutoReplenishment = true }));
+    options.AddPolicy("payments-write", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions
+        { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0, AutoReplenishment = true }));
+    options.AddPolicy("payment-admin", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions
+        { PermitLimit = 240, Window = TimeSpan.FromMinutes(1), QueueLimit = 0, AutoReplenishment = true }));
+    options.AddPolicy("payment-sensitive", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions
+        { PermitLimit = 8, Window = TimeSpan.FromMinutes(1), QueueLimit = 0, AutoReplenishment = true }));
     options.AddPolicy("admin-login", context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions
         {
@@ -184,6 +209,13 @@ app.MapGet("/api/leaderboard", async (int? limit, GameRepository repo, Cancellat
         rankingFormula = "RatingPoints = Wins * 25 + Draws * 10 + Kills * 3; Tie-breakers: Wins DESC, TotalKills DESC, KdRatio DESC, LastPlayedAtUtc ASC",
         items = entries
     });
+});
+
+app.MapGet("/api/progression/levels", async (HttpContext ctx, GameRepository repo, CancellationToken ct) =>
+{
+    ctx.Response.Headers.CacheControl = "public, max-age=30";
+    var cfg = await repo.GetLevelProgressionConfigAsync(ct);
+    return Results.Ok(cfg);
 });
 
 // =========================================================================
@@ -300,9 +332,13 @@ serverGroup.MapPost("/verify-join", async (
     GameRepository repo,
     PlayerJoinTickets tickets,
     PublicRoomDirectory rooms,
+    GameNoticeService notices,
     CancellationToken ct) =>
 {
     var grant = req.PlayerToken is { } ticket ? tickets.Redeem(ticket, req.RoomId, req.RequestedAircraftCode) : null;
+    var status = await notices.GetStatusAsync(grant?.ClientVersion,ct);
+    if (status.MaintenanceActive || status.UpdateRequired)
+        return Results.Ok(new ServerVerifyJoinResponse(null,"falcon_x",0,true,status.BlockReason!,1,JoinAllowed:false));
     if ((req.PlayerToken?.StartsWith("join_", StringComparison.Ordinal) == true && grant == null) ||
         (grant?.Room is { } room && !rooms.CanRedeem(room)))
         return Results.Ok(new ServerVerifyJoinResponse(null, "falcon_x", 0, true,
@@ -415,6 +451,9 @@ var adminGroup = app.MapGroup("/api/admin")
         return await next(efiContext);
     });
 
+app.MapPaymentEndpoints(adminGroup);
+app.MapGameNoticeEndpoints(adminGroup);
+
 static string CurrentAdmin(HttpContext ctx) =>
     (ctx.Items["AdminUser"] as AdminUserDto)?.Username ?? "admin";
 
@@ -482,7 +521,11 @@ adminGroup.MapGet("/survival/map", async (SurvivalMapService service, Cancellati
         var layout = new
         {
             center = expanded ? SurvivalMapLayout.PlayCenter : SurvivalMapLayout.Lighthouse,
-            sectorRadius = expanded ? SurvivalMapLayout.SectorRadius : SurvivalMapLayout.LegacySectorRadius,
+            sectorRadius = expanded
+                ? (status?.SectorRadiusMeters ?? order?.SectorRadiusMeters ?? SurvivalMapLayout.SectorRadius)
+                : SurvivalMapLayout.LegacySectorRadius,
+            minSectorRadius = SurvivalMapLayout.MinSectorRadius,
+            maxSectorRadius = SurvivalMapLayout.MaxSectorRadius,
             focusRadius = SurvivalMapLayout.FocusRadius,
             eventOrbit = SurvivalMapLayout.EventOrbit,
             carrierOrbit = SurvivalMapLayout.CarrierOrbit,
@@ -521,6 +564,29 @@ adminGroup.MapPut("/survival/map/fleet", async (HttpContext ctx, SurvivalMapFlee
     if (!Enum.IsDefined(fleet.Kind))
         return Results.BadRequest(new { message = "Loại tàu không hợp lệ." });
     return await ApplySurvivalMapAsync(ctx, fleet.Revision, null, service, repo, ct, fleet);
+});
+
+adminGroup.MapPut("/survival/map/sector-radius", async (HttpContext ctx, SurvivalMapSectorRadiusRequest request,
+    SurvivalMapService service, GameRepository repo, CancellationToken ct) =>
+{
+    string admin = CurrentAdmin(ctx);
+    var (order, error) = await service.ApplySectorRadiusAsync(request.Revision, request.SectorRadiusMeters, ct);
+    bool ok = error == null && order != null;
+    string summary = ok
+        ? $"Cập nhật bán kính vùng chơi Survival: {request.SectorRadiusMeters / 1000.0:0.#} km (đường kính {request.SectorRadiusMeters * 2 / 1000.0:0.#} km)"
+        : (error ?? "Không thể cập nhật bán kính vùng chơi.");
+    await repo.RecordAuditAsync(
+        admin,
+        "UpdateSurvivalSectorRadius",
+        "SurvivalMap",
+        "azure-coast",
+        summary,
+        ok,
+        summary,
+        request,
+        ClientIp(ctx),
+        ct);
+    return ok ? Results.Ok(order) : Results.BadRequest(new { message = summary });
 });
 
 static async Task<IResult> ApplySurvivalMapAsync(HttpContext ctx, string? revision, SurvivalMapRequest? request,
@@ -688,6 +754,7 @@ adminGroup.MapPost("/rooms", async (
     }
 
     var status = await ops.CreateRoomAsync(maxPlayers, ct);
+    ops.RecordAdminRoomLifecycle("create", status.Code, CurrentAdmin(ctx), maxPlayers, status.Ok, status.Message);
     await repo.RecordAuditAsync(
         CurrentAdmin(ctx),
         "CreatePrivateRoom",
@@ -750,6 +817,7 @@ adminGroup.MapPost("/rooms/{code}/close", async (
     CancellationToken ct) =>
 {
     var status = await ops.CloseRoomAsync(code, ct);
+    ops.RecordAdminRoomLifecycle("close", code.ToUpperInvariant(), CurrentAdmin(ctx), status.Capacity, status.Ok, status.Message);
     await repo.RecordAuditAsync(
         CurrentAdmin(ctx),
         "ClosePrivateRoom",
@@ -763,6 +831,143 @@ adminGroup.MapPost("/rooms/{code}/close", async (
         ct);
 
     return status.Ok ? Results.Ok(status) : Results.BadRequest(status);
+});
+
+// Strict Admin Private Room Governance & Player Self-Create Controls
+adminGroup.MapGet("/rooms/governance", (HttpContext ctx, ServerOperationsService ops) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    return Results.Ok(ops.GetPrivateRoomGovernance());
+});
+
+adminGroup.MapPut("/rooms/policy", async (
+    HttpContext ctx,
+    UpdatePrivateRoomPolicyRequest req,
+    ServerOperationsService ops,
+    GameRepository repo,
+    CancellationToken ct) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    string admin = CurrentAdmin(ctx);
+    var (ok, message, policy) = ops.UpdatePrivateRoomPolicy(req, admin);
+    await repo.RecordAuditAsync(
+        admin,
+        "UpdatePrivateRoomPolicy",
+        "PrivateRoomPolicy",
+        "elimination_7781",
+        req.Reason ?? message,
+        ok,
+        message,
+        req,
+        ClientIp(ctx),
+        ct);
+    return ok ? Results.Ok(new { ok = true, message, policy }) : Results.BadRequest(new { ok = false, message, policy });
+});
+
+adminGroup.MapPost("/rooms/blacklist/{playerId}", async (
+    HttpContext ctx,
+    string playerId,
+    ServerOperationsService ops,
+    GameRepository repo,
+    CancellationToken ct) =>
+{
+    string admin = CurrentAdmin(ctx);
+    var (ok, message, policy) = ops.SetPlayerRoomBlacklist(playerId, blocked: true, admin);
+    await repo.RecordAuditAsync(admin, "BlacklistPrivateRoomPlayer", "Player", playerId, message, ok, message, null, ClientIp(ctx), ct);
+    return ok ? Results.Ok(new { ok = true, message, policy }) : Results.BadRequest(new { ok = false, message, policy });
+});
+
+adminGroup.MapDelete("/rooms/blacklist/{playerId}", async (
+    HttpContext ctx,
+    string playerId,
+    ServerOperationsService ops,
+    GameRepository repo,
+    CancellationToken ct) =>
+{
+    string admin = CurrentAdmin(ctx);
+    var (ok, message, policy) = ops.SetPlayerRoomBlacklist(playerId, blocked: false, admin);
+    await repo.RecordAuditAsync(admin, "UnblacklistPrivateRoomPlayer", "Player", playerId, message, ok, message, null, ClientIp(ctx), ct);
+    return ok ? Results.Ok(new { ok = true, message, policy }) : Results.BadRequest(new { ok = false, message, policy });
+});
+
+// Player Self-Service Private Room Endpoints (strictly enforced by Admin PrivateRoomPolicy)
+app.MapPost("/api/rooms/private/create", async (
+    HttpContext ctx,
+    CreatePrivateRoomRequest? req,
+    ServerOperationsService ops,
+    GameRepository repo,
+    CancellationToken ct) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    string? token = AdminAuthService.ExtractBearerToken(ctx);
+    if (string.IsNullOrWhiteSpace(token))
+        return Results.Json(new { ok = false, message = "Cần đăng nhập tài khoản để tạo phòng riêng." }, statusCode: 401);
+
+    var state = await repo.GetHangarStateAsync(token, ct);
+    if (state == null)
+        return Results.Json(new { ok = false, message = "Phiên đăng nhập không hợp lệ hoặc đã hết hạn." }, statusCode: 401);
+
+    int requestedMax = req?.MaxPlayers ?? 8;
+    var (ok, statusCode, status) = await ops.PlayerCreateRoomAsync(state.Player.PlayerId, state.Player.Callsign, requestedMax, ct);
+    return Results.Json(status, statusCode: statusCode);
+});
+
+app.MapPost("/api/rooms/private/{code}/start", async (
+    HttpContext ctx,
+    string code,
+    ServerOperationsService ops,
+    GameRepository repo,
+    CancellationToken ct) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    string? token = AdminAuthService.ExtractBearerToken(ctx);
+    if (string.IsNullOrWhiteSpace(token))
+        return Results.Json(new { ok = false, message = "Cần đăng nhập." }, statusCode: 401);
+    var state = await repo.GetHangarStateAsync(token, ct);
+    if (state == null)
+        return Results.Json(new { ok = false, message = "Phiên đăng nhập không hợp lệ." }, statusCode: 401);
+
+    var (_, statusCode, status) = await ops.PlayerManageOwnRoomAsync(state.Player.PlayerId, state.Player.Callsign, "start", code, null, ct);
+    return Results.Json(status, statusCode: statusCode);
+});
+
+app.MapPut("/api/rooms/private/{code}/lock", async (
+    HttpContext ctx,
+    string code,
+    SetPrivateRoomLockRequest? req,
+    ServerOperationsService ops,
+    GameRepository repo,
+    CancellationToken ct) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    string? token = AdminAuthService.ExtractBearerToken(ctx);
+    if (string.IsNullOrWhiteSpace(token))
+        return Results.Json(new { ok = false, message = "Cần đăng nhập." }, statusCode: 401);
+    var state = await repo.GetHangarStateAsync(token, ct);
+    if (state == null)
+        return Results.Json(new { ok = false, message = "Phiên đăng nhập không hợp lệ." }, statusCode: 401);
+
+    var (_, statusCode, status) = await ops.PlayerManageOwnRoomAsync(state.Player.PlayerId, state.Player.Callsign, "lock", code, req?.Locked ?? true, ct);
+    return Results.Json(status, statusCode: statusCode);
+});
+
+app.MapPost("/api/rooms/private/{code}/close", async (
+    HttpContext ctx,
+    string code,
+    ServerOperationsService ops,
+    GameRepository repo,
+    CancellationToken ct) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    string? token = AdminAuthService.ExtractBearerToken(ctx);
+    if (string.IsNullOrWhiteSpace(token))
+        return Results.Json(new { ok = false, message = "Cần đăng nhập." }, statusCode: 401);
+    var state = await repo.GetHangarStateAsync(token, ct);
+    if (state == null)
+        return Results.Json(new { ok = false, message = "Phiên đăng nhập không hợp lệ." }, statusCode: 401);
+
+    var (_, statusCode, status) = await ops.PlayerManageOwnRoomAsync(state.Player.PlayerId, state.Player.Callsign, "close", code, null, ct);
+    return Results.Json(status, statusCode: statusCode);
 });
 
 // Phase 2: Economy, Aircraft Pricing & Player Inventory Management
@@ -823,6 +1028,39 @@ adminGroup.MapGet("/monetization", async (HttpContext ctx, GameRepository repo, 
     ctx.Response.Headers.CacheControl = "no-store";
     var promo = await repo.GetMonetizationPromotionAsync(ct);
     return Results.Ok(promo);
+});
+
+adminGroup.MapGet("/progression/levels", async (HttpContext ctx, GameRepository repo, CancellationToken ct) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    var cfg = await repo.GetLevelProgressionConfigAsync(ct);
+    return Results.Ok(cfg);
+});
+
+adminGroup.MapPut("/progression/levels", async (
+    HttpContext ctx,
+    SaveLevelProgressionRequest req,
+    GameRepository repo,
+    CancellationToken ct) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    string admin = CurrentAdmin(ctx);
+    var (ok, message, saved) = await repo.SaveLevelProgressionConfigAsync(req, admin, ct);
+    await repo.RecordAuditAsync(
+        admin,
+        "UpdateLevelProgression",
+        "LevelProgressionConfig",
+        GameRepository.DefaultLevelConfigKey,
+        req.Reason ?? $"Cập nhật hệ thống Cấp độ (Max Lv.{req.MaxLevel})",
+        ok,
+        message,
+        new { req.MaxLevel, LevelCount = req.Levels?.Count ?? 0, req.Reason },
+        ClientIp(ctx),
+        ct);
+
+    return ok
+        ? Results.Ok(new { ok = true, message, config = saved })
+        : Results.BadRequest(new { ok = false, message });
 });
 
 adminGroup.MapPut("/monetization", async (

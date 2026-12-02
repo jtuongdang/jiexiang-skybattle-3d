@@ -3,6 +3,7 @@ import { apiFetch, PrivateRoomStatus } from '../api';
 import { attachDialogLightDismissFallback } from '../a11yForms';
 import { CommandIcon } from '../CommandIcon';
 import { SurvivalSettingsPanel } from './SurvivalSettingsPanel';
+import { PrivateRoomGovernancePanel } from './PrivateRoomGovernancePanel';
 import { CommandData, TelemetrySample } from '../commandData';
 
 function formatDuration(sec: number): string {
@@ -183,6 +184,8 @@ export function OperationsTab({ command, onOpenAircraft }: { command: CommandDat
         <p className="panel-footnote">{room?.phase === 'playing' || room?.phase === 'finished' ? `${room.secondsLeft}s còn lại · Người thắng: ${room.winnerActorId > 0 ? `#${room.winnerActorId}` : 'Chưa có / hòa'}` : 'Tối đa 1 phòng / tiến trình · API chưa phân biệt vai trò người xem.'}</p>
       </section>
     </div>
+
+    <PrivateRoomGovernancePanel />
 
     <section className="live-console" ref={consoleRef} tabIndex={-1} aria-labelledby="console-heading"><div className="console-heading"><h3 id="console-heading"><CommandIcon name="terminal" /> Live Server Console <span className="mini-tag">TELEMETRY</span></h3><div className="btn-row"><label className="visually-hidden" htmlFor="console-source">Lọc nguồn console</label><select id="console-source" value={logSource} onChange={event => setLogSource(event.target.value)}><option value="all">Tất cả nguồn</option><option value="UDP 7777">UDP 7777</option><option value="UDP 7781">UDP 7781</option><option value="ADMIN API">Admin API</option></select><span className="hint mono">{consoleLines.length}/5 dòng gần nhất</span></div></div>
       <div className="console-lines" role="log" aria-label="Nhật ký trạng thái từ API" aria-live="off">{consoleLines.length ? consoleLines.map(line => <div className={`console-line log-${line.level}`} key={line.id}><time dateTime={line.time}>{timeLabel(line.time)}</time><span className="console-source">{line.source}</span><span className="log-level">{line.level.toUpperCase()}</span><span className="console-message">{line.text}</span></div>) : <p className="hint">Chưa có thông báo từ nguồn này.</p>}</div>

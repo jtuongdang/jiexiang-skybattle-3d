@@ -6,7 +6,7 @@ namespace SkyBattle3D.UI;
 
 public partial class FlightHud
 {
-    private PanelContainer? _survivalPanel;
+    private Control? _survivalPanel;
     private Label? _survivalTierLabel;
     private Label? _survivalEnergyLabel;
     private Label? _survivalRiskLabel;
@@ -22,38 +22,30 @@ public partial class FlightHud
     private void EnsureSurvivalPanel()
     {
         if (_survivalPanel != null || _hudRoot == null) return;
-        _survivalPanel = CreateHudPanel();
-        _survivalPanel.AnchorLeft = 0.5f;
-        _survivalPanel.AnchorRight = 0.5f;
-        _survivalPanel.GrowHorizontal = Control.GrowDirection.Both;
-        _survivalPanel.OffsetTop = 94;
-        _survivalPanel.CustomMinimumSize = new Vector2(600, 76);
-        _survivalPanel.Visible = false;
-        _hudRoot.AddChild(_survivalPanel);
+        // Integrated compact Survival Tier & Energy module docked directly above FlightTelemetry (x=-254..-30, w=224).
+        HudFrame frame = PlaceHud(_hudRoot, new HudFrame { Name = "SurvivalSlimStrip", Cut = 8, Visible = false },
+            new Rect2(-254, -196, 224, 38), new Vector2(1, 1));
+        _survivalPanel = frame;
 
-        VBoxContainer box = new();
-        box.AddThemeConstantOverride("separation", 5);
-        _survivalPanel.AddChild(box);
+        _survivalTierLabel = PlaceHud(frame, HudLabel("TIER 1/3", 11, HudCyan, HorizontalAlignment.Left),
+            new Rect2(12, 4, 118, 16));
+        _survivalTierLabel.AddThemeColorOverride("font_outline_color", new Color("#041420"));
+        _survivalTierLabel.AddThemeConstantOverride("outline_size", 3);
 
-        HBoxContainer topRow = new() { Alignment = BoxContainer.AlignmentMode.Center };
-        topRow.AddThemeConstantOverride("separation", 20);
-        box.AddChild(topRow);
+        _survivalEnergyLabel = PlaceHud(frame, HudLabel("0/40 E", 11, Colors.White, HorizontalAlignment.Right),
+            new Rect2(124, 4, 88, 16));
+        _survivalEnergyLabel.AddThemeColorOverride("font_outline_color", new Color("#041420"));
+        _survivalEnergyLabel.AddThemeConstantOverride("outline_size", 3);
 
-        _survivalTierLabel = CreateLabel("TIER 1/3", 16, HudCyan);
-        topRow.AddChild(_survivalTierLabel);
+        _survivalRiskLabel = PlaceHud(frame, HudLabel("", 10, new Color("ff6b6b"), HorizontalAlignment.Right),
+            new Rect2(124, -14, 88, 14));
+        _survivalRiskLabel.Visible = false;
 
-        _survivalEnergyLabel = CreateLabel("0 / 40 ⚡", 16, Colors.White);
-        topRow.AddChild(_survivalEnergyLabel);
+        _survivalEnergyBar = PlaceHud(frame, new HudMeter { Flat = true }, new Rect2(12, 23, 200, 8));
 
-        _survivalRiskLabel = CreateLabel("1 PILOT", 14, new Color("8ee6ff"));
-        topRow.AddChild(_survivalRiskLabel);
-
-        _survivalEnergyBar = new HudMeter { CustomMinimumSize = new Vector2(560, 8), Flat = true };
-        box.AddChild(_survivalEnergyBar);
-
-        _survivalObjectiveLabel = CreateLabel("", 12, new Color("d6efff"));
-        _survivalObjectiveLabel.HorizontalAlignment = HorizontalAlignment.Center;
-        box.AddChild(_survivalObjectiveLabel);
+        _survivalObjectiveLabel = PlaceHud(frame, HudLabel("", 10, new Color("ffb45f"), HorizontalAlignment.Left),
+            new Rect2(12, -14, 120, 14));
+        _survivalObjectiveLabel.Visible = false;
     }
 
     private void RefreshSurvivalStatus(bool mapOpen)
@@ -75,29 +67,25 @@ public partial class FlightHud
         if (_survivalTierLabel != null)
         {
             _survivalTierLabel.Text = world.Tier > 1
-                ? $"★ TIER {world.Tier}/{world.MaxTier} (+{hpBonus}% HP · +{dmgBonus}% DMG)"
-                : $"★ TIER {world.Tier}/{world.MaxTier}";
+                ? $"TIER {world.Tier}/{world.MaxTier} (+{dmgBonus}% DMG)"
+                : $"TIER {world.Tier}/{world.MaxTier}";
             _survivalTierLabel.AddThemeColorOverride("font_color", isBounty ? new Color("ffcc65") : HudCyan);
         }
 
         if (_survivalEnergyLabel != null)
         {
             _survivalEnergyLabel.Text = world.NextTierEnergy > 0
-                ? $"⚡ {world.Energy} / {world.NextTierEnergy}"
-                : $"⚡ {world.Energy} (MAX)";
+                ? $"{world.Energy}/{world.NextTierEnergy} E"
+                : $"{world.Energy} E (MAX)";
         }
 
         if (_survivalRiskLabel != null)
         {
+            _survivalRiskLabel.Visible = isBounty;
             if (isBounty)
             {
-                _survivalRiskLabel.Text = "⚠ BOUNTY TARGET · TRÙM KHU VỰC";
+                _survivalRiskLabel.Text = "⚠ BOUNTY";
                 _survivalRiskLabel.AddThemeColorOverride("font_color", new Color("ff6b6b"));
-            }
-            else
-            {
-                _survivalRiskLabel.Text = $"{world.PilotCount} PILOTS · SĂN LÕI TIẾN HÓA";
-                _survivalRiskLabel.AddThemeColorOverride("font_color", new Color("9adcf7"));
             }
         }
 

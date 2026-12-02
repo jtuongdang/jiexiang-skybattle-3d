@@ -43,7 +43,7 @@ CFG
 # Online/account access is opt-in; the offline milestone remains the default.
 if [[ ${SKYBATTLE_MOBILE_ONLINE:-0} == 1 ]]; then
     python3 - "$source_dir/project.godot" <<'PYCONFIG'
-import json, os, pathlib, urllib.parse
+import json, os, pathlib, urllib.parse, re
 api=os.environ.get('SKYBATTLE_MOBILE_API_URL','https://jiexiang-skybattle.eastasia.cloudapp.azure.com').rstrip('/')
 host=os.environ.get('SKYBATTLE_MOBILE_GAME_HOST','jiexiang-skybattle.eastasia.cloudapp.azure.com')
 uri=urllib.parse.urlparse(api)
@@ -51,8 +51,11 @@ if uri.scheme!='https' or not uri.hostname or uri.username or uri.password or ur
     raise SystemExit('Mobile account API must be an HTTPS base URL without credentials.')
 if not host or any(not(c.isascii() and (c.isalnum() or c in '.-:')) for c in host):
     raise SystemExit('Invalid mobile game host.')
+release=os.environ.get('SKYBATTLE_MOBILE_RELEASE_VERSION','1.1.0')
+if not re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[a-zA-Z0-9.-]+)?',release):
+    raise SystemExit('Invalid mobile release version.')
 with pathlib.Path(__import__('sys').argv[1]).open('a') as file:
-    file.write('\n[skybattle]\nmobile/online_enabled=true\nnetwork/api_url='+json.dumps(api)+'\nnetwork/game_host='+json.dumps(host)+'\n')
+    file.write('\n[skybattle]\nmobile/online_enabled=true\nnetwork/api_url='+json.dumps(api)+'\nnetwork/game_host='+json.dumps(host)+'\nrelease/version='+json.dumps(release)+'\n')
 PYCONFIG
 fi
 # 0000000000 is an unsigned-export placeholder, not a signing team. Override when available.
@@ -113,7 +116,7 @@ if sys.argv[3] == "1":
     manifest_path = pathlib.Path(sys.argv[2])
     with manifest_path.open("rb") as source:
         manifest = plistlib.load(source)
-    app_data_types = ("EmailAddress", "UserID", "DeviceID", "GameplayContent")
+    app_data_types = ("EmailAddress", "UserID", "DeviceID", "GameplayContent", "OtherDiagnosticData")
     existing = {
         item["NSPrivacyCollectedDataType"]: item
         for item in manifest.get("NSPrivacyCollectedDataTypes", [])

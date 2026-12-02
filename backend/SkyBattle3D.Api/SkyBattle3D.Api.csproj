@@ -11,6 +11,10 @@
     <Content Remove="game-db.local.txt" />
     <Content Include="Migrations\*.sql" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../scripts/network/SurvivalTuning.cs" Link="Models/SurvivalTuning.cs" />
+    <Compile Include="../../scripts/network/GameNotices.cs" Link="Models/GameNotices.cs" />
+    <Compile Include="../../scripts/updates/UpdateCore.cs" Link="Updates/UpdateCore.cs" />
+    <EmbeddedResource Include="../../resources/update-trust.json" LogicalName="SkyBattle.UpdateTrust.json" />
+    <Compile Include="../../scripts/network/ReleaseVersion.cs" Link="Models/ReleaseVersion.cs" />
     <Compile Include="../../scripts/network/SurvivalNpcTuning.cs" Link="Models/SurvivalNpcTuning.cs" />
     <Compile Include="../../scripts/network/WarshipBalance.cs" Link="Models/WarshipBalance.cs" />
     <Compile Include="../../scripts/network/SurvivalBotPlan.cs" Link="Models/SurvivalBotPlan.cs" />
@@ -19,7 +23,10 @@
     <Compile Include="../../scripts/combat/RocketCatalog.cs" Link="Models/RocketCatalog.cs" />
     <Compile Include="../../scripts/combat/HeavyAircraftTuning.cs" Link="Models/HeavyAircraftTuning.cs" />
     <EmbeddedResource Include="../../assets/rockets/*.glb;../../assets/rockets/catalog.json" LogicalName="RocketAssets.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../assets/fonts/Inter.ttf" LogicalName="PaymentReceipt.Inter.ttf" />
     <PackageReference Include="MailKit" Version="4.17.0" />
+    <PackageReference Include="PDFsharp" Version="6.2.4" />
+    <PackageReference Include="QRCoder" Version="1.9.0" />
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.13" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="6.1.8" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.11" />

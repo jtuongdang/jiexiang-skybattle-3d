@@ -1,0 +1,47 @@
+@startuml
+hide footbox
+skinparam backgroundColor #0B1525
+skinparam defaultFontName SansSerif
+skinparam defaultFontSize 15
+skinparam defaultFontColor #EDF4FF
+skinparam TitleFontColor #F2D18A
+skinparam TitleFontSize 25
+skinparam shadowing false
+skinparam sequence {
+    ArrowColor #8AC9F6
+    ArrowFontColor #EDF4FF
+    LifeLineBorderColor #637F9F
+    ParticipantBackgroundColor #142A43
+    ParticipantBorderColor #69A4D3
+    ParticipantFontColor #EDF4FF
+    GroupBackgroundColor #14243B
+    GroupBorderColor #637F9F
+    GroupFontColor #EDF4FF
+    GroupHeaderFontColor #EDF4FF
+    GroupBodyBackgroundColor #0F1D30
+}
+title SkyBattle 3D | Joining an online match
+
+participant "Game client" as Client
+participant "Account API" as API
+participant "Dedicated game server" as Game
+
+alt Desktop
+    Client -> API : Complete Google OAuth sign-in (HTTPS)
+else iPhone Online
+    Client -> API : Request and verify the email code (HTTPS)
+end
+API --> Client : Pilot session
+
+Client -> API : Request a join ticket (HTTPS)
+API --> Client : Short-lived join ticket
+Client -> Game : Join selected mode / map / room (ENet / UDP)
+Game -> API : Verify ticket and aircraft access
+API --> Game : Verified pilot and approved aircraft
+Game --> Client : Welcome and initial match state
+
+loop While in the match
+    Client -> Game : Flight and combat inputs (ENet / UDP)
+    Game --> Client : Authoritative match snapshots (ENet / UDP)
+end
+@enduml

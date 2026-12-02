@@ -60,6 +60,8 @@ public partial class FlightHud : CanvasLayer
     private HudIcon? _aircraftIcon;
 
     // Aircraft meters in the bottom combat dock
+    private Label? _xpLevelLabel;
+    private HudMeter? _xpBar;
     private Label? _hpLabel;
     private HudMeter? _hpBar;
     private Label? _shieldLabel;
@@ -190,6 +192,7 @@ public partial class FlightHud : CanvasLayer
 
         UserSettings.EnsureLoaded();
         BuildHudLayout();
+        if (_onlineClient != null) AddChild(new GameNoticePanel {Name="MatchGameNotices",InMatch=true});
         SyncSettingsModalFromUserSettings();
         UserSettings.Changed += SyncSettingsModalFromUserSettings;
 
@@ -267,7 +270,11 @@ public partial class FlightHud : CanvasLayer
             _hudRefreshRemaining += HudRefreshInterval * (1 + Math.Floor(-_hudRefreshRemaining / HudRefreshInterval));
 
         UpdateNavigation(delta, refreshHud);
-        if (refreshHud) RefreshSurvivalStatus(mapOpen);
+        if (refreshHud)
+        {
+            RefreshSurvivalStatus(mapOpen);
+            RefreshRankAndCursor(mapOpen);
+        }
         if (mapOpen) return;
 
         FlightState flight = _aircraft.State;
@@ -608,6 +615,9 @@ public partial class FlightHud : CanvasLayer
         if (!open) SaveHudPreferences();
         if (open)
         {
+            _cursorModeActive = false;
+            SetTop10Expanded(false);
+            SyncCursorButtonVisual(false);
             _worldNavigation?.SetExpanded(false);
             SetSettingsModalTab(openControlsTab);
             SyncSettingsModalFromUserSettings();
@@ -951,6 +961,7 @@ public partial class FlightHud : CanvasLayer
         Color shieldColor = cSt.IsShieldOvercharged ? new Color("#59ffde")
             : cSt.IsStealthCloaked ? new Color("#b77bff") : HudCyan;
         _shieldBar?.SetMeter(cSt.Shield / Mathf.Max(1.0f, cSt.MaxShield), shieldColor);
+        UpdateLiveXpMeter();
 
         bool flagship = cSt.Titanclaw != null;
         if (_boostCaption != null) _boostCaption.Text = flagship ? "REACTOR" : "BOOST";
@@ -1221,6 +1232,7 @@ public partial class FlightHud : CanvasLayer
         bool cursorUnlocked = DisplayServer.GetName() != "headless"
             && Input.MouseMode != Input.MouseModeEnum.Captured
             && !overlayOpen
+            && !_cursorModeActive
             && (_onlineClient?.ActiveSessionMode != ServerSessionMode.Elimination || _onlineClient.RoomCanFly)
             && (_aircraft == null || !_aircraft.ExternalInputOverrideActive);
 

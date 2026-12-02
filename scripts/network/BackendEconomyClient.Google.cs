@@ -64,6 +64,10 @@ public static partial class BackendEconomyClient
     [JsonSerializable(typeof(PublicMonetizationSnapshot))]
     [JsonSerializable(typeof(UnlockDiamondsWireDto))]
     [JsonSerializable(typeof(UnlockDiamondsPayload))]
+    [JsonSerializable(typeof(LeaderboardReplyWireDto))]
+    [JsonSerializable(typeof(LevelProgressionSnapshot))]
+    [JsonSerializable(typeof(CreatePrivateRoomWireReq))]
+    [JsonSerializable(typeof(PrivateRoomCreateResult))]
     private partial class AccountJson : JsonSerializerContext { }
 
 
@@ -231,6 +235,7 @@ public static partial class BackendEconomyClient
             (uri.Scheme != Uri.UriSchemeHttps && !(uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback)))
             throw new HttpRequestException("Account API requires HTTPS or local loopback.");
         using var request = new HttpRequestMessage(method, api + path);
+        request.Headers.TryAddWithoutValidation("X-SkyBattle-Version",ProjectSettings.GetSetting("skybattle/release/version","").AsString());
         if (!string.IsNullOrWhiteSpace(token)) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         if (data != null) request.Content = new StringContent(data switch
         {

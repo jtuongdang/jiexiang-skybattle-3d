@@ -1,0 +1,61 @@
+@startuml
+!pragma layout smetana
+skinparam backgroundColor #0B1525
+skinparam defaultFontName SansSerif
+skinparam defaultFontSize 15
+skinparam defaultFontColor #EDF4FF
+skinparam ArrowColor #879DBA
+skinparam ArrowFontColor #DCE8F9
+skinparam nodesep 45
+skinparam ranksep 60
+skinparam shadowing false
+skinparam Padding 8
+skinparam node {
+    BackgroundColor #14243B
+    BorderColor #637F9F
+}
+skinparam component {
+    BackgroundColor #142A43
+    BorderColor #69A4D3
+}
+skinparam database {
+    BackgroundColor #14243B
+    BorderColor #637F9F
+}
+skinparam package {
+    BackgroundColor #101F33
+    BorderColor #637F9F
+}
+skinparam cloud {
+    BackgroundColor #14243B
+    BorderColor #637F9F
+}
+skinparam TitleFontColor #F2D18A
+skinparam TitleFontSize 25
+title SkyBattle 3D | Online architecture
+
+node "Desktop\nmacOS / Windows" as Desktop #18304C
+node "iPhone\niOS Online" as Phone #163A39
+component "Admin console" as Admin #322940
+Desktop -[hidden]right-> Phone
+Phone -[hidden]right-> Admin
+
+package "Azure" as Azure {
+    component "Account API\nASP.NET Core" as API
+    component "Dedicated game server\nOne instance per mode and map" as Game
+    Game -[hidden]right-> API
+}
+cloud "Google OAuth" as Google
+cloud "SMTP provider" as Mail
+database "SQL Server" as DB
+
+Desktop -[#70BBF1]-> Game : ENet / UDP
+Phone -[#70BBF1]-> Game : ENet / UDP
+Desktop -[#7BCAB3]-> API : HTTPS • Google sign-in
+Phone -[#7BCAB3]-> API : HTTPS • email code
+Admin -[#C4A1E1]-> API : Rooms and settings
+Game -right-> API : Verify entry\nLoad settings • Report results
+API <-down-> Google : OAuth exchange
+API -down-> Mail : Send sign-in code
+API <-down-> DB : Accounts and game data
+@enduml

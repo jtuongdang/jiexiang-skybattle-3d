@@ -6,6 +6,8 @@ import { useCommandData } from './commandData';
 import { initAccessibleFormValidation } from './a11yForms';
 import { OperationsTab } from './tabs/OperationsTab';
 import { SurvivalMapTab } from './tabs/SurvivalMapTab';
+import { PaymentsTab } from './tabs/PaymentsTab';
+import { NoticesTab } from './tabs/NoticesTab';
 import { EconomyTab } from './tabs/EconomyTab';
 import { PlayersTab } from './tabs/PlayersTab';
 import { AircraftManagementTab } from './tabs/AircraftManagementTab';
@@ -13,13 +15,15 @@ import { HistoryAuditTab } from './tabs/HistoryAuditTab';
 
 import { RocketManagementTab } from './tabs/RocketManagementTab';
 
-type TabKey = 'ops' | 'survival-map' | 'economy' | 'players' | 'stats' | 'rockets' | 'history';
+type TabKey = 'ops' | 'survival-map' | 'economy' | 'payments' | 'notices' | 'players' | 'stats' | 'rockets' | 'history';
 
 const TABS: { key: TabKey; label: string; icon: CommandIconName }[] = [
   { key: 'ops', label: 'Vận hành & Phòng riêng', icon: 'pulse' },
   { key: 'stats', label: 'Máy bay, Drone & Chiến hạm', icon: 'plane' },
   { key: 'survival-map', label: 'Bản đồ Survival', icon: 'plane' },
   { key: 'economy', label: 'Kinh tế, Kim Cương & Ưu đãi', icon: 'coins' },
+  { key: 'payments', label: 'Đơn nạp & Hỗ trợ', icon: 'coins' },
+  { key: 'notices', label: 'Thông báo & Phiên bản', icon: 'alert' },
   { key: 'players', label: 'Tài khoản & Kho', icon: 'users' },
   { key: 'rockets', label: 'Rocket Management', icon: 'plane' },
   { key: 'history', label: 'Xếp hạng, Lịch sử & Audit', icon: 'history' }
@@ -70,6 +74,8 @@ export function App() {
     ops: null,
     'survival-map': null,
     economy: null,
+    payments: null,
+    notices: null,
     players: null,
     stats: null,
     rockets: null,
@@ -79,6 +85,8 @@ export function App() {
     ops: null,
     'survival-map': null,
     economy: null,
+    payments: null,
+    notices: null,
     players: null,
     stats: null,
     rockets: null,
@@ -306,7 +314,7 @@ export function App() {
               {t.label}
               {t.key !== 'survival-map' && t.key !== 'stats' && <span className="tab-count" title={t.key === 'ops' ? 'Số tiến trình đang phản hồi' : t.key === 'history' ? 'Tổng số trận trong CSDL' : 'Số bản ghi'}>{({
                 ops: command.data ? Number(command.data.dominationServer.healthState === 'live') + Number(command.data.privateRoom.serverReachable) : undefined,
-                economy: command.counts.aircraft,
+                payments: undefined, notices: undefined, economy: command.counts.aircraft,
                 players: command.data?.databaseSummary.totalPlayers,
                 rockets: undefined,
                 history: command.data?.databaseSummary.totalMatches
@@ -356,6 +364,16 @@ export function App() {
           hidden={activeTab !== 'economy'}
         >
           <EconomyTab active={activeTab === 'economy'} />
+        </div>
+
+        <div ref={el=>{panelRefs.current.payments=el;}} role="tabpanel"
+          id="panel-payments" aria-labelledby="tab-payments" hidden={activeTab !== 'payments'}>
+          <PaymentsTab active={activeTab === 'payments'} />
+        </div>
+
+        <div ref={el=>{panelRefs.current.notices=el;}} role="tabpanel"
+          id="panel-notices" aria-labelledby="tab-notices" hidden={activeTab !== 'notices'}>
+          {activeTab === 'notices' && <NoticesTab />}
         </div>
 
         <div

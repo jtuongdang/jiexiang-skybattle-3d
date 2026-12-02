@@ -130,6 +130,9 @@ public partial class HangarSceneController : Node3D
     private LineEdit? _callsignInput;
     private VBoxContainer? _roomCodeRow;
     private LineEdit? _roomCodeInput;
+    private SpinBox? _roomMaxPlayersInput;
+    private Button? _btnCreatePrivateRoom;
+    private bool _creatingPrivateRoom;
     private PanelContainer? _onlineStatusBox;
     private StyleBoxFlat? _onlineStatusStyle;
     private Label? _onlineStatusLabel;
@@ -1596,6 +1599,9 @@ public partial class HangarSceneController : Node3D
         BuildShopCarouselDock(root);
         BuildCommandDock(root);
         BuildMonetizationOverlays(root);
+        var noticesLayer=new CanvasLayer {Name="GameNoticesLayer",Layer=7};
+        AddChild(noticesLayer);
+        noticesLayer.AddChild(new GameNoticePanel {Name="GameNotices"});
     }
 
     private void BuildAircraftDetails(Control root)
@@ -2009,10 +2015,32 @@ public partial class HangarSceneController : Node3D
         _onlinePanel.AddChild(networkBadge);
 
         _roomCodeRow = new VBoxContainer { Visible = false };
-        _roomCodeRow.AddChild(CreateTextLabel("Mã phòng", 14, Foreground));
+        _roomCodeRow.AddThemeConstantOverride("separation", 6);
+        _roomCodeRow.AddChild(CreateTextLabel("Mã phòng (nhập mã mời hoặc tự tạo phòng mới)", 14, Foreground));
         _roomCodeInput = CreateFocusableLineEdit(string.Empty, "8 ký tự", maxLength: 8);
         _roomCodeInput.Name = "EliminationRoomCode";
         _roomCodeRow.AddChild(_roomCodeInput);
+
+        HBoxContainer createRow = new();
+        createRow.AddThemeConstantOverride("separation", 8);
+        _roomMaxPlayersInput = new SpinBox
+        {
+            Name = "SpinPrivateRoomCapacity",
+            MinValue = 2,
+            MaxValue = 8,
+            Step = 1,
+            Value = 8,
+            Suffix = " ng",
+            CustomMinimumSize = new Vector2(96, 36)
+        };
+        createRow.AddChild(_roomMaxPlayersInput);
+
+        _btnCreatePrivateRoom = CreateStyledButton("+ Tạo phòng mới", primary: false, minHeight: 36);
+        _btnCreatePrivateRoom.Name = "BtnCreatePrivateRoom";
+        _btnCreatePrivateRoom.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        _btnCreatePrivateRoom.Pressed += () => _ = CreatePlayerPrivateRoomAsync();
+        createRow.AddChild(_btnCreatePrivateRoom);
+        _roomCodeRow.AddChild(createRow);
         _onlinePanel.AddChild(_roomCodeRow);
 
         _onlinePanel.AddChild(CreateTextLabel("Tên phi công", 14, Foreground));
@@ -2476,5 +2504,45 @@ public partial class HangarSceneController : Node3D
             Stereo = false,
             Data = bytes
         };
+    }
+
+    private async System.Threading.Tasks.Task CreatePlayerPrivateRoomAsync()
+    {
+        if (_creatingPrivateRoom) return;
+        _creatingPrivateRoom = true;
+        if (_btnCreatePrivateRoom != null)
+        {
+            _btnCreatePrivateRoom.Disabled = true;
+            _btnCreatePrivateRoom.Text = "Đang tạo phòng...";
+        }
+        SetOnlineStatus(HangarOnlineUiState.Connecting, "Đang gửi yêu cầu tạo phòng riêng...");
+        try
+        {
+            int maxPlayers = _roomMaxPlayersInput != null ? (int)_roomMaxPlayersInput.Value : 8;
+            var res = await BackendEconomyClient.CreatePrivateRoomAsync(maxPlayers);
+            if (!IsInstanceValid(this) || !IsInsideTree()) return;
+            if (res.Ok && !string.IsNullOrWhiteSpace(res.Code))
+            {
+                if (_roomCodeInput != null) _roomCodeInput.Text = res.Code;
+                if (DisplayServer.GetName() != "headless")
+                    DisplayServer.ClipboardSet(res.Code);
+                SetOnlineStatus(
+                    HangarOnlineUiState.Idle,
+                    $"Đã tạo phòng {res.Code} ({res.Capacity} chỗ · đã sao chép mã)! Gửi mã cho bạn bè rồi bấm 'Vào phòng riêng'.");
+            }
+            else
+            {
+                SetOnlineStatus(HangarOnlineUiState.Rejected, res.Message);
+            }
+        }
+        finally
+        {
+            _creatingPrivateRoom = false;
+            if (IsInstanceValid(this) && _btnCreatePrivateRoom != null)
+            {
+                _btnCreatePrivateRoom.Disabled = false;
+                _btnCreatePrivateRoom.Text = "+ Tạo phòng mới";
+            }
+        }
     }
 }

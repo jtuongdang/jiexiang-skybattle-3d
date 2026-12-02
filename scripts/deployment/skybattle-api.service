@@ -6,6 +6,9 @@ After=network-online.target
 [Service]
 User=skybattle
 Group=skybattle
+StateDirectory=skybattle-payments
+StateDirectoryMode=0700
+Environment=Payments__Directory=/var/lib/skybattle-payments
 WorkingDirectory=/opt/skybattle-api/current
 Environment=ASPNETCORE_ENVIRONMENT=Production
 Environment=ASPNETCORE_URLS=http://127.0.0.1:5180

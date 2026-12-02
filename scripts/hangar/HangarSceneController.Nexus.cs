@@ -158,6 +158,10 @@ public partial class HangarSceneController
         diamondBtn.Pressed += () => _ = OpenDiamondTopUpModalAsync();
         actions.AddChild(diamondBtn);
 
+        _paymentUnreadButton = CreateNexusButton("Hỗ trợ nạp", "BtnPaymentSupport", 44,
+            () => _ = OpenPaymentHistory());
+        actions.AddChild(_paymentUnreadButton);
+
         _navSettingsBtn = CreateNexusButton("⚙  CÀI ĐẶT", "BtnOpenSettings", 44, ToggleNexusSettings);
         _navSettingsBtn.ToggleMode = true;
         actions.AddChild(_navSettingsBtn);

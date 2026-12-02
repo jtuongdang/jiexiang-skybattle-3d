@@ -72,6 +72,17 @@ internal static class PlayerAuthEndpoints
                 : Results.Ok(profile);
         });
 
+        auth.MapPost("/client-version",async(HttpContext ctx,ClientVersionReport report,GameRepository repo,CancellationToken ct)=>
+        {
+            if(ctx.Request.Headers["X-SkyBattle-Client"]!="1") return Results.StatusCode(403);
+            string origin=ctx.Request.Headers.Origin.ToString();
+            if(origin.Length>0 && (!Uri.TryCreate(origin,UriKind.Absolute,out var uri) || uri.Scheme!=ctx.Request.Scheme ||
+                !string.Equals(uri.Authority,ctx.Request.Host.Value,StringComparison.OrdinalIgnoreCase))) return Results.StatusCode(403);
+            try {return await repo.ReportClientVersionAsync(AdminAuthService.ExtractBearerToken(ctx),report,ct)
+                ? Results.Ok(new {ok=true}) : Results.Json(new {message="Phiên đăng nhập đã hết hạn."},statusCode:401);}
+            catch(NoticeFailure error){return Results.Json(new {message=error.Message},statusCode:error.Status);}
+        }).RequireRateLimiting("client-version");
+
         auth.MapPut("/profile/callsign", async (HttpContext ctx, CallsignUpdate req, GameRepository repo, CancellationToken ct) =>
         {
             var result = await repo.UpdatePilotCallsignAsync(AdminAuthService.ExtractBearerToken(ctx), req.Callsign, ct);
@@ -79,12 +90,18 @@ internal static class PlayerAuthEndpoints
         });
 
         auth.MapPost("/auth/join-ticket", async (
-            HttpContext ctx, GameRepository repo, PlayerJoinTickets tickets, PublicRoomDirectory rooms,
+            HttpContext ctx, GameRepository repo, PlayerJoinTickets tickets, PublicRoomDirectory rooms,GameNoticeService notices,
             string? mode, bool? captain, string? matchId, CancellationToken ct) =>
         {
             string? token = AdminAuthService.ExtractBearerToken(ctx);
             if (token == null || await repo.GetPlayerByTokenAsync(token, ct) is not { } player)
                 return Results.Json(new { message = "Hãy kiểm tra đăng nhập, quyền thiết bị và tên phi công trước khi vào trận." }, statusCode: 401);
+            string version=ctx.Request.Headers["X-SkyBattle-Version"].ToString();
+            if(version.Length>100) return Results.BadRequest(new {message="Phiên bản không hợp lệ."});
+            var status=await notices.GetStatusAsync(version,ct);
+            if(!status.OnlineAvailable)
+                return Results.Json(new {message=status.BlockReason,code=status.MaintenanceActive?"maintenance":"update_required",
+                    downloadUrl=status.Release.DownloadUrl},statusCode:status.MaintenanceActive?503:426);
             if (mode != null && (!PublicRoomDirectory.Supports(mode) || matchId?.Length > 64 || captain == true && mode != "CarrierBattle"))
                 return Results.BadRequest(new { message = "Chế độ, trận hoặc vai trò không hợp lệ." });
             var (managed, endpoint) = mode == null ? (false, null) : rooms.Assign(player.PlayerId, mode, captain == true, matchId);
@@ -94,7 +111,7 @@ internal static class PlayerAuthEndpoints
                     : "Phiên vào lại đã hết hạn hoặc trận đã kết thúc." }, statusCode: string.IsNullOrEmpty(matchId) ? 503 : 409);
             var destination = endpoint == null ? null : new PlayerJoinTickets.Destination(
                 endpoint.RoomId, player.PlayerId, captain == true, !string.IsNullOrEmpty(matchId));
-            return tickets.Issue(token, destination) is { } ticket
+            return tickets.Issue(token, destination,version) is { } ticket
                 ? Results.Ok(new { ticket, endpoint })
                 : Results.Json(new { message = "Đang có nhiều kết nối. Hãy thử lại." }, statusCode: 503);
         }).RequireRateLimiting("player-join");

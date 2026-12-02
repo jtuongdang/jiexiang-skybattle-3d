@@ -25,6 +25,7 @@ public partial class FlightHud
     {
         _compass = PlaceHud(root, new CompassView(), new Rect2(-360, 0, 720, 80), new Vector2(.5f, 0));
         _toastLabel = PlaceHud(root, HudLabel("", 18, HudCyan), new Rect2(30, 115, 500, 145));
+        BuildRankAndCursorHud(root);
         if (GetParent().GetNodeOrNull("AzureCoastWorld") == null && GetParent().Name != "AzureCoastFlightScene") return;
         _worldNavigation = new WorldNavigationView { Name = "WorldNavigation", Theme = root.Theme };
         AddChild(_worldNavigation);
@@ -55,6 +56,7 @@ public partial class FlightHud
     public override void _Input(InputEvent input)
     {
         if (_compass == null) return;
+        if (HandleRankAndCursorInput(input)) return;
         if (input is not InputEventKey { Pressed: true, Echo: false } key) return;
         if (_worldNavigation?.SearchFocused == true && key.PhysicalKeycode != Key.Escape) return;
         if (_worldNavigation?.Expanded == true && (key.PhysicalKeycode == Key.M || key.PhysicalKeycode == Key.Escape))

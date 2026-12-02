@@ -8,9 +8,10 @@ import {
   MonetizationPromotion
 } from '../api';
 import { useAdminRefresh } from '../commandData';
+import { LevelProgressionPanel } from './LevelProgressionPanel';
 
 export function EconomyTab({ active = true }: { active?: boolean }) {
-  const [subtab, setSubtab] = useState<'catalog' | 'promotions' | 'rewards'>('catalog');
+  const [subtab, setSubtab] = useState<'catalog' | 'promotions' | 'rewards' | 'levels'>('catalog');
   const [catalog, setCatalog] = useState<AircraftCatalogRow[]>([]);
   const [rewards, setRewards] = useState<EconomySettings | null>(null);
   const [selectedCode, setSelectedCode] = useState<string>('titanclaw_magma_crown');
@@ -172,6 +173,13 @@ export function EconomyTab({ active = true }: { active?: boolean }) {
           onClick={() => setSubtab('rewards')}
         >
           Thưởng Xu Trận Đấu
+        </button>
+        <button
+          type="button"
+          className={`btn${subtab === 'levels' ? ' btn-primary' : ''}`}
+          onClick={() => setSubtab('levels')}
+        >
+          Cấp độ, XP &amp; Chỉ số
         </button>
       </div>
 
@@ -635,6 +643,8 @@ export function EconomyTab({ active = true }: { active?: boolean }) {
           </button>
         </form>
       </section>
+
+      {subtab === 'levels' && <LevelProgressionPanel />}
     </div>
   );
 }

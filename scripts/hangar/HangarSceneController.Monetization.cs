@@ -252,6 +252,10 @@ public partial class HangarSceneController
             13, new Color("B8D4F0"));
         _diamondStoreContactLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         guideBox.AddChild(_diamondStoreContactLabel);
+        Button history = CreateStyledButton("Lịch sử nạp · Phản hồi / Hỗ trợ", primary: false, minHeight: 40);
+        history.Pressed += async () => await OpenPaymentHistory();
+        guideBox.AddChild(history);
+        BuildPaymentHistory(root);
         ConfigureMonetizationFocus(storeDim, closeStoreBtn, copyIdBtn, syncWalletBtn);
     }
 
@@ -273,7 +277,7 @@ public partial class HangarSceneController
 
     private bool CloseMonetizationOverlay()
     {
-        Control? open = _diamondStoreOverlay?.IsVisibleInTree() == true ? _diamondStoreOverlay
+        Control? open = _paymentOverlay?.IsVisibleInTree() == true ? _paymentOverlay : _diamondStoreOverlay?.IsVisibleInTree() == true ? _diamondStoreOverlay
             : _promoOverlay?.IsVisibleInTree() == true ? _promoOverlay : null;
         if (open == null) return false;
         open.Hide();
@@ -352,29 +356,37 @@ public partial class HangarSceneController
         if (_diamondStoreContactLabel != null && !string.IsNullOrWhiteSpace(_monetizationSnapshot?.ContactInstruction))
             _diamondStoreContactLabel.Text = _monetizationSnapshot.ContactInstruction!;
 
-        RebuildDiamondPackCards(_monetizationSnapshot?.Packs);
         _diamondStoreOverlay.Visible = true;
+        try
+        {
+            var catalog = await BackendEconomyClient.PaymentCatalogAsync(_accountLifetime.Token);
+            if (!IsInsideTree()) return;
+            RebuildDiamondPackCards(catalog.Packs);
+            _diamondStoreContactLabel!.Text = catalog.Available
+                ? "Chọn gói để tạo đơn và QR. Sau khi chuyển tiền, bấm Tôi đã chuyển tiền. Nếu chờ quá 10 phút, hãy liên hệ hỗ trợ theo đơn."
+                : "Nạp tiền chưa mở. Bạn có thể xem đơn cũ và liên hệ hỗ trợ.";
+        }
+        catch (Exception)
+        {
+            if (IsInsideTree())
+            {
+                RebuildDiamondPackCards([]);
+                _diamondStoreContactLabel!.Text = "Chưa kết nối được cửa hàng nạp. Hãy mở Lịch sử nạp để kiểm tra đơn hoặc thử lại.";
+            }
+        }
     }
 
-    private void RebuildDiamondPackCards(DiamondPackInfo[]? packs)
+    private void RebuildDiamondPackCards(PaymentPackInfo[] packs)
     {
         if (_diamondPacksGrid == null) return;
         foreach (Node child in _diamondPacksGrid.GetChildren())
             child.QueueFree();
 
-        DiamondPackInfo[] items = packs is { Length: > 0 } ? packs :
-        [
-            new("pack_60", 60, 6, "19.000đ", "KHỞI ĐẦU"),
-            new("pack_300", 300, 45, "79.000đ", ""),
-            new("pack_980", 980, 180, "249.000đ", "PHỔ BIẾN NHẤT"),
-            new("pack_1980", 1980, 420, "499.000đ", ""),
-            new("pack_3280", 3280, 800, "799.000đ", ""),
-            new("pack_6480", 6480, 1800, "1.499.000đ", "GIÁ TRỊ NHẤT")
-        ];
 
-        foreach (var pack in items)
+
+        foreach (var pack in packs)
         {
-            bool highlighted = !string.IsNullOrWhiteSpace(pack.Tag);
+            bool highlighted = pack.BonusDiamonds > 0;
             PanelContainer card = new()
             {
                 SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
@@ -392,7 +404,7 @@ public partial class HangarSceneController
             card.AddChild(box);
 
             Label tagLbl = CreateHeading(
-                highlighted ? $"★ {pack.Tag}" : "GÓI KIM CƯƠNG",
+                pack.Name,
                 11, highlighted ? new Color("FFD46A") : new Color("7DA2C8"));
             tagLbl.HorizontalAlignment = HorizontalAlignment.Center;
             box.AddChild(tagLbl);
@@ -407,9 +419,12 @@ public partial class HangarSceneController
             bonusLbl.HorizontalAlignment = HorizontalAlignment.Center;
             box.AddChild(bonusLbl);
 
-            Label priceLbl = CreateHeading(pack.PriceLabel, 16, new Color("FFF6DF"));
+            Label priceLbl = CreateHeading(pack.AmountVnd.ToString("N0") + " VNĐ", 16, new Color("FFF6DF"));
             priceLbl.HorizontalAlignment = HorizontalAlignment.Center;
             box.AddChild(priceLbl);
+            Button buy = CreateStyledButton("Tạo đơn · Thanh toán QR", primary: true, minHeight: 40);
+            buy.Pressed += async () => await CreatePaymentOrder(pack);
+            box.AddChild(buy);
         }
     }
 }

@@ -59,6 +59,7 @@ public partial class LoginSceneController : Control
 
     public override void _Ready()
     {
+        if(SkyBattle3D.Updates.DesktopUpdateAgent.HandleHealthCheck(GetTree()))return;
         if (TryBypassLoginForCli())
         {
             return;
@@ -71,6 +72,9 @@ public partial class LoginSceneController : Control
         }
 
         BuildLoginUi();
+        var noticeLayer=new CanvasLayer {Name="LoginNoticesLayer",Layer=7};
+        AddChild(noticeLayer);
+        noticeLayer.AddChild(new GameNoticePanel {Name="LoginGameNotices"});
         _ = CheckServerHealthAsync(_lifetime.Token);
 
         if (BackendEconomyClient.RequiresGoogleSignIn)

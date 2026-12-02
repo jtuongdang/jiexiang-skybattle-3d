@@ -94,6 +94,64 @@ export interface EconomySettings {
   updatedAtUtc: string;
 }
 
+export interface LevelTier {
+  level: number;
+  xpRequired: number;
+  hpBonusPct: number;
+  shieldBonusPct: number;
+  damageBonusPct: number;
+  speedBonusPct: number;
+  coinReward: number;
+  diamondReward: number;
+  title: string;
+}
+
+export interface LevelProgressionConfig {
+  revision: number;
+  maxLevel: number;
+  levels: LevelTier[];
+  updatedBy: string;
+  updatedAtUtc: string;
+}
+
+export interface PrivateRoomPolicy {
+  allowPlayerCreate: boolean;
+  maxPlayersCap: number;
+  cooldownSeconds: number;
+  maxCreationsPerHourPerPlayer: number;
+  allowHostStart: boolean;
+  allowHostLock: boolean;
+  blockedPlayerIds: string[];
+  updatedBy: string;
+  updatedAtUtc: string;
+}
+
+export interface PrivateRoomHostInfo {
+  code: string;
+  hostPlayerId: string;
+  hostCallsign: string;
+  createdByRole: 'Admin' | 'Player';
+  createdAtUtc: string;
+}
+
+export interface PrivateRoomActivityEntry {
+  timeUtc: string;
+  action: string;
+  code: string;
+  actorId: string;
+  actorCallsign: string;
+  actorRole: string;
+  capacity: number;
+  ok: boolean;
+  summary: string;
+}
+
+export interface PrivateRoomGovernance {
+  policy: PrivateRoomPolicy;
+  activeHost: PrivateRoomHostInfo | null;
+  recentActivity: PrivateRoomActivityEntry[];
+}
+
 export interface PlayerProfile {
   playerId: string;
   callsign: string;
