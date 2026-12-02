@@ -6,25 +6,29 @@
 
 Created by **J TUONG** · JIEXIANGTECH (杰祥科技)
 
-SkyBattle 3D is an arcade aerial combat game with online builds for macOS, Windows and iPhone. Fly 15 aircraft over Archipelago Frontier, explore Azure Coast in desktop Free Flight and Open World Survival, or join online battles run by a dedicated server.
+SkyBattle 3D is an arcade aerial combat game with online builds for macOS, Windows and iPhone. Fly 15 aircraft over Archipelago Frontier, explore Azure Coast in desktop Free Flight, or join online battles run by a dedicated server.
 
 ## Download
 
-**1.1.0-rc.13 desktop playtest** · [macOS ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.13/SkyBattle3D-1.1.0-rc.13-macOS.zip) · [Windows x64 ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.13/SkyBattle3D-1.1.0-rc.13-windows-x64.zip) · [Release notes and checksums](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/tag/v1.1.0-rc.13)
+**1.1.0-rc.14 desktop playtest** · [macOS ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.14/SkyBattle3D-1.1.0-rc.14-macOS.zip) · [Windows x64 ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.14/SkyBattle3D-1.1.0-rc.14-windows-x64.zip) · [Release notes and checksums](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/tag/v1.1.0-rc.14)
 
 Extract the ZIP, then open **SkyBattle 3D.app** on macOS or **SkyBattle3D.exe** on Windows.
 
-Azure Coast Free Flight includes the Redstone Plateau and Ember Isles. Press **M** to open the world map, **J** to view notification history, or **F10** for a minimal flight HUD.
-
-In private Elimination rooms, eliminated pilots can watch surviving players with a tactical radar centered on the aircraft they are following. Press **Tab** on desktop to change pilots.
-
 Starting with rc.4, the sign-in screen and lobby show a notice when a newer download is available for your platform.
 
-On desktop, sign in with Google and choose an online mode and map. The Azure playtest server must be running. If the desktop client shows your device as pending, ask an administrator to approve it. iPhone Online uses email sign-in and is available as a development install from source. The ZIP downloads above are for desktop.
+On desktop, sign in with Google and choose an online mode directly from the main Nexus lobby (or open **Chế độ Offline** for solo bot matches, Training, and Free Flight). The Azure playtest server must be running for online sessions. If the desktop client shows your device as pending, ask an administrator to approve it. iPhone Online uses email sign-in and is available as a development install from source. The ZIP downloads above are for desktop.
 
-![In-game SkyBattle Nexus lobby showing TITANCLAW-X Ω, mode selection, and the VÀO TRẬN button](.github/readme/nexus-lobby.webp)
+![SkyBattle Nexus Online-First Lobby showing VELYX Apex Chrome and the 5 online battle modes](.github/readme/nexus-lobby.webp)
 
-*SkyBattle Nexus lobby with TITANCLAW-X Ω on display.*
+*SkyBattle Nexus Online-first lobby with VELYX Apex Chrome on the orbital pad, direct online mode cards, and expandable Offline drawer.*
+
+### Nexus UI Showcase (1.1.0-rc.14)
+
+| **Offline Modes Drawer** | **Free Flight Map Showcase** |
+| :---: | :---: |
+| ![Offline Modes Drawer](.github/readme/nexus-offline-drawer.webp) | ![Free Flight Map Showcase](.github/readme/nexus-map-select.webp) |
+| **3D Cyber Hangar & Fleet Roster** | **Aircraft Shop Showroom** |
+| ![3D Cyber Hangar](.github/readme/nexus-hangar.webp) | ![Aircraft Shop Showroom](.github/readme/nexus-shop.webp) |
 
 ## Play
 
@@ -44,6 +48,8 @@ On desktop, sign in with Google and choose an online mode and map. The Azure pla
 | Hold left mouse button | Fire the primary weapon or charge an equipped laser |
 | Right mouse button / E | Launch a missile after target lock |
 | Q | Use the aircraft’s primary ability |
+| H | Toggle mid-air Hover across all fighter aircraft (offline & online) |
+| Gear button (⚙) / Esc | Open the Controls Guide & Flight Settings modal |
 
 ## Open World Survival
 
@@ -137,7 +143,7 @@ Validation covered all 12 mode/map routes, eight combat-result/replay routes, mu
 
 1. In the iPhone lobby, open **PHI CÔNG**, enter your email address, and request a code. Enter the six-digit code from your inbox and confirm sign-in.
 2. Choose **CHƠI ONLINE** and select Domination 4v4, Endless Airspace, private Elimination, or Carrier Battle 4v4. For Carrier Battle, select the pilot or captain role.
-3. For a private match, select **PHÒNG RIÊNG · SINH TỒN**, choose the map the host used, enter the eight-character invite code, and tap **VÀO TRẬN ONLINE**. An administrator starts the match once at least two pilots have joined.
+3. For a private match, select **PHÒNG RIÊNG · SINH TỒN**, choose the map the host used, enter the eight-character invite code, and tap **VÀO TRẬN ONLINE**. The host starts the match once at least two pilots have joined.
 
 The flight HUD shows a small arrow around the aiming reticle with the distance to the nearest detected enemy outside the camera view or whose target bracket cannot be drawn. Touch controls support steering from both sides, weapons, boost, abilities, carrier roles and spectator cycling. You can open the in-flight menu while the server keeps the match running.
 

@@ -20,29 +20,24 @@ public partial class FlightHud
     // panel attached to the corresponding screen edge when the viewport expands.
     private void BuildAircraftHud(Control root)
     {
-        HudFrame frame = PlaceHud(root, new HudFrame { Name = "AircraftStatus", GoldTrim = true },
-            new Rect2(-650, -174, 328, 132), new Vector2(.5f, 1));
-        _aircraftIcon = PlaceHud(frame, new HudIcon { Kind = HudIconKind.Aircraft }, new Rect2(14, 8, 63, 36));
-        _topLeftHeaderLabel = PlaceHud(frame, HudLabel("FALCON X", 23), new Rect2(88, 5, 225, 31));
-        _pilotTeamLabel = PlaceHud(frame, HudLabel("", 11, alignment: HorizontalAlignment.Right),
-            new Rect2(88, 32, 218, 13));
-        AddHudRule(frame, new Rect2(4, 44, 318, 1));
+        // Ultra-slim frameless floating Shield & HP strip anchored near the bottom edge
+        // so the space directly under the aircraft thrusters stays completely open.
+        Control strip = PlaceHud(root, new Control { Name = "AircraftStatus" },
+            new Rect2(-190, -56, 380, 42), new Vector2(0.5f, 1));
 
-        _hpBar = AddAircraftMeter(frame, 47, HudIconKind.Health, "HP", out _, out _hpLabel);
-        _shieldBar = AddAircraftMeter(frame, 73, HudIconKind.Shield, "SHIELD", out _, out _shieldLabel);
-        _boostBar = AddAircraftMeter(frame, 99, HudIconKind.Power, "BOOST", out _boostCaption, out _boostStateLabel);
-    }
+        // Row 1: Shield (thin cyan bar)
+        PlaceHud(strip, new HudIcon { Kind = HudIconKind.Shield, IconColor = HudCyan }, new Rect2(0, 2, 15, 15));
+        _shieldBar = PlaceHud(strip, new HudMeter { Flat = true }, new Rect2(24, 6, 286, 6));
+        _shieldLabel = PlaceHud(strip, HudLabel("", 14, Colors.White, HorizontalAlignment.Left), new Rect2(318, 0, 120, 18));
+        _shieldLabel.AddThemeColorOverride("font_outline_color", new Color("#041420"));
+        _shieldLabel.AddThemeConstantOverride("outline_size", 4);
 
-    private HudMeter AddAircraftMeter(
-        Control frame, int y, HudIconKind icon, string caption, out Label captionLabel, out Label reading)
-    {
-        PlaceHud(frame, new HudIcon { Kind = icon }, new Rect2(20, y + 2, 21, 20));
-        captionLabel = PlaceHud(frame, HudLabel(caption, 16), new Rect2(52, y, 77, 24));
-        HudMeter meter = PlaceHud(frame, new HudMeter(), new Rect2(126, y + 6, 184, 12));
-        reading = PlaceHud(frame, HudLabel("", 16, alignment: HorizontalAlignment.Center), new Rect2(131, y, 173, 24));
-        reading.AddThemeColorOverride("font_outline_color", new Color("#051a29"));
-        reading.AddThemeConstantOverride("outline_size", 3);
-        return meter;
+        // Row 2: HP (crisp emerald bar)
+        PlaceHud(strip, new HudIcon { Kind = HudIconKind.Health, IconColor = HudHealthColor }, new Rect2(0, 22, 15, 15));
+        _hpBar = PlaceHud(strip, new HudMeter { Flat = true }, new Rect2(24, 25, 286, 9));
+        _hpLabel = PlaceHud(strip, HudLabel("", 15, Colors.White, HorizontalAlignment.Left), new Rect2(318, 20, 120, 20));
+        _hpLabel.AddThemeColorOverride("font_outline_color", new Color("#041420"));
+        _hpLabel.AddThemeConstantOverride("outline_size", 4);
     }
 
     private void BuildDominationHud(Control root)
@@ -87,6 +82,43 @@ public partial class FlightHud
         _radarControl = PlaceHud(root, new TacticalRadarControl { Name = "TacticalRadar" },
             new Rect2(-236, 70, 200, 200), right);
 
+        // Compact Settings / Controls Guide button tucked cleanly at the upper-left corner of the radar.
+        Button gearBtn = new()
+        {
+            Name = "RadarSettingsButton",
+            TooltipText = "Hướng dẫn điều khiển & Cài đặt (ESC)",
+            FocusMode = Control.FocusModeEnum.None,
+            MouseDefaultCursorShape = Control.CursorShape.PointingHand
+        };
+        StyleBoxFlat gearNormal = new()
+        {
+            BgColor = new Color("#081d2e", 0.88f),
+            BorderColor = new Color(HudCyan, 0.85f)
+        };
+        gearNormal.SetBorderWidthAll(2);
+        gearNormal.SetCornerRadiusAll(21);
+        StyleBoxFlat gearHover = new()
+        {
+            BgColor = new Color("#123652", 0.95f),
+            BorderColor = HudGold
+        };
+        gearHover.SetBorderWidthAll(2);
+        gearHover.SetCornerRadiusAll(21);
+        gearBtn.AddThemeStyleboxOverride("normal", gearNormal);
+        gearBtn.AddThemeStyleboxOverride("hover", gearHover);
+        gearBtn.AddThemeStyleboxOverride("pressed", gearHover);
+        root.AddChild(gearBtn);
+        gearBtn.AnchorLeft = gearBtn.AnchorRight = 1f;
+        gearBtn.AnchorTop = gearBtn.AnchorBottom = 0f;
+        gearBtn.OffsetLeft = -288;
+        gearBtn.OffsetTop = 74;
+        gearBtn.OffsetRight = -246;
+        gearBtn.OffsetBottom = 116;
+        _radarSettingsIcon = PlaceHud(gearBtn, new HudIcon { Kind = HudIconKind.Gear, IconColor = Colors.White },
+            new Rect2(9, 9, 24, 24));
+        gearBtn.Pressed += () => ToggleSettingsModal(!_settingsOpen, openControlsTab: true);
+        _radarSettingsBtn = gearBtn;
+
         HudFrame badge = PlaceHud(root, new HudFrame { Name = "FrameRate", Cut = 10 },
             new Rect2(-375, 22, 340, 31), right);
         PlaceHud(badge, new HudIcon { Kind = HudIconKind.Signal }, new Rect2(19, 6, 20, 18));
@@ -97,16 +129,35 @@ public partial class FlightHud
 
     private void BuildTelemetryHud(Control root)
     {
-        HudFrame left = PlaceHud(root, new HudFrame { Name = "FlightTelemetry", Cut = 12 },
-            new Rect2(-230, -150, 200, 52), new Vector2(1, 1));
-        _speedValueLabel = PlaceHud(left, HudLabel("", 30, HudCyan, HorizontalAlignment.Center), new Rect2(8, 0, 100, 50));
-        PlaceHud(left, HudLabel("SPD · km/h", 14, alignment: HorizontalAlignment.Center), new Rect2(106, 0, 86, 50));
-        HudFrame right = PlaceHud(root, new HudFrame { Name = "Altitude", Cut = 12 },
-            new Rect2(-230, -90, 200, 52), new Vector2(1, 1));
-        _altitudeValueLabel = PlaceHud(right, HudLabel("", 30, HudCyan, HorizontalAlignment.Center), new Rect2(8, 0, 100, 50));
-        PlaceHud(right, HudLabel("ALT · m", 14, alignment: HorizontalAlignment.Center), new Rect2(106, 0, 86, 50));
-        _throttleValueLabel = PlaceHud(root, HudLabel("", 14), new Rect2(-300, -38, 60, 24), new Vector2(.5f, 1));
-        _throttleBar = PlaceHud(root, new HudMeter(), new Rect2(-240, -30, 120, 8), new Vector2(.5f, 1));
+        Vector2 bottomRight = new(1, 1);
+
+        // Vertical throttle gauge tucked neatly on the left side of the flight telemetry cluster.
+        _throttleValueLabel = PlaceHud(root, HudLabel("THR 62%", 12, new Color("#b8eeff"), HorizontalAlignment.Center),
+            new Rect2(-310, -172, 62, 18), bottomRight);
+        _throttleValueLabel.AddThemeColorOverride("font_outline_color", new Color("#041420"));
+        _throttleValueLabel.AddThemeConstantOverride("outline_size", 3);
+
+        HudFrame thrFrame = PlaceHud(root, new HudFrame { Name = "ThrottleGauge", Cut = 8 },
+            new Rect2(-290, -150, 24, 126), bottomRight);
+        _throttleBar = PlaceHud(thrFrame, new HudMeter { Vertical = true }, new Rect2(5, 6, 14, 114));
+
+        // Unified bottom-right Flight Telemetry block: SPD, ALT, and integrated BOOST bar.
+        HudFrame panel = PlaceHud(root, new HudFrame { Name = "FlightTelemetry", Cut = 12 },
+            new Rect2(-254, -150, 224, 126), bottomRight);
+
+        _speedValueLabel = PlaceHud(panel, HudLabel("", 33, HudCyan, HorizontalAlignment.Right), new Rect2(12, 6, 114, 42));
+        PlaceHud(panel, HudLabel("SPD\nkm/h", 12, new Color("#cbeeff"), HorizontalAlignment.Left), new Rect2(136, 9, 76, 36));
+
+        _altitudeValueLabel = PlaceHud(panel, HudLabel("", 33, HudCyan, HorizontalAlignment.Right), new Rect2(12, 48, 114, 42));
+        PlaceHud(panel, HudLabel("ALT\nm", 12, new Color("#cbeeff"), HorizontalAlignment.Left), new Rect2(136, 51, 76, 36));
+
+        _boostBar = PlaceHud(panel, new HudMeter { Flat = true }, new Rect2(14, 96, 196, 18));
+        _boostCaption = PlaceHud(panel, HudLabel("BOOST", 12, Colors.White, HorizontalAlignment.Left), new Rect2(22, 95, 76, 20));
+        _boostCaption.AddThemeColorOverride("font_outline_color", new Color("#051826"));
+        _boostCaption.AddThemeConstantOverride("outline_size", 3);
+        _boostStateLabel = PlaceHud(panel, HudLabel("", 12, Colors.White, HorizontalAlignment.Right), new Rect2(118, 95, 84, 20));
+        _boostStateLabel.AddThemeColorOverride("font_outline_color", new Color("#051826"));
+        _boostStateLabel.AddThemeConstantOverride("outline_size", 3);
     }
 
     private Label AddTelemetryReading(HudFrame frame, int y, HudIconKind icon, string unit)
@@ -125,36 +176,14 @@ public partial class FlightHud
 
     private void BuildControlStrips(Control root)
     {
-        _standardControls = BuildControlStrip(root, "FlightControls", ControlStripWidth, ControlStripHeight,
-            ControlStripBottom, out HBoxContainer standard);
-        _primaryWeaponLabel = AddControlHint(standard, "LMB", "GUN");
-        _missileStatusLabel = AddControlHint(standard, "RMB / E", "MISSILE");
-        _standardAbilityLabel = AddControlHint(standard, "Q", "SHIELD");
-        AddControlHint(standard, "SHIFT", "BOOST");
-        AddControlHint(standard, "ESC", "MENU");
-
-        if (_aircraft?.AllowFreeFlightHover == true)
-        {
-            const float hoverWidth = 560f;
-            const float hoverHeight = 30f;
-            float hoverTop = ControlStripBottom - ControlStripHeight - hoverHeight - 8f;
-            _hoverStrip = PlaceHud(root, new HudFrame { Name = "HoverControls", Cut = 12, GoldTrim = true, Visible = false },
-                new Rect2(-hoverWidth / 2f, hoverTop, hoverWidth, hoverHeight), new Vector2(0.5f, 1));
-            _hoverControlsLabel = PlaceHud(_hoverStrip, HudLabel("", 17, alignment: HorizontalAlignment.Center),
-                new Rect2(12, 0, hoverWidth - 24f, hoverHeight));
-        }
-
-        _flagshipControls = BuildControlStrip(root, "TitanclawControls", ControlStripWidth, ControlStripHeight,
-            ControlStripBottom, out HBoxContainer flags);
-        _primaryAbilityLabel = AddControlHint(flags, "Q", "DOMINION");
-        _crownAbilityLabel = AddControlHint(flags, "F", "CROWN");
-        _omegaAbilityLabel = AddControlHint(flags, "R", "OMEGA");
-        AddControlHint(flags, "SHIFT", "OVERDRIVE");
-        AddControlHint(flags, "ESC", "MENU");
-
-        _flagshipWeapons = BuildControlStrip(root, "TitanclawWeapons", 570, 31, -79, out HBoxContainer weapons);
-        _flagshipPrimaryWeaponLabel = AddControlHint(weapons, "LMB", "GUN", 16);
-        _flagshipMissileLabel = AddControlHint(weapons, "RMB / E", "MISSILE", 16);
+        // Bottom keybind strips are intentionally removed from the flight HUD to keep the viewport clean;
+        // full control instructions are accessible from the radar Settings (⚙) button.
+        const float hoverWidth = 520f;
+        const float hoverHeight = 30f;
+        _hoverStrip = PlaceHud(root, new HudFrame { Name = "HoverControls", Cut = 12, GoldTrim = true, Visible = false },
+            new Rect2(-hoverWidth / 2f, -94f, hoverWidth, hoverHeight), new Vector2(0.5f, 1));
+        _hoverControlsLabel = PlaceHud(_hoverStrip, HudLabel("", 15, alignment: HorizontalAlignment.Center),
+            new Rect2(12, 0, hoverWidth - 24f, hoverHeight));
     }
 
     private static HudFrame BuildControlStrip(
@@ -304,6 +333,8 @@ public partial class FlightHud
     private sealed partial class HudMeter : Control
     {
         public bool Striped { get; init; }
+        public bool Flat { get; init; }
+        public bool Vertical { get; init; }
         private float _ratio = -1;
         private Color _color;
 
@@ -319,6 +350,22 @@ public partial class FlightHud
         public override void _Draw()
         {
             if (Size.X <= 1 || Size.Y <= 1) return;
+            if (Vertical)
+            {
+                DrawRect(new Rect2(Vector2.Zero, Size), new Color("#0a2233", 0.90f));
+                float fillHeight = Size.Y * Mathf.Max(0, _ratio);
+                if (fillHeight > 0.5f)
+                    DrawRect(new Rect2(0, Size.Y - fillHeight, Size.X, fillHeight), _color);
+                return;
+            }
+            if (Flat)
+            {
+                DrawRect(new Rect2(Vector2.Zero, Size), new Color("#061926", 0.78f));
+                float fillWidth = Size.X * Mathf.Max(0, _ratio);
+                if (fillWidth > 0.5f)
+                    DrawRect(new Rect2(0, 0, fillWidth, Size.Y), _color);
+                return;
+            }
             float cut = Size.Y * 0.62f;
             DrawColoredPolygon(BarQuad(Size.X, cut), new Color("#123448", 0.92f));
             float filled = Size.X * Mathf.Max(0, _ratio);
@@ -343,16 +390,18 @@ public partial class FlightHud
             new[] { new Vector2(cut, 0), new Vector2(width, 0), new Vector2(width - cut, Size.Y), new Vector2(0, Size.Y) };
     }
 
-    private enum HudIconKind { Aircraft, Titanclaw, Health, Shield, Power, Speed, SpeedTrim, Altitude, Signal, Chevrons }
+    private enum HudIconKind { Aircraft, Titanclaw, Health, Shield, Power, Speed, SpeedTrim, Altitude, Signal, Chevrons, Gear }
 
     private sealed partial class HudIcon : Control
     {
         public HudIconKind Kind { get; set; }
         public bool Mirrored { get; init; }
+        public Color IconColor { get; set; } = HudCyan;
 
         public override void _Draw()
         {
             Vector2 center = Size * 0.5f;
+            Color ink = IconColor;
             switch (Kind)
             {
                 case HudIconKind.Aircraft:
@@ -368,15 +417,15 @@ public partial class FlightHud
                     {
                         float spread = 0.17f + i * 0.065f;
                         Vector2 inner = new(0.055f + i * 0.018f, 0.39f + i * 0.06f);
-                        DrawLine((new Vector2(0.50f, 0) + inner) * Size, new Vector2(0.50f + spread, 0.83f) * Size, HudCyan, 1.3f, true);
+                        DrawLine((new Vector2(0.50f, 0) + inner) * Size, new Vector2(0.50f + spread, 0.83f) * Size, ink, 1.3f, true);
                         DrawLine((new Vector2(0.50f, 0) + new Vector2(-inner.X, inner.Y)) * Size,
-                            new Vector2(0.50f - spread, 0.83f) * Size, HudCyan, 1.3f, true);
+                            new Vector2(0.50f - spread, 0.83f) * Size, ink, 1.3f, true);
                     }
                     break;
                 case HudIconKind.Health:
-                    DrawArc(center, Size.Y * 0.44f, 0, Mathf.Tau, 26, HudCyan, 1.65f, true);
-                    DrawLine(center - Vector2.Right * 4.0f, center + Vector2.Right * 4.0f, HudCyan, 2, true);
-                    DrawLine(center - Vector2.Down * 4.0f, center + Vector2.Down * 4.0f, HudCyan, 2, true);
+                    DrawArc(center, Size.Y * 0.44f, 0, Mathf.Tau, 26, ink, 1.65f, true);
+                    DrawLine(center - Vector2.Right * 4.0f, center + Vector2.Right * 4.0f, ink, 2, true);
+                    DrawLine(center - Vector2.Down * 4.0f, center + Vector2.Down * 4.0f, ink, 2, true);
                     break;
                 case HudIconKind.Shield:
                     DrawShape(new(0.50f, 0.03f), new(0.95f, 0.18f), new(0.86f, 0.70f), new(0.50f, 0.98f),
@@ -390,14 +439,14 @@ public partial class FlightHud
                 case HudIconKind.Speed:
                     float radius = Mathf.Min(Size.X, Size.Y) * 0.48f;
                     Vector2 hub = center + new Vector2(0, 4);
-                    DrawArc(hub, radius, Mathf.Pi * 0.87f, Mathf.Pi * 2.13f, 24, HudCyan, 1.8f, true);
+                    DrawArc(hub, radius, Mathf.Pi * 0.87f, Mathf.Pi * 2.13f, 24, ink, 1.8f, true);
                     for (int i = 0; i <= 6; i++)
                     {
                         Vector2 direction = Vector2.FromAngle(Mathf.Pi * (0.88f + i * 0.205f));
-                        DrawLine(hub + direction * (radius - 4), hub + direction * (radius - 1), HudCyan, 1, true);
+                        DrawLine(hub + direction * (radius - 4), hub + direction * (radius - 1), ink, 1, true);
                     }
-                    DrawLine(hub, hub + new Vector2(8, -9), HudCyan, 2.3f, true);
-                    DrawCircle(hub, 2.7f, HudCyan, true, -1, true);
+                    DrawLine(hub, hub + new Vector2(8, -9), ink, 2.3f, true);
+                    DrawCircle(hub, 2.7f, ink, true, -1, true);
                     break;
                 case HudIconKind.SpeedTrim:
                     DrawMultiline(new[] { new Vector2(3, Size.Y - 2), new Vector2(Size.X - 8, 2),
@@ -407,14 +456,14 @@ public partial class FlightHud
                     Vector2[] mountain = { new(0.04f, 0.83f), new(0.39f, 0.27f), new(0.47f, 0.41f),
                         new(0.62f, 0.10f), new(0.96f, 0.83f), new(0.04f, 0.83f) };
                     for (int i = 0; i < mountain.Length; i++) mountain[i] *= Size;
-                    DrawPolyline(mountain, HudCyan, 1.8f, true);
+                    DrawPolyline(mountain, ink, 1.8f, true);
                     DrawShape(new(0.62f, 0.24f), new(0.78f, 0.63f), new(0.62f, 0.55f), new(0.52f, 0.65f));
                     break;
                 case HudIconKind.Signal:
                     for (int i = 0; i < 4; i++)
                     {
                         float height = 4 + 3.5f * i;
-                        DrawRect(new Rect2(i * 4.6f + 1, Size.Y - height - 2, 2.5f, height), HudCyan);
+                        DrawRect(new Rect2(i * 4.6f + 1, Size.Y - height - 2, 2.5f, height), ink);
                     }
                     break;
                 case HudIconKind.Chevrons:
@@ -428,13 +477,26 @@ public partial class FlightHud
                         DrawPolyline(points, HudGold, 2.7f, true);
                     }
                     break;
+                case HudIconKind.Gear:
+                    float outerR = Mathf.Min(Size.X, Size.Y) * 0.43f;
+                    float ringR = outerR * 0.68f;
+                    float innerR = outerR * 0.32f;
+                    for (int i = 0; i < 8; i++)
+                    {
+                        float angle = i * Mathf.Tau / 8f;
+                        Vector2 dir = Vector2.FromAngle(angle);
+                        DrawLine(center + dir * (ringR - 1f), center + dir * outerR, ink, 3.2f, true);
+                    }
+                    DrawArc(center, ringR, 0, Mathf.Tau, 28, ink, 2.6f, true);
+                    DrawArc(center, innerR, 0, Mathf.Tau, 20, ink, 1.8f, true);
+                    break;
             }
         }
 
         private void DrawShape(params Vector2[] points)
         {
             for (int i = 0; i < points.Length; i++) points[i] *= Size;
-            DrawColoredPolygon(points, HudCyan);
+            DrawColoredPolygon(points, IconColor);
         }
     }
 }

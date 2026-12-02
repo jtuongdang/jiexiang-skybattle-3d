@@ -128,7 +128,7 @@ public partial class LoginSceneController : Control
         ColorRect scrim = new()
         {
             Name = "RightScrim",
-            Color = new Color(0.03f, 0.05f, 0.09f, 0.28f),
+            Color = new Color(0.02f, 0.04f, 0.08f, 0.36f),
             MouseFilter = MouseFilterEnum.Ignore
         };
         scrim.SetAnchorsPreset(LayoutPreset.FullRect);
@@ -169,57 +169,34 @@ public partial class LoginSceneController : Control
         PanelContainer card = new()
         {
             Name = "LoginCard",
-            CustomMinimumSize = new Vector2(468, 0)
+            CustomMinimumSize = new Vector2(484, 0)
         };
-        StyleBoxFlat cardStyle = new()
-        {
-            BgColor = new Color(0.055f, 0.082f, 0.133f, 0.88f),
-            BorderColor = new Color(0.86f, 0.68f, 0.36f, 0.78f),
-            BorderWidthLeft = 2,
-            BorderWidthRight = 2,
-            BorderWidthTop = 2,
-            BorderWidthBottom = 2,
-            CornerRadiusTopLeft = 18,
-            CornerRadiusTopRight = 18,
-            CornerRadiusBottomLeft = 18,
-            CornerRadiusBottomRight = 18,
-            ShadowColor = new Color(0f, 0f, 0f, 0.58f),
-            ShadowSize = 24,
-            ContentMarginLeft = 36,
-            ContentMarginRight = 36,
-            ContentMarginTop = 34,
-            ContentMarginBottom = 28
-        };
-        card.AddThemeStyleboxOverride("panel", cardStyle);
+        card.AddThemeStyleboxOverride("panel", NexusUiKit.PanelGlassGold(36, 30));
         cardCenter.AddChild(card);
 
         VBoxContainer vbox = new();
-        vbox.AddThemeConstantOverride("separation", 14);
+        vbox.AddThemeConstantOverride("separation", 12);
         card.AddChild(vbox);
 
-        ColorRect accentLine = new()
+        // Official SKYBATTLE NEXUS winged wordmark
+        TextureRect nexusLogo = new()
         {
-            CustomMinimumSize = new Vector2(0, 3),
-            Color = new Color(0.92f, 0.24f, 0.24f, 0.95f)
+            Name = "LoginNexusWordmark",
+            Texture = LoadUiTexture("res://assets/ui/nexus-wordmark.png"),
+            CustomMinimumSize = new Vector2(0, 108),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            MouseFilter = MouseFilterEnum.Ignore
         };
-        vbox.AddChild(accentLine);
-
-        Label title = new()
-        {
-            Text = "SKYBATTLE 3D",
-            HorizontalAlignment = HorizontalAlignment.Center
-        };
-        title.AddThemeFontSizeOverride("font_size", 40);
-        title.AddThemeColorOverride("font_color", new Color(0.96f, 0.97f, 0.99f));
-        vbox.AddChild(title);
+        vbox.AddChild(nexusLogo);
 
         Label subtitle = new()
         {
-            Text = "ENDLESS AIRSPACE",
+            Text = "───   ENDLESS AIRSPACE   ───",
             HorizontalAlignment = HorizontalAlignment.Center
         };
-        subtitle.AddThemeFontSizeOverride("font_size", 15);
-        subtitle.AddThemeColorOverride("font_color", new Color(0.76f, 0.83f, 0.92f, 0.9f));
+        subtitle.AddThemeFontSizeOverride("font_size", 14);
+        subtitle.AddThemeColorOverride("font_color", NexusUiKit.GoldWarm);
         vbox.AddChild(subtitle);
 
         vbox.AddChild(new ReleaseUpdateBanner());
@@ -757,15 +734,10 @@ public partial class LoginSceneController : Control
         {
             Name = name,
             Text = text,
-            CustomMinimumSize = new Vector2(0, 56),
+            CustomMinimumSize = new Vector2(0, 68),
             MouseDefaultCursorShape = CursorShape.PointingHand
         };
-        btn.AddThemeFontSizeOverride("font_size", 19);
-        btn.AddThemeColorOverride("font_color", Colors.White);
-        btn.AddThemeStyleboxOverride("normal", CreatePrimaryButtonStyle(new Color(0.84f, 0.19f, 0.24f), new Color(0.95f, 0.72f, 0.36f)));
-        btn.AddThemeStyleboxOverride("hover", CreatePrimaryButtonStyle(new Color(0.93f, 0.25f, 0.28f), new Color(1.0f, 0.82f, 0.48f)));
-        btn.AddThemeStyleboxOverride("pressed", CreatePrimaryButtonStyle(new Color(0.68f, 0.14f, 0.18f), new Color(0.82f, 0.58f, 0.28f)));
-        btn.AddThemeStyleboxOverride("disabled", CreatePrimaryButtonStyle(new Color(0.32f, 0.35f, 0.40f), new Color(0.42f, 0.45f, 0.50f)));
+        NexusUiKit.StylePrimaryCtaButton(btn, fontSize: 19, attachShimmer: true);
         return btn;
     }
 
@@ -775,14 +747,10 @@ public partial class LoginSceneController : Control
         {
             Name = name,
             Text = text,
-            CustomMinimumSize = new Vector2(0, 42),
+            CustomMinimumSize = new Vector2(0, 44),
             MouseDefaultCursorShape = CursorShape.PointingHand
         };
-        btn.AddThemeFontSizeOverride("font_size", 14);
-        btn.AddThemeColorOverride("font_color", new Color(0.82f, 0.88f, 0.95f));
-        btn.AddThemeStyleboxOverride("normal", CreateSecondaryButtonStyle(new Color(0.11f, 0.16f, 0.24f, 0.72f)));
-        btn.AddThemeStyleboxOverride("hover", CreateSecondaryButtonStyle(new Color(0.16f, 0.23f, 0.34f, 0.88f)));
-        btn.AddThemeStyleboxOverride("pressed", CreateSecondaryButtonStyle(new Color(0.08f, 0.12f, 0.18f, 0.90f)));
+        NexusUiKit.StyleNavButton(btn, fontSize: 14);
         return btn;
     }
 

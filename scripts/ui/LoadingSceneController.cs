@@ -149,28 +149,18 @@ public partial class LoadingSceneController : Control
         bg.SetAnchorsPreset(LayoutPreset.FullRect);
         AddChild(bg);
 
-        // Bottom HUD overlay strip
+        // Bottom Chamfered Gold HUD overlay strip
         PanelContainer bottomBar = new()
         {
             Name = "BottomLoadingHud",
-            AnchorLeft = 0f,
-            AnchorRight = 1f,
+            AnchorLeft = 0.04f,
+            AnchorRight = 0.96f,
             AnchorTop = 1f,
             AnchorBottom = 1f,
-            OffsetTop = -148,
-            OffsetBottom = 0
+            OffsetTop = -164,
+            OffsetBottom = -22
         };
-        StyleBoxFlat barPanelStyle = new()
-        {
-            BgColor = new Color(0.04f, 0.06f, 0.10f, 0.84f),
-            BorderColor = new Color(0.86f, 0.66f, 0.34f, 0.45f),
-            BorderWidthTop = 1,
-            ContentMarginLeft = 72,
-            ContentMarginRight = 72,
-            ContentMarginTop = 22,
-            ContentMarginBottom = 22
-        };
-        bottomBar.AddThemeStyleboxOverride("panel", barPanelStyle);
+        bottomBar.AddThemeStyleboxOverride("panel", NexusUiKit.DockFleetTray(48, 20));
         AddChild(bottomBar);
 
         VBoxContainer vbox = new();
@@ -224,18 +214,19 @@ public partial class LoadingSceneController : Control
         };
         StyleBoxFlat fillStyle = new()
         {
-            BgColor = new Color(0.92f, 0.24f, 0.20f, 0.98f),
-            BorderColor = new Color(1.0f, 0.82f, 0.44f, 0.95f),
+            BgColor = new Color("E8A22B"),
+            BorderColor = new Color("FFF0B8"),
             BorderWidthRight = 3,
             CornerRadiusTopLeft = 6,
             CornerRadiusTopRight = 6,
             CornerRadiusBottomLeft = 6,
             CornerRadiusBottomRight = 6,
-            ShadowColor = new Color(1.0f, 0.45f, 0.22f, 0.55f),
+            ShadowColor = new Color(1.0f, 0.72f, 0.24f, 0.55f),
             ShadowSize = 8
         };
         _progressBar.AddThemeStyleboxOverride("background", trackStyle);
         _progressBar.AddThemeStyleboxOverride("fill", fillStyle);
+        NexusUiKit.AttachShimmerSweep(_progressBar, cycleSeconds: 2.2f);
         vbox.AddChild(_progressBar);
 
         int tipIndex = Math.Abs(System.Environment.TickCount) % TacticalTips.Length;

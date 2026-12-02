@@ -34,7 +34,8 @@ public partial class OnlineClientController : Node
     private readonly record struct PredictedInputEntry(
         uint Seq,
         float Dt,
-        FlightInputSample Sample);
+        FlightInputSample Sample,
+        bool Hovering);
 
     private readonly record struct DelayedPacket(
         double SendAtSec,
@@ -298,7 +299,11 @@ public partial class OnlineClientController : Node
         _pendingFlagshipAbilities=InputButtons.None;
         _unackedInputs.Clear();
         _serverDepartureActive = false;
-        if (_localPlayer != null) _localPlayer.State.Departure = null;
+        if (_localPlayer != null)
+        {
+            _localPlayer.State.Departure = null;
+            _localPlayer.CancelHover();
+        }
         _camera?.SetSpectatorTarget(null);
         _spectatedAircraft = null;
         EliminationState = new RoomState(RoomPhase.Closed, 0, 0, -1, Array.Empty<RoomStanding>());
@@ -453,6 +458,7 @@ public partial class OnlineClientController : Node
             if (_pendingMissilePress) buttons |= InputButtons.FireMissile;
             if (_pendingShieldPress) buttons |= InputButtons.ShieldAbility;
             if (_pendingResetPress) buttons |= InputButtons.ManualReset;
+            if (_localPlayer.IsHovering) buttons |= InputButtons.Hover;
             buttons |= _pendingFlagshipAbilities | touchActions;
         }
 
@@ -492,20 +498,27 @@ public partial class OnlineClientController : Node
         if (EnableClientPrediction && _localPlayer.CombatState.IsAlive && _localPlayer.Config != null)
         {
             _localPlayer.State.IsHyperDashActive = _localPlayer.CombatState.IsHyperDashing;
-            _localPlayer.GlobalBasis = FlightSimulation.Step(
-                _localPlayer.GlobalBasis,
-                _localPlayer.GlobalPosition.Y,
-                sample,
-                _localPlayer.Config,
-                _localPlayer.State,
-                dt);
+            if (_localPlayer.Hover != HoverPhase.Off)
+            {
+                _localPlayer.StepOnlineHoverPrediction(sample, _localPlayer.Config, dt);
+            }
+            else
+            {
+                _localPlayer.GlobalBasis = FlightSimulation.Step(
+                    _localPlayer.GlobalBasis,
+                    _localPlayer.GlobalPosition.Y,
+                    sample,
+                    _localPlayer.Config,
+                    _localPlayer.State,
+                    dt);
+            }
 
             _localPlayer.Velocity = _localPlayer.State.Velocity;
             _localPlayer.MoveAndSlide();
             _localPlayer.State.AltitudeMeters = _localPlayer.GlobalPosition.Y - _localPlayer.Config.SeaLevelY;
             _localPlayer.UpdateThrusterVisualsOnly(dt);
 
-            _unackedInputs.Add(new PredictedInputEntry(seq, dt, sample));
+            _unackedInputs.Add(new PredictedInputEntry(seq, dt, sample, _localPlayer.IsHovering));
             while (_unackedInputs.Count > 150)
             {
                 _unackedInputs.RemoveAt(0);
@@ -1040,6 +1053,8 @@ public partial class OnlineClientController : Node
         bool wasDeparting = _serverDepartureActive;
         _serverDepartureActive = auth.IsAlive && auth.Departure.HasValue;
         CarrierBoarding = auth.IsAlive && auth.CarrierBoarding;
+        if (!auth.IsAlive || justRespawned || CarrierBoarding || _serverDepartureActive)
+            _localPlayer.CancelHover();
 
         cs.IsAlive = auth.IsAlive;
         cs.Health = auth.Health;
@@ -1104,10 +1119,25 @@ public partial class OnlineClientController : Node
         };
         Vector3 reconPos = auth.Position;
         Basis reconBasis = authBasis;
+        HoverMotionState reconHover = default;
+        if (auth.Velocity.Length() < _localPlayer.Config.MinSpeed * 0.95f)
+        {
+            if (_localPlayer.IsHovering)
+                reconHover.BeginBraking(replayState.Throttle);
+            else if (_localPlayer.Hover == HoverPhase.Accelerating)
+                reconHover.BeginAcceleration();
+        }
 
         foreach (PredictedInputEntry entry in _unackedInputs)
         {
-            reconBasis = FlightSimulation.Step(reconBasis, reconPos.Y, entry.Sample, _localPlayer.Config, replayState, entry.Dt);
+            if (entry.Hovering && !reconHover.IsHovering)
+                reconHover.BeginBraking(replayState.Throttle);
+            else if (!entry.Hovering && reconHover.IsHovering)
+                reconHover.BeginAcceleration();
+
+            reconBasis = reconHover.IsActive
+                ? reconHover.Step(reconBasis, replayState.Velocity, entry.Sample, _localPlayer.Config, replayState, entry.Dt)
+                : FlightSimulation.Step(reconBasis, reconPos.Y, entry.Sample, _localPlayer.Config, replayState, entry.Dt);
             reconPos += replayState.Velocity * entry.Dt;
         }
 

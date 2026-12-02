@@ -109,6 +109,8 @@ public partial class FlightHud : CanvasLayer
 
     // Tactical Radar & FPS
     private TacticalRadarControl? _radarControl;
+    private Button? _radarSettingsBtn;
+    private HudIcon? _radarSettingsIcon;
     private Label? _perfReadoutLabel;
     private bool _perfReadoutOnline;
 
@@ -129,6 +131,12 @@ public partial class FlightHud : CanvasLayer
     private LineEdit? _callsignInput;
     private Label? _onlineStatusLabel;
     private PanelContainer? _settingsModal;
+    private Label? _settingsModalTitle;
+    private Button? _tabControlsBtn;
+    private Button? _tabSettingsBtn;
+    private Control? _controlsGuideContent;
+    private Control? _settingsTabContent;
+    private bool _settingsShowingControls = true;
     private PanelContainer? _resultModal;
     private Label? _resultHeaderLabel;
     private Label? _resultStatsLabel;
@@ -570,21 +578,32 @@ public partial class FlightHud : CanvasLayer
         {
             _settingsOpen = false;
             if (_settingsModal != null) _settingsModal.Visible = false;
+            if (_radarSettingsIcon != null)
+            {
+                _radarSettingsIcon.IconColor = Colors.White;
+                _radarSettingsIcon.QueueRedraw();
+            }
         }
     }
 
-    public void ToggleSettingsModal(bool open)
+    public void ToggleSettingsModal(bool open, bool openControlsTab = false)
     {
         _settingsOpen = open;
         if (_settingsModal != null)
         {
             _settingsModal.Visible = open;
         }
+        if (_radarSettingsIcon != null)
+        {
+            _radarSettingsIcon.IconColor = open ? HudGold : Colors.White;
+            _radarSettingsIcon.QueueRedraw();
+        }
 
         if (!open) SaveHudPreferences();
         if (open)
         {
             _worldNavigation?.SetExpanded(false);
+            SetSettingsModalTab(openControlsTab);
             SyncSettingsModalFromUserSettings();
             _btnResumeMatch?.CallDeferred(Control.MethodName.GrabFocus);
         }
@@ -914,15 +933,15 @@ public partial class FlightHud : CanvasLayer
 
     private void UpdateTelemetryBars(FlightConfig fCfg, FlightState fSt, CombatantState cSt)
     {
-        if (_hpLabel != null) _hpLabel.Text = $"{Mathf.CeilToInt(cSt.Health)}/{Mathf.RoundToInt(cSt.MaxHealth)}";
+        if (_hpLabel != null) _hpLabel.Text = $"{Mathf.CeilToInt(cSt.Health)}";
         _hpBar?.SetMeter(cSt.Health / Mathf.Max(1.0f, cSt.MaxHealth), HudHealthColor);
 
-        string shieldState = cSt.IsShieldOvercharged ? " · OVERCHARGED"
+        string shieldState = cSt.IsShieldOvercharged ? " · MAX"
             : cSt.IsStealthCloaked ? " · STEALTH"
             : cSt.IsHyperDashing ? " · DASH"
-            : cSt.MaxShield > 0.0f && cSt.Shield <= 0.5f ? " · BROKEN SHIELD" : "";
+            : cSt.MaxShield > 0.0f && cSt.Shield <= 0.5f ? " · !" : "";
         if (_shieldLabel != null)
-            _shieldLabel.Text = $"{Mathf.CeilToInt(cSt.Shield)}/{Mathf.RoundToInt(cSt.MaxShield)}{shieldState}";
+            _shieldLabel.Text = $"{Mathf.CeilToInt(cSt.Shield)}{shieldState}";
         Color shieldColor = cSt.IsShieldOvercharged ? new Color("#59ffde")
             : cSt.IsStealthCloaked ? new Color("#b77bff") : HudCyan;
         _shieldBar?.SetMeter(cSt.Shield / Mathf.Max(1.0f, cSt.MaxShield), shieldColor);
@@ -931,15 +950,14 @@ public partial class FlightHud : CanvasLayer
         if (_boostCaption != null) _boostCaption.Text = flagship ? "REACTOR" : "BOOST";
         if (_boostStateLabel != null)
         {
-            string state = fSt.IsHyperDashActive ? " · DASH"
-                : fSt.IsBoosting ? (flagship ? " · OVERDRIVE" : " · BOOST") : "";
-            _boostStateLabel.Text = $"{Mathf.RoundToInt(fSt.BoostEnergy)}/{Mathf.RoundToInt(fCfg.MaxBoostEnergy)}{state}";
+            int boostPct = Mathf.RoundToInt(fSt.BoostEnergy / Mathf.Max(1.0f, fCfg.MaxBoostEnergy) * 100.0f);
+            _boostStateLabel.Text = $"{boostPct}%";
         }
         _boostBar?.SetMeter(fSt.BoostEnergy / Mathf.Max(1.0f, fCfg.MaxBoostEnergy), HudGold);
 
         if (_speedValueLabel != null) _speedValueLabel.Text = $"{Mathf.RoundToInt(fSt.CurrentSpeed * fCfg.HudSpeedMultiplier)}";
         if (_altitudeValueLabel != null) _altitudeValueLabel.Text = $"{Mathf.RoundToInt(Mathf.Max(0.0f, fSt.AltitudeMeters))}";
-        if (_throttleValueLabel != null) _throttleValueLabel.Text = $"{Mathf.RoundToInt(fSt.Throttle * 100.0f)}%";
+        if (_throttleValueLabel != null) _throttleValueLabel.Text = $"THR {Mathf.RoundToInt(fSt.Throttle * 100.0f)}%";
         _throttleBar?.SetMeter(fSt.Throttle, HudCyan);
 
         if (_standardControls == null || _flagshipControls == null || _flagshipWeapons == null) return;
@@ -1155,15 +1173,11 @@ public partial class FlightHud : CanvasLayer
     private void UpdateHoverControls(PlayerAircraft aircraft)
     {
         if (_hoverStrip == null || _hoverControlsLabel == null) return;
-        _hoverStrip.Visible = aircraft.CanHover && aircraft.CombatState.IsAlive && !aircraft.GameplayOverlayBlockingInput;
+        _hoverStrip.Visible = !_minimalHud && aircraft.IsHovering && aircraft.CombatState.IsAlive && !aircraft.GameplayOverlayBlockingInput;
         if (!_hoverStrip.Visible) return;
-        string instruction = aircraft.Hover switch
-        {
-            HoverPhase.Braking => "BRAKING · H / W TO RESUME",
-            HoverPhase.Holding => "HOVER · A/D TURN · MOUSE LOOK · H / W RESUME",
-            HoverPhase.Accelerating => "ACCELERATING · H TO HOVER",
-            _ => "H  HOVER"
-        };
+        string instruction = aircraft.Hover == HoverPhase.Braking
+            ? "ĐANG PHANH ĐỨNG YÊN · H / W để bay tiếp"
+            : "ĐANG ĐỨNG YÊN · Di chuột quan sát · A / D xoay · H / W bay tiếp";
         if (_hoverControlsLabel.Text != instruction)
             _hoverControlsLabel.Text = instruction;
     }
@@ -1241,8 +1255,6 @@ public partial class FlightHud : CanvasLayer
         _reticleOverlay.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         root.AddChild(_reticleOverlay);
 
-        _combatDock = PlaceHud(root, new HudFrame { Name = "CombatDock", Cut = 20 },
-            new Rect2(-660, -180, 1170, 150), new Vector2(.5f, 1));
         BuildAircraftHud(root);
 
         BuildDominationHud(root);
@@ -1394,16 +1406,78 @@ public partial class FlightHud : CanvasLayer
         btnLobbyBack.Pressed += () => _trainingDirector?.ReturnToHangar();
         lobbyBox.AddChild(btnLobbyBack);
 
-        // 2. Live Shared Settings & Pause Modal (Esc) — Synchronized with Hangar via user://settings.cfg
-        _settingsModal = CreateModalCard(root, new Vector2(490, 440));
+        // 2. Live Shared Controls Guide & Settings Modal (Radar ⚙ button / Esc) — Synchronized with Hangar via user://settings.cfg
+        _settingsModal = CreateModalCard(root, new Vector2(680, 480));
         _settingsModal.Visible = false;
+        VBoxContainer modalRoot = new();
+        modalRoot.AddThemeConstantOverride("separation", 12);
+        _settingsModal.AddChild(modalRoot);
+
+        // Header bar: Title + Tabs (Phím điều khiển / Cài đặt) + Close button
+        HBoxContainer modalHeader = new();
+        modalHeader.AddThemeConstantOverride("separation", 10);
+        modalRoot.AddChild(modalHeader);
+
+        _settingsModalTitle = CreateLabel("HƯỚNG DẪN ĐIỀU KHIỂN", 20, Colors.White);
+        _settingsModalTitle.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        modalHeader.AddChild(_settingsModalTitle);
+
+        _tabControlsBtn = CreateTabButton("Phím điều khiển", active: true);
+        _tabControlsBtn.Pressed += () => SetSettingsModalTab(showControls: true);
+        modalHeader.AddChild(_tabControlsBtn);
+
+        _tabSettingsBtn = CreateTabButton("Cài đặt", active: false);
+        _tabSettingsBtn.Pressed += () => SetSettingsModalTab(showControls: false);
+        modalHeader.AddChild(_tabSettingsBtn);
+
+        Button closeModalBtn = CreateTabButton("✕", active: false);
+        closeModalBtn.CustomMinimumSize = new Vector2(36, 34);
+        closeModalBtn.Pressed += () => ToggleSettingsModal(false);
+        modalHeader.AddChild(closeModalBtn);
+
+        ColorRect headerDivider = new() { Color = new Color(HudCyan, 0.28f), CustomMinimumSize = new Vector2(0, 1) };
+        modalRoot.AddChild(headerDivider);
+
+        // Tab 1: Vietnamese Controls Guide (2-column grid matching hud_controls_modal_v3)
+        VBoxContainer controlsContent = new();
+        controlsContent.AddThemeConstantOverride("separation", 14);
+        controlsContent.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
+        modalRoot.AddChild(controlsContent);
+        _controlsGuideContent = controlsContent;
+
+        HBoxContainer columns = new();
+        columns.AddThemeConstantOverride("separation", 28);
+        columns.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
+        controlsContent.AddChild(columns);
+
+        VBoxContainer leftCol = new() { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        leftCol.AddThemeConstantOverride("separation", 10);
+        leftCol.AddChild(CreateLabel("BAY & CƠ ĐỘNG", 13, HudCyan));
+        AddGuideRow(leftCol, "Chuột", "Điều hướng mũi máy bay");
+        AddGuideRow(leftCol, "W / S", "Tăng / Giảm ga động cơ");
+        AddGuideRow(leftCol, "A / D", "Nghiêng cánh trái / phải");
+        AddGuideRow(leftCol, "SHIFT", "Tăng tốc Boost");
+        AddGuideRow(leftCol, "H", "Đứng yên trên không (Hover)");
+        columns.AddChild(leftCol);
+
+        VBoxContainer rightCol = new() { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        rightCol.AddThemeConstantOverride("separation", 10);
+        rightCol.AddChild(CreateLabel("CHIẾN ĐẤU & GIAO DIỆN", 13, HudGold));
+        AddGuideRow(rightCol, "LMB", "Bắn súng chính");
+        AddGuideRow(rightCol, "RMB / E", "Phóng tên lửa khóa mục tiêu");
+        AddGuideRow(rightCol, "Q", "Kích hoạt kỹ năng (Lá chắn)");
+        AddGuideRow(rightCol, "M", "Mở bản đồ thế giới");
+        AddGuideRow(rightCol, "+ / -", "Thu phóng Minimap");
+        AddGuideRow(rightCol, "F10", "Ẩn / Hiện giao diện HUD");
+        columns.AddChild(rightCol);
+
+        // Tab 2: Live Flight Settings
         VBoxContainer setBox = new();
         setBox.AddThemeConstantOverride("separation", 7);
-        _settingsModal.AddChild(setBox);
-
-        Label setTitle = CreateLabel("FLIGHT SETTINGS", 18, new Color(0.55f, 0.90f, 1.0f));
-        setTitle.HorizontalAlignment = HorizontalAlignment.Center;
-        setBox.AddChild(setTitle);
+        setBox.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
+        setBox.Visible = false;
+        modalRoot.AddChild(setBox);
+        _settingsTabContent = setBox;
 
         _volValLabel = CreateLabel("Effects volume: 75%", 13, Colors.White);
         setBox.AddChild(_volValLabel);
@@ -1479,9 +1553,6 @@ public partial class FlightHud : CanvasLayer
 
         BuildHudPreferences(setBox);
         ApplyHudPreferences();
-        _btnResumeMatch = CreateActionButton("RESUME FLIGHT (ESC)", primary: true);
-        _btnResumeMatch.Pressed += () => ToggleSettingsModal(false);
-        setBox.AddChild(_btnResumeMatch);
 
         HBoxContainer quickRestartRow = new();
         _quickRestartRow = quickRestartRow;
@@ -1507,13 +1578,33 @@ public partial class FlightHud : CanvasLayer
         };
         quickRestartRow.AddChild(btnReplayTraining);
 
-        Button btnMainMenu = CreateActionButton("RETURN TO HANGAR", primary: false);
+        // Shared modal footer: hint + Return to Hangar + Continue Flight (amber)
+        ColorRect footerDivider = new() { Color = new Color(HudCyan, 0.22f), CustomMinimumSize = new Vector2(0, 1) };
+        modalRoot.AddChild(footerDivider);
+
+        HBoxContainer footerRow = new();
+        footerRow.AddThemeConstantOverride("separation", 10);
+        modalRoot.AddChild(footerRow);
+
+        Label footerHint = CreateLabel("Nhấn ESC để đóng bảng và tiếp tục bay", 12, new Color("#9bb8cc"));
+        footerHint.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        footerRow.AddChild(footerHint);
+
+        Button btnMainMenu = CreateActionButton("VỀ SẢNH", primary: false);
+        btnMainMenu.CustomMinimumSize = new Vector2(118, 38);
         btnMainMenu.Pressed += () =>
         {
             ToggleSettingsModal(false);
             _trainingDirector?.ReturnToHangar();
         };
-        setBox.AddChild(btnMainMenu);
+        footerRow.AddChild(btnMainMenu);
+
+        _btnResumeMatch = CreateActionButton("TIẾP TỤC BAY", primary: true);
+        _btnResumeMatch.CustomMinimumSize = new Vector2(150, 38);
+        _btnResumeMatch.Pressed += () => ToggleSettingsModal(false);
+        footerRow.AddChild(_btnResumeMatch);
+
+        SetSettingsModalTab(showControls: true);
 
         _eliminationModal = CreateModalCard(root, new Vector2(480, 230));
         _eliminationModal.Name = "EliminationRoomInfo";
@@ -1577,6 +1668,91 @@ public partial class FlightHud : CanvasLayer
         _btnResultSecondary = CreateActionButton("MAIN MENU", primary: false);
         _btnResultSecondary.Pressed += () => _trainingDirector?.LeaveOnlineAndReturnToMenu();
         resBox.AddChild(_btnResultSecondary);
+    }
+
+    private void SetSettingsModalTab(bool showControls)
+    {
+        _settingsShowingControls = showControls;
+        if (_controlsGuideContent != null) _controlsGuideContent.Visible = showControls;
+        if (_settingsTabContent != null) _settingsTabContent.Visible = !showControls;
+        if (_settingsModalTitle != null)
+            _settingsModalTitle.Text = showControls ? "HƯỚNG DẪN ĐIỀU KHIỂN" : "CÀI ĐẶT BAY";
+        if (_tabControlsBtn != null) ApplyTabButtonStyle(_tabControlsBtn, showControls);
+        if (_tabSettingsBtn != null) ApplyTabButtonStyle(_tabSettingsBtn, !showControls);
+    }
+
+    private static Button CreateTabButton(string text, bool active)
+    {
+        Button btn = new()
+        {
+            Text = text,
+            CustomMinimumSize = new Vector2(110, 34),
+            FocusMode = Control.FocusModeEnum.None,
+            MouseDefaultCursorShape = Control.CursorShape.PointingHand
+        };
+        btn.AddThemeFontSizeOverride("font_size", 13);
+        ApplyTabButtonStyle(btn, active);
+        return btn;
+    }
+
+    private static void ApplyTabButtonStyle(Button btn, bool active)
+    {
+        StyleBoxFlat normal = new()
+        {
+            BgColor = active ? HudGold : new Color("#102638", 0.92f),
+            BorderColor = active ? HudGold : new Color(HudCyan, 0.35f)
+        };
+        normal.SetBorderWidthAll(1);
+        normal.SetCornerRadiusAll(16);
+        normal.ContentMarginLeft = normal.ContentMarginRight = 14;
+        normal.ContentMarginTop = normal.ContentMarginBottom = 5;
+
+        StyleBoxFlat hover = new()
+        {
+            BgColor = active ? HudGold.Lightened(0.08f) : new Color("#193a54", 0.95f),
+            BorderColor = active ? HudGold : HudCyan
+        };
+        hover.SetBorderWidthAll(1);
+        hover.SetCornerRadiusAll(16);
+        hover.ContentMarginLeft = hover.ContentMarginRight = 14;
+        hover.ContentMarginTop = hover.ContentMarginBottom = 5;
+
+        btn.AddThemeStyleboxOverride("normal", normal);
+        btn.AddThemeStyleboxOverride("hover", hover);
+        btn.AddThemeStyleboxOverride("pressed", hover);
+        Color fg = active ? new Color("#081520") : new Color("#d8ecf8");
+        btn.AddThemeColorOverride("font_color", fg);
+        btn.AddThemeColorOverride("font_hover_color", fg);
+        btn.AddThemeColorOverride("font_pressed_color", fg);
+    }
+
+    private void AddGuideRow(VBoxContainer parent, string key, string description)
+    {
+        HBoxContainer row = new();
+        row.AddThemeConstantOverride("separation", 12);
+        parent.AddChild(row);
+
+        PanelContainer badge = new() { CustomMinimumSize = new Vector2(86, 32) };
+        StyleBoxFlat style = new()
+        {
+            BgColor = new Color("#0d2234", 0.95f),
+            BorderColor = new Color("#567c99", 0.85f)
+        };
+        style.SetBorderWidthAll(1);
+        style.SetCornerRadiusAll(6);
+        style.ContentMarginLeft = style.ContentMarginRight = 8;
+        style.ContentMarginTop = style.ContentMarginBottom = 4;
+        badge.AddThemeStyleboxOverride("panel", style);
+        Label keyLabel = CreateLabel($"[{key}]", 13, Colors.White);
+        keyLabel.HorizontalAlignment = HorizontalAlignment.Center;
+        keyLabel.VerticalAlignment = VerticalAlignment.Center;
+        badge.AddChild(keyLabel);
+        row.AddChild(badge);
+
+        Label desc = CreateLabel(description, 14, new Color("#e2f1fb"));
+        desc.VerticalAlignment = VerticalAlignment.Center;
+        desc.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        row.AddChild(desc);
     }
 
     private static PanelContainer CreateModalCard(Control parent, Vector2 minSize)

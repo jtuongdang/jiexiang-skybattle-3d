@@ -332,15 +332,29 @@ public partial class HangarAutotestRunner : Node
                     Control? focused = GetViewport().GuiGetFocusOwner();
                     Assert(focused != null, "Expected initial keyboard focus on a Nexus mode button.");
 
-                    string[] primaryModes = ["BtnNexusTeamDeathmatch", "BtnNexusDomination", "BtnNexusSurvival", "BtnNexusEndless"];
+                    // Verify Online mode cards on the main Lobby front
+                    string[] onlineModes = ["BtnNexusDominationOnline", "BtnNexusEndless", "BtnNexusCarrier", "BtnNexusPrivate"];
                     Button? previous = null;
-                    foreach (string mode in primaryModes)
+                    foreach (string mode in onlineModes)
                     {
                         Button selected = ClickVisible(hangar, mode);
                         Assert(selected.ButtonPressed && (previous == null || !previous.ButtonPressed),
-                            "The Nexus mode row should keep exactly one selected mode.");
+                            "The Nexus online mode row should keep exactly one selected mode.");
                         previous = selected;
                     }
+
+                    // Verify Offline modes are grouped under 1 expandable button ("CHẾ ĐỘ OFFLINE")
+                    ClickVisible(hangar, "BtnOfflineModesToggle");
+                    string[] offlineModes = ["BtnNexusDomination", "BtnNexusTeamDeathmatch", "BtnNexusSurvival"];
+                    foreach (string mode in offlineModes)
+                    {
+                        Button selected = ClickVisible(hangar, mode);
+                        Assert(selected.ButtonPressed && !previous!.ButtonPressed,
+                            "Selecting an offline mode from the drawer should keep exactly one selected mode.");
+                        previous = selected;
+                        ClickVisible(hangar, "BtnOfflineModesToggle");
+                    }
+                    ClickVisible(hangar, "BtnCloseOfflineDrawer");
                     ClickVisible(hangar, "BtnPilotProfile");
                     var pilotName = (LineEdit)hangar.FindChild("ProfileCallsignInput", owned: false);
                     Assert(hangar.CurrentTab == HangarPanelTab.Profile && pilotName.IsVisibleInTree(), "Profile did not open.");
@@ -501,18 +515,19 @@ public partial class HangarAutotestRunner : Node
                     }
                     if (hangar.CurrentTab != HangarPanelTab.OnlineConnect)
                     {
-                        ClickVisible(hangar, "BtnNexusServers");
-                        ClickVisible(hangar, "BtnNexusServerPrivate");
+                        ClickVisible(hangar, "BtnNexusModeBrowser");
+                        ClickVisible(hangar, "BtnEliminationOnline");
+                        ClickVisible(hangar, "BtnStartSelectedMode");
                         AssertPublicNetworkPanel(hangar);
                         var roomCode = hangar.FindChild("EliminationRoomCode", owned: false) as LineEdit;
                         Assert(roomCode?.IsVisibleInTree() == true, "Private room must show the invite code input.");
                         ClickVisible(hangar, "BtnBackFromOnline");
-                        ClickVisible(hangar, "BtnNexusServers");
-                        ClickVisible(hangar, "BtnNexusServerEndless");
+                        ClickVisible(hangar, "BtnNexusEndless");
+                        ClickVisible(hangar, "BtnStartSelectedMode");
                         AssertPublicNetworkPanel(hangar);
                         ClickVisible(hangar, "BtnBackFromOnline");
-                        ClickVisible(hangar, "BtnNexusServers");
-                        ClickVisible(hangar, "BtnNexusServerDomination");
+                        ClickVisible(hangar, "BtnNexusDominationOnline");
+                        ClickVisible(hangar, "BtnStartSelectedMode");
                         AssertPublicNetworkPanel(hangar);
                         hangar.StartOnlineConnectionAttempt(testEndpoint: (NetProtocol.DefaultHost, 17998));
                         Assert(!hangar.LastOnlineStatusText.Contains(NetProtocol.DefaultHost) &&
@@ -528,6 +543,7 @@ public partial class HangarAutotestRunner : Node
                                 !hangar.LastOnlineStatusText.Contains("17998"), "Timeout message exposed the test endpoint.");
                             // Verify offline mode opens normally right after server timeout!
                             ClickVisible(hangar, "BtnBackFromOnline");
+                            ClickVisible(hangar, "BtnOfflineModesToggle");
                             ClickVisible(hangar, "BtnNexusDomination");
                             ClickVisible(hangar, "BtnStartSelectedMode");
                             NextPhase(5);

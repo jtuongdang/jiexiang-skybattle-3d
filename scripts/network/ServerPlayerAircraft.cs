@@ -47,6 +47,7 @@ public partial class ServerPlayerAircraft : CharacterBody3D, ICombatActor
     private InputButtons _latestButtons;
     private InputButtons _previousButtons;
     private float _timeSinceInput = float.PositiveInfinity;
+    private HoverMotionState _hoverState;
     private readonly LaserFireCycle _laserCycle = new();
     private readonly HeavyLaserCycle _heavyLaserCycle = new();
     private RayCast3D? _laserRay;
@@ -156,6 +157,7 @@ public partial class ServerPlayerAircraft : CharacterBody3D, ICombatActor
         if (ApprovedClassId == AircraftClassId.Colossus) Flight.Throttle = 0;
         LastAcceptedInputSeq = 0; _latestSample = default;
         _latestButtons = _previousButtons = InputButtons.None;
+        _hoverState.Cancel();
         ResetOnlineLaser();
     }
 
@@ -233,13 +235,26 @@ public partial class ServerPlayerAircraft : CharacterBody3D, ICombatActor
         }
         Flight.IsHyperDashActive = CombatState.IsHyperDashing;
 
-        GlobalBasis = FlightSimulation.Step(
-            GlobalBasis,
-            GlobalPosition.Y,
-            _latestSample,
-            Config,
-            Flight,
-            dt);
+        bool hoverRequested = (_latestButtons & InputButtons.Hover) != 0;
+        if (hoverRequested && !_hoverState.IsHovering)
+            _hoverState.BeginBraking(Flight.Throttle);
+        else if (!hoverRequested && _hoverState.IsHovering)
+            _hoverState.BeginAcceleration();
+
+        if (_hoverState.IsActive)
+        {
+            GlobalBasis = _hoverState.Step(GlobalBasis, Velocity, _latestSample, Config, Flight, dt);
+        }
+        else
+        {
+            GlobalBasis = FlightSimulation.Step(
+                GlobalBasis,
+                GlobalPosition.Y,
+                _latestSample,
+                Config,
+                Flight,
+                dt);
+        }
 
         Velocity = Flight.Velocity;
         MoveAndSlide();
@@ -372,6 +387,7 @@ public partial class ServerPlayerAircraft : CharacterBody3D, ICombatActor
 
     public void ResetToTeamSpawn()
     {
+        _hoverState.Cancel();
         ResetOnlineLaser();
         SpawnTransform = CustomSpawnLocator != null
             ? CustomSpawnLocator(this)
@@ -388,6 +404,7 @@ public partial class ServerPlayerAircraft : CharacterBody3D, ICombatActor
 
     public void OnCombatDestroyed()
     {
+        _hoverState.Cancel();
         ResetOnlineLaser();
         Flight.Departure = null;
         Velocity = Vector3.Zero;
@@ -396,6 +413,7 @@ public partial class ServerPlayerAircraft : CharacterBody3D, ICombatActor
 
     internal void BeginRunwayDeparture(RunwayDeparture departure)
     {
+        _hoverState.Cancel();
         ResetOnlineLaser();
         _latestSample = default;
         _latestButtons = _previousButtons = InputButtons.None;

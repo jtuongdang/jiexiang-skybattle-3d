@@ -5,6 +5,7 @@ using Godot;
 using SkyBattle3D.Flight;
 using SkyBattle3D.Network;
 using SkyBattle3D.Settings;
+using SkyBattle3D.UI;
 
 namespace SkyBattle3D.Hangar;
 
@@ -13,15 +14,19 @@ public partial class HangarSceneController
     private enum ShopFilter { All, ForSale, Owned, Special }
     private sealed record ShopPurchase(AircraftClassId ClassId, int Price, string Key);
     private sealed record ShopRow(Button Button, Label Name, Label Status);
+    private sealed record ShopCarouselCard(Button Button, TextureRect Thumb, Label Name, Label Price);
 
     private static readonly Color ShopGold = new("E5C677");
     private readonly Dictionary<AircraftClassId, ShopRow> _shopRows = new();
+    private readonly Dictionary<AircraftClassId, ShopCarouselCard> _shopCards = new();
     private readonly Dictionary<AircraftClassId, ShopPurchase> _shopPending = new();
     private AircraftClassId _shopPreviewClass;
     private ShopPurchase? _shopConfirmation;
     private bool _shopRefreshing;
     private bool _shopCatalogReady;
     private VBoxContainer? _shopPanel;
+    private Control? _shopCarouselDock;
+    private ScrollContainer? _shopCarouselScroll;
     private Button? _navShopButton;
     private OptionButton? _shopFilter;
     private Button? _shopRefresh;
@@ -56,49 +61,54 @@ public partial class HangarSceneController
     private void BuildAircraftShop(Control parent)
     {
         var panel = new VBoxContainer { Name = "AircraftShop", Visible = false };
-        panel.AddThemeConstantOverride("separation", 11);
+        panel.AddThemeConstantOverride("separation", 10);
         _shopPanel = panel;
         parent.AddChild(panel);
 
-        panel.AddChild(CreateHeading("Cửa hàng máy bay", 29, Foreground));
+        _shopName = CreateHeading("Ravager Reaper Overlord", 26, Foreground);
+        _shopName.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        panel.AddChild(_shopName);
+
         var walletRow = new HBoxContainer();
         walletRow.AddThemeConstantOverride("separation", 8);
+        TextureRect walletIcon = new()
+        {
+            Texture = NexusUiKit.Tex("icon_coin.png"),
+            CustomMinimumSize = new Vector2(18, 18),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+            MouseFilter = Control.MouseFilterEnum.Ignore
+        };
+        walletRow.AddChild(walletIcon);
         _shopWallet = CreateHeading("Ví xu  ·  —", 16, ShopGold);
         _shopWallet.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         _shopWallet.VerticalAlignment = VerticalAlignment.Center;
         walletRow.AddChild(_shopWallet);
-        _shopRefresh = CreateStyledButton("Làm mới", primary: false, minHeight: 34);
+        _shopRefresh = CreateStyledButton("Làm mới", primary: false, minHeight: 32);
         _shopRefresh.Pressed += () => _ = ReloadAircraftShopAsync();
         walletRow.AddChild(_shopRefresh);
         panel.AddChild(walletRow);
 
         var detail = new PanelContainer();
-        detail.AddThemeStyleboxOverride("panel", CreateSurface(new Color("192630"), new Color("496575"), 9, 12));
+        detail.AddThemeStyleboxOverride("panel", CreateSurface(new Color("101C2B"), new Color("4C6B84"), 10, 12));
         var detailContent = new VBoxContainer();
-        detailContent.AddThemeConstantOverride("separation", 6);
+        detailContent.AddThemeConstantOverride("separation", 5);
         detail.AddChild(detailContent);
         panel.AddChild(detail);
 
-        _shopAvailability = CreateTextLabel(string.Empty, 13, Muted);
+        _shopAvailability = CreateTextLabel(string.Empty, 12, Muted);
         detailContent.AddChild(_shopAvailability);
-        _shopName = CreateHeading(string.Empty, 21, Foreground);
-        _shopName.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        detailContent.AddChild(_shopName);
-        _shopPrice = CreateTextLabel(string.Empty, 15, ShopGold);
+        _shopPrice = CreateTextLabel(string.Empty, 14, ShopGold);
         _shopPrice.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         detailContent.AddChild(_shopPrice);
-
-        _shopAction = CreateStyledButton("Mua bằng xu", primary: true, minHeight: 41);
-        _shopAction.Name = "BtnShopPurchase";
-        _shopAction.Pressed += OnShopAction;
-        detailContent.AddChild(_shopAction);
 
         _shopConfirmText = CreateTextLabel(string.Empty, 14, Foreground);
         _shopConfirmText.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         detailContent.AddChild(_shopConfirmText);
         _shopConfirmRow = new HBoxContainer();
         _shopConfirmRow.AddThemeConstantOverride("separation", 8);
-        var cancel = CreateStyledButton("Hủy", primary: false, minHeight: 40);
+        var cancel = CreateStyledButton("Hủy", primary: false, minHeight: 38);
         cancel.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         cancel.Pressed += () =>
         {
@@ -108,7 +118,7 @@ public partial class HangarSceneController
         };
         _shopConfirmRow.AddChild(cancel);
 
-        var confirm = CreateStyledButton("Xác nhận mua", primary: true, minHeight: 40);
+        var confirm = CreateStyledButton("Xác nhận mua", primary: true, minHeight: 38);
         confirm.Name = "BtnShopConfirmPurchase";
         confirm.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         confirm.Pressed += () =>
@@ -118,13 +128,13 @@ public partial class HangarSceneController
         _shopConfirmRow.AddChild(confirm);
         detailContent.AddChild(_shopConfirmRow);
 
-        _shopNotice = CreateTextLabel(string.Empty, 14, Muted);
+        _shopNotice = CreateTextLabel(string.Empty, 13, Muted);
         _shopNotice.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         panel.AddChild(_shopNotice);
 
-        _shopFilter = new OptionButton { Name = "AircraftShopFilter", CustomMinimumSize = new Vector2(0, 35) };
+        _shopFilter = new OptionButton { Name = "AircraftShopFilter", CustomMinimumSize = new Vector2(0, 36) };
         ApplyControlFocusTheme(_shopFilter);
-        _shopFilter.AddThemeStyleboxOverride("normal", CreateSurface(new Color("19232D"), Border, 8, 8));
+        _shopFilter.AddThemeStyleboxOverride("normal", CreateSurface(new Color("142030"), new Color("55738E"), 8, 8));
         _shopFilter.AddItem("Tất cả máy bay", (int)ShopFilter.All);
         _shopFilter.AddItem("Đang bán", (int)ShopFilter.ForSale);
         _shopFilter.AddItem("Đã sở hữu", (int)ShopFilter.Owned);
@@ -135,19 +145,33 @@ public partial class HangarSceneController
 
         _shopEmpty = CreateTextLabel("Không có máy bay trong mục này.", 14, Muted);
         panel.AddChild(_shopEmpty);
+
+        // Contained scrollable list so aircraft rows NEVER clip off the bottom of the screen!
+        ScrollContainer listScroll = new()
+        {
+            Name = "ShopListScroll",
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            CustomMinimumSize = new Vector2(0, 236),
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill
+        };
+        panel.AddChild(listScroll);
+        VBoxContainer listBox = new() { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        listBox.AddThemeConstantOverride("separation", 5);
+        listScroll.AddChild(listBox);
+
         foreach (var spec in AircraftCatalog.All)
         {
-            var row = CreateStyledButton(string.Empty, primary: false, minHeight: 42);
+            var row = CreateStyledButton(string.Empty, primary: false, minHeight: 38);
             row.Name = $"ShopAircraft{spec.ClassId}";
             row.ToggleMode = true;
-            panel.AddChild(row);
+            listBox.AddChild(row);
             var rowLayout = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
             row.AddChild(rowLayout);
             rowLayout.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
             rowLayout.OffsetLeft = 10;
             rowLayout.OffsetRight = -10;
             rowLayout.AddThemeConstantOverride("separation", 6);
-            var name = CreateTextLabel(spec.DisplayName, 15, Foreground);
+            var name = CreateTextLabel(spec.DisplayName, 14, Foreground);
             name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
             name.VerticalAlignment = VerticalAlignment.Center;
             name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
@@ -156,15 +180,138 @@ public partial class HangarSceneController
             status.VerticalAlignment = VerticalAlignment.Center;
             rowLayout.AddChild(status);
             _shopRows.Add(spec.ClassId, new ShopRow(row, name, status));
-            row.Pressed += () =>
-            {
-                _shopPreviewClass = spec.ClassId;
-                _shopConfirmation = null;
-                PlayUiTone(_clickTone, -8.0f);
-                RefreshSelectedAircraftShowcase();
-                DeferSafeGrabFocus(_shopAction);
-            };
+            row.Pressed += () => SelectShopPreviewAircraft(spec.ClassId);
         }
+
+        // Prominent Hexagonal Metallic Gold CTA pinned cleanly at bottom of the Shop card (matching reference!)
+        _shopAction = new Button
+        {
+            Name = "BtnShopPurchase",
+            Text = "🛒   MUA NGAY",
+            CustomMinimumSize = new Vector2(0, 68)
+        };
+        _shopAction.AddThemeFontOverride("font", CreateHeadingFont());
+        NexusUiKit.StylePrimaryCtaButton(_shopAction, fontSize: 19, attachShimmer: true);
+        _shopAction.Pressed += OnShopAction;
+        panel.AddChild(_shopAction);
+    }
+
+    private void BuildShopCarouselDock(Control root)
+    {
+        Control dock = new()
+        {
+            Name = "ShopVisualCarouselDock",
+            Visible = false,
+            MouseFilter = Control.MouseFilterEnum.Ignore
+        };
+        root.AddChild(dock);
+        PlaceNexus(dock, 0.142f, 0.772f, 0.700f, 0.946f);
+        _shopCarouselDock = dock;
+
+        Button prevBtn = CreateChevronIconButton("chevron_left.png", "BtnShopPrevAircraft", "Máy bay trước", () => StepShopPreview(-1));
+        dock.AddChild(prevBtn);
+        PlaceNexus(prevBtn, 0.0f, 0.22f, 0.052f, 0.78f);
+
+        Button nextBtn = CreateChevronIconButton("chevron_right.png", "BtnShopNextAircraft", "Máy bay tiếp theo", () => StepShopPreview(1));
+        dock.AddChild(nextBtn);
+        PlaceNexus(nextBtn, 0.948f, 0.22f, 1.0f, 0.78f);
+
+        ScrollContainer scroll = new()
+        {
+            Name = "ShopCarouselScroll",
+            FollowFocus = true,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Auto,
+            VerticalScrollMode = ScrollContainer.ScrollMode.Disabled
+        };
+        scroll.GetHScrollBar().Modulate = new Color(1, 1, 1, 0); // Clean visual strip driven by < > or wheel/drag
+        dock.AddChild(scroll);
+        PlaceNexus(scroll, 0.062f, 0.0f, 0.938f, 1.0f);
+        _shopCarouselScroll = scroll;
+
+        HBoxContainer cardsRow = new() { SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        cardsRow.AddThemeConstantOverride("separation", 12);
+        scroll.AddChild(cardsRow);
+
+        foreach (var spec in AircraftCatalog.All)
+        {
+            Button card = new()
+            {
+                Name = $"ShopCarouselCard_{spec.CodeId}",
+                ToggleMode = true,
+                CustomMinimumSize = new Vector2(182, 162),
+                SizeFlagsVertical = Control.SizeFlags.ExpandFill
+            };
+            NexusUiKit.StyleAircraftCardButton(card);
+            cardsRow.AddChild(card);
+
+            VBoxContainer vbox = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
+            vbox.AddThemeConstantOverride("separation", 4);
+            card.AddChild(vbox);
+            vbox.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+            vbox.OffsetLeft = 10;
+            vbox.OffsetRight = -10;
+            vbox.OffsetTop = 8;
+            vbox.OffsetBottom = -8;
+
+            TextureRect thumb = new()
+            {
+                Texture = NexusUiKit.LoadAircraftThumb(spec.CodeId),
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                SizeFlagsVertical = Control.SizeFlags.ExpandFill,
+                CustomMinimumSize = new Vector2(0, 82),
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            };
+            vbox.AddChild(thumb);
+
+            Label nameLbl = CreateHeading(spec.DisplayName, 15, Colors.White);
+            nameLbl.HorizontalAlignment = HorizontalAlignment.Center;
+            nameLbl.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+            vbox.AddChild(nameLbl);
+
+            HBoxContainer priceRow = new() { Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
+            priceRow.AddThemeConstantOverride("separation", 5);
+            vbox.AddChild(priceRow);
+
+            TextureRect coin = new()
+            {
+                Texture = NexusUiKit.Tex("icon_coin.png"),
+                CustomMinimumSize = new Vector2(15, 15),
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            };
+            priceRow.AddChild(coin);
+
+            Label priceLbl = CreateHeading("—", 13, ShopGold);
+            priceLbl.HorizontalAlignment = HorizontalAlignment.Center;
+            priceRow.AddChild(priceLbl);
+
+            _shopCards[spec.ClassId] = new ShopCarouselCard(card, thumb, nameLbl, priceLbl);
+            card.Pressed += () => SelectShopPreviewAircraft(spec.ClassId);
+        }
+    }
+
+    private void SelectShopPreviewAircraft(AircraftClassId classId)
+    {
+        _shopPreviewClass = classId;
+        _shopConfirmation = null;
+        PlayUiTone(_clickTone, -8.0f);
+        RefreshSelectedAircraftShowcase();
+        DeferSafeGrabFocus(_shopAction);
+    }
+
+    private void StepShopPreview(int delta)
+    {
+        int count = AircraftCatalog.All.Count;
+        int cur = 0;
+        for (int i = 0; i < count; i++)
+        {
+            if (AircraftCatalog.All[i].ClassId == _shopPreviewClass) { cur = i; break; }
+        }
+        int next = (cur + delta + count) % count;
+        SelectShopPreviewAircraft(AircraftCatalog.All[next].ClassId);
     }
 
     private async Task ReloadAircraftShopAsync()
@@ -227,25 +374,45 @@ public partial class HangarSceneController
         foreach (var (id, row) in _shopRows)
         {
             var item = ShopMeta(id);
-            row.Button.Visible = filter switch
+            bool vis = filter switch
             {
                 ShopFilter.ForSale => item is { IsOwned: false, AcquisitionMode: "Coins" or "Free" },
                 ShopFilter.Owned => item?.IsOwned == true,
                 ShopFilter.Special => item?.AcquisitionMode == "AdminGrantOnly",
                 _ => true
             };
-            if (row.Button.Visible) visibleCount++;
+            row.Button.Visible = vis;
+            if (vis) visibleCount++;
             row.Button.SetPressedNoSignal(id == _shopPreviewClass);
             row.Button.Disabled = _unlockInFlight;
             row.Name.AddThemeColorOverride("font_color", id == _shopPreviewClass ? Accent : Foreground);
-            row.Status.Text = item switch
+            string statusText = item switch
             {
                 { AcquisitionMode: "Free" } => "Miễn phí",
                 { IsOwned: true } => "Đã sở hữu",
                 { AcquisitionMode: "Coins" } => $"{item.CoinPrice:N0} xu",
                 { AcquisitionMode: "AdminGrantOnly" } => "Cấp riêng",
-                _ => "—"
+                _ => id == AircraftClassId.FalconX ? "Miễn phí" : "—"
             };
+            row.Status.Text = statusText;
+
+            if (_shopCards.TryGetValue(id, out var card))
+            {
+                card.Button.Visible = vis;
+                card.Button.SetPressedNoSignal(id == _shopPreviewClass);
+                card.Thumb.Texture ??= NexusUiKit.LoadAircraftThumb(AircraftCatalog.Get(id).CodeId);
+                card.Price.Text = statusText;
+                card.Price.AddThemeColorOverride("font_color", item?.IsOwned == true || id == AircraftClassId.FalconX
+                    ? new Color("6EE7FF") : ShopGold);
+                if (id == _shopPreviewClass)
+                {
+                    Callable.From(() =>
+                    {
+                        if (IsInstanceValid(card.Button) && card.Button.IsVisibleInTree())
+                            _shopCarouselScroll?.EnsureControlVisible(card.Button);
+                    }).CallDeferred();
+                }
+            }
         }
         _shopEmpty!.Visible = visibleCount == 0;
     }
@@ -262,13 +429,13 @@ public partial class HangarSceneController
 
     private string GetShopActionText(HangarAircraftMeta? meta, bool retry)
     {
-        if (_unlockInFlight) return "Đang xử lý giao dịch…";
-        if (meta == null) return "Chưa cập nhật danh mục";
-        if (meta.IsOwned) return UserSettings.SelectedAircraft == _shopPreviewClass ? "Đang dùng" : "Dùng máy bay này";
-        if (meta.AcquisitionMode == "AdminGrantOnly") return "Cấp riêng";
-        if (retry) return "Thử lại giao dịch";
-        if (CoinBalance < meta.CoinPrice) return "Chưa đủ xu";
-        return meta.AcquisitionMode == "Free" ? "Nhận miễn phí" : $"Mua · {meta.CoinPrice:N0} xu";
+        if (_unlockInFlight) return "ĐANG XỬ LÝ…";
+        if (meta == null) return "LÀM MỚI DANH MỤC";
+        if (meta.IsOwned) return UserSettings.SelectedAircraft == _shopPreviewClass ? "ĐANG TRANG BỊ" : "TRANG BỊ NGAY";
+        if (meta.AcquisitionMode == "AdminGrantOnly") return "CẤP RIÊNG";
+        if (retry) return "THỬ LẠI GIAO DỊCH";
+        if (CoinBalance < meta.CoinPrice) return "CHƯA ĐỦ XU";
+        return meta.AcquisitionMode == "Free" ? "NHẬN MIỄN PHÍ" : $"🛒   MUA NGAY · {meta.CoinPrice:N0} XU";
     }
 
     private void OnShopAction()

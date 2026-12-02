@@ -6,6 +6,7 @@ using SkyBattle3D.Flight;
 using SkyBattle3D.Modes;
 using SkyBattle3D.Network;
 using SkyBattle3D.Settings;
+using SkyBattle3D.UI;
 using SkyBattle3D.World;
 
 namespace SkyBattle3D.Hangar;
@@ -50,6 +51,10 @@ public partial class HangarSceneController : Node3D
     private static readonly Color Border = new("344450");
 
     private Node3D? _turntablePivot;
+    private MeshInstance3D? _orbitalPadShadow;
+    private MeshInstance3D? _supportCradleFront;
+    private MeshInstance3D? _supportCradleRearL;
+    private MeshInstance3D? _supportCradleRearR;
     private AircraftVisuals? _aircraftVisuals;
     private Camera3D? _camera;
     private WorldEnvironment? _worldEnv;
@@ -97,6 +102,8 @@ public partial class HangarSceneController : Node3D
 
     // Aircraft selection and performance.
     private readonly Button[] _aircraftClassButtons = new Button[AircraftCatalog.All.Count];
+    private readonly TextureRect[] _aircraftRosterThumbs = new TextureRect[AircraftCatalog.All.Count];
+    private readonly Label[] _aircraftRosterPriceLabels = new Label[AircraftCatalog.All.Count];
     private PanelContainer? _aircraftRosterDock;
     private ScrollContainer? _aircraftRosterScroll;
     private Label? _rosterPositionLabel;
@@ -288,6 +295,20 @@ public partial class HangarSceneController : Node3D
                 return;
             }
 
+            if (IsFreeFlightMapShowcaseOpen)
+            {
+                CloseFreeFlightMapShowcase();
+                GetViewport()?.SetInputAsHandled();
+                return;
+            }
+
+            if (_offlineModesDrawer?.Visible == true)
+            {
+                SetOfflineDrawerOpen(false);
+                GetViewport()?.SetInputAsHandled();
+                return;
+            }
+
             if (CurrentTab != HangarPanelTab.ModeSelect)
             {
                 ShowTab(HangarPanelTab.ModeSelect);
@@ -363,6 +384,8 @@ public partial class HangarSceneController : Node3D
 
     public void ShowTab(HangarPanelTab tab)
     {
+        if (IsFreeFlightMapShowcaseOpen) CloseFreeFlightMapShowcase();
+        SetOfflineDrawerOpen(false);
         if (tab == HangarPanelTab.ModeSelect && _selectedModeButton != null)
             SelectMapMode(MapModeForButton(_selectedModeButton.Name));
         bool wasOrbital = UsesOrbitalDeck;
@@ -385,10 +408,11 @@ public partial class HangarSceneController : Node3D
 
         bool inventory = tab == HangarPanelTab.AircraftHangar;
         if (_aircraftRosterDock != null) _aircraftRosterDock.Visible = inventory;
+        if (_shopCarouselDock != null) _shopCarouselDock.Visible = shopOpen;
         if (_commandScroll != null)
         {
             _commandScroll.Visible = tab != HangarPanelTab.ModeSelect;
-            _commandScroll.OffsetBottom = inventory ? -183 : -28;
+            _commandScroll.OffsetBottom = inventory ? -198 : -28;
             _commandScroll.ScrollVertical = 0;
         }
         UpdateHeaderNavHighlight();
@@ -549,9 +573,14 @@ public partial class HangarSceneController : Node3D
         bool flagship = spec.ClassId == AircraftClassId.Titanclaw;
         bool dedicatedFlagshipBay = flagship && !UsesOrbitalDeck;
         if (_titanclawShowcase?.Visible == true && !dedicatedFlagshipBay) _titanclawShowcase.SetActive(false);
-        _apexShowcase?.SetActive(!UsesOrbitalDeck && spec.ClassId is AircraftClassId.VelyxApex or AircraftClassId.KittyNeon,
+        _apexShowcase?.SetActive(CurrentTab == HangarPanelTab.AircraftHangar && !flagship,
             spec.ClassId == AircraftClassId.KittyNeon);
         if (dedicatedFlagshipBay) _titanclawShowcase?.SetActive(true);
+        if (_orbitalPadShadow != null) _orbitalPadShadow.Visible = UsesOrbitalDeck;
+        bool showCradles = !UsesOrbitalDeck;
+        if (_supportCradleFront != null) _supportCradleFront.Visible = showCradles;
+        if (_supportCradleRearL != null) _supportCradleRearL.Visible = showCradles;
+        if (_supportCradleRearR != null) _supportCradleRearR.Visible = showCradles;
         if (_flagshipCameraControls != null) _flagshipCameraControls.Visible = flagship;
         if (_flagshipMotto != null) _flagshipMotto.Visible = flagship;
         if (_orbitHint != null) _orbitHint.Text = flagship
@@ -674,13 +703,22 @@ public partial class HangarSceneController : Node3D
             AircraftClassSpec entry = AircraftCatalog.All[i];
             bool selected = entry.ClassId == spec.ClassId;
             btn.SetPressedNoSignal(selected);
-            if (_economySnapshot != null && _economySnapshot.ByClass.TryGetValue(entry.ClassId, out HangarAircraftMeta? btnMeta))
+            if (_aircraftRosterThumbs[i] is { } thumb && thumb.Texture == null)
             {
-                btn.Text = btnMeta.IsOwned
-                    ? entry.DisplayName
-                    : btnMeta.AcquisitionMode == "Coins"
-                    ? $"{entry.DisplayName}\n({btnMeta.CoinPrice} xu)"
-                    : $"{entry.DisplayName}\n(Admin)";
+                thumb.Texture = NexusUiKit.LoadAircraftThumb(entry.CodeId);
+            }
+            if (_aircraftRosterPriceLabels[i] is { } subLbl)
+            {
+                if (_economySnapshot != null && _economySnapshot.ByClass.TryGetValue(entry.ClassId, out HangarAircraftMeta? btnMeta))
+                {
+                    subLbl.Text = btnMeta.IsOwned ? "Đã sở hữu"
+                        : btnMeta.AcquisitionMode == "Coins" ? $"{btnMeta.CoinPrice:N0} xu" : "Đặc biệt";
+                    subLbl.AddThemeColorOverride("font_color", btnMeta.IsOwned ? new Color("6EE7FF") : Accent);
+                }
+                else
+                {
+                    subLbl.Text = entry.ClassId == AircraftClassId.FalconX ? "Miễn phí" : "";
+                }
             }
             if (selected)
             {
@@ -1143,24 +1181,32 @@ public partial class HangarSceneController : Node3D
         Node3D bayRoot = new() { Name = "HangarBayGeometry" };
         AddChild(bayRoot);
 
-        // Shared Architectural Materials
+        // Shared Architectural Materials (Showroom PBR polish)
         _floorMaterial = new StandardMaterial3D
         {
-            AlbedoColor = new Color(0.09f, 0.11f, 0.15f),
-            Metallic = 0.42f,
-            Roughness = 0.42f
+            AlbedoColor = new Color(0.055f, 0.068f, 0.115f),
+            Metallic = 0.82f,
+            Roughness = 0.19f
         };
         StandardMaterial3D darkSteelMat = new()
         {
-            AlbedoColor = new Color(0.12f, 0.14f, 0.19f),
-            Metallic = 0.58f,
-            Roughness = 0.42f
+            AlbedoColor = new Color(0.085f, 0.102f, 0.155f),
+            Metallic = 0.72f,
+            Roughness = 0.28f
         };
         StandardMaterial3D wallPanelMat = new()
         {
-            AlbedoColor = new Color(0.08f, 0.10f, 0.14f),
-            Metallic = 0.42f,
-            Roughness = 0.54f
+            AlbedoColor = new Color(0.052f, 0.064f, 0.105f),
+            Metallic = 0.54f,
+            Roughness = 0.44f
+        };
+        StandardMaterial3D violetGlowMat = new()
+        {
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            AlbedoColor = new Color(0.68f, 0.24f, 1.0f),
+            EmissionEnabled = true,
+            Emission = new Color(0.62f, 0.18f, 1.0f),
+            EmissionEnergyMultiplier = 2.5f
         };
         StandardMaterial3D cyanGlowMat = new()
         {
@@ -1199,19 +1245,29 @@ public partial class HangarSceneController : Node3D
         AddCylinder(bayRoot, "TurntableInnerDeck", 4.65f, 4.75f, 0.22f, padCenter + new Vector3(0, 0.11f, 0), _floorMaterial, 48);
         AddCylinder(bayRoot, "TurntableCenterHub", 1.85f, 1.95f, 0.25f, padCenter + new Vector3(0, 0.125f, 0), darkSteelMat, 32);
 
-        // Cyan LED Accent Segments + Warm Front Safety Chevrons on Turntable Rim (matching Top-Left Reference)
+        // Cyan & Violet Showroom Ring Grooves + Warm Amber Perimeter Segments
+        foreach (float ringR in new[] { 4.55f, 5.42f })
+        {
+            MeshInstance3D ring = new()
+            {
+                Position = padCenter + new Vector3(0, 0.165f, 0),
+                Mesh = new TorusMesh { InnerRadius = ringR - 0.035f, OuterRadius = ringR + 0.035f, Rings = 72, RingSegments = 8, Material = violetGlowMat },
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+            };
+            bayRoot.AddChild(ring);
+        }
         int ringSegments = 12;
         for (int i = 0; i < ringSegments; i++)
         {
             float angle = (Mathf.Tau / ringSegments) * i;
-            bool isAmberFront = i == 1 || i == 2 || i == 7;
-            Vector3 segPos = padCenter + new Vector3(Mathf.Cos(angle) * 4.92f, 0.155f, Mathf.Sin(angle) * 4.92f);
+            bool isAmberFront = i == 1 || i == 2 || i == 7 || i == 8;
+            Vector3 segPos = padCenter + new Vector3(Mathf.Cos(angle) * 5.02f, 0.16f, Mathf.Sin(angle) * 5.02f);
             MeshInstance3D seg = AddBox(
                 bayRoot,
                 $"RimAccent_{i}",
-                new Vector3(0.14f, 0.045f, 1.35f),
+                new Vector3(0.14f, 0.045f, 1.15f),
                 segPos,
-                isAmberFront ? amberGlowMat : cyanGlowMat);
+                isAmberFront ? amberGlowMat : violetGlowMat);
             seg.Rotation = new Vector3(0.0f, -angle, 0.0f);
         }
 
@@ -1299,10 +1355,26 @@ public partial class HangarSceneController : Node3D
         };
         AddChild(_turntablePivot);
 
-        // Sleek Ground Support Cradles under fuselage/landing skids
-        AddBox(_turntablePivot, "SupportCradleFront", new Vector3(0.55f, 0.36f, 0.75f), new Vector3(0.0f, 0.34f, -1.95f), darkSteelMat);
-        AddBox(_turntablePivot, "SupportCradleRearL", new Vector3(0.48f, 0.38f, 0.85f), new Vector3(-0.98f, 0.35f, 1.65f), darkSteelMat);
-        AddBox(_turntablePivot, "SupportCradleRearR", new Vector3(0.48f, 0.38f, 0.85f), new Vector3(0.98f, 0.35f, 1.65f), darkSteelMat);
+        // Sleek Ground Support Cradles under fuselage/landing skids (hidden on floating Orbital Lobby deck!)
+        _supportCradleFront = AddBox(_turntablePivot, "SupportCradleFront", new Vector3(0.55f, 0.36f, 0.75f), new Vector3(0.0f, 0.34f, -1.95f), darkSteelMat);
+        _supportCradleRearL = AddBox(_turntablePivot, "SupportCradleRearL", new Vector3(0.48f, 0.38f, 0.85f), new Vector3(-0.98f, 0.35f, 1.65f), darkSteelMat);
+        _supportCradleRearR = AddBox(_turntablePivot, "SupportCradleRearR", new Vector3(0.48f, 0.38f, 0.85f), new Vector3(0.98f, 0.35f, 1.65f), darkSteelMat);
+
+        // Contact Shadow + Golden/Violet Energy Reflection Disc under real-time 3D aircraft on Orbital Lobby deck
+        Shader? padShader = GD.Load<Shader>("res://shaders/NexusPadShadow.gdshader");
+        if (padShader != null)
+        {
+            _orbitalPadShadow = new MeshInstance3D
+            {
+                Name = "OrbitalPadContactShadow",
+                Position = new Vector3(0.0f, 0.16f, 0.0f),
+                RotationDegrees = new Vector3(-90f, 0f, 0f),
+                Mesh = new QuadMesh { Size = new Vector2(11.8f, 11.8f) },
+                MaterialOverride = new ShaderMaterial { Shader = padShader },
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+            };
+            _turntablePivot.AddChild(_orbitalPadShadow);
+        }
 
         PackedScene? falconVisualScene = GD.Load<PackedScene>("res://scenes/aircraft/FalconXVisual.tscn");
         if (falconVisualScene != null)
@@ -1464,6 +1536,7 @@ public partial class HangarSceneController : Node3D
         BuildNexusSidebar(root);
         BuildNexusHome(root);
         BuildAircraftRoster(root);
+        BuildShopCarouselDock(root);
         BuildCommandDock(root);
     }
 
@@ -1570,13 +1643,13 @@ public partial class HangarSceneController : Node3D
         rosterDock.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomWide);
         rosterDock.AnchorLeft = 0.16f;
         rosterDock.OffsetLeft = 10;
-        rosterDock.OffsetRight = -40;
-        rosterDock.OffsetTop = -169;
-        rosterDock.OffsetBottom = -25;
-        rosterDock.AddThemeStyleboxOverride("panel", CreateSurface(new Color("101820"), Border, 14, 14));
+        rosterDock.OffsetRight = -38;
+        rosterDock.OffsetTop = -190;
+        rosterDock.OffsetBottom = -20;
+        rosterDock.AddThemeStyleboxOverride("panel", NexusUiKit.DockFleetTray(18, 12));
 
         VBoxContainer rosterBox = new();
-        rosterBox.AddThemeConstantOverride("separation", 9);
+        rosterBox.AddThemeConstantOverride("separation", 6);
         rosterDock.AddChild(rosterBox);
 
         HBoxContainer rosterHeader = new();
@@ -1591,16 +1664,16 @@ public partial class HangarSceneController : Node3D
         rosterHeader.AddChild(_rosterPositionLabel);
         rosterHeader.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
 
-        Button previous = CreateStyledButton("‹", false, 30);
+        Button previous = CreateNexusButton("‹", "BtnRosterPrev", 32, () => StepAircraftSelection(-1));
+        previous.CustomMinimumSize = new Vector2(40, 32);
         previous.TooltipText = "Máy bay trước";
         previous.AccessibilityName = previous.TooltipText;
-        previous.Pressed += () => StepAircraftSelection(-1);
         rosterHeader.AddChild(previous);
 
-        Button next = CreateStyledButton("›", false, 30);
+        Button next = CreateNexusButton("›", "BtnRosterNext", 32, () => StepAircraftSelection(1));
+        next.CustomMinimumSize = new Vector2(40, 32);
         next.TooltipText = "Máy bay tiếp theo";
         next.AccessibilityName = next.TooltipText;
-        next.Pressed += () => StepAircraftSelection(1);
         rosterHeader.AddChild(next);
 
         _aircraftRosterScroll = new ScrollContainer
@@ -1609,34 +1682,70 @@ public partial class HangarSceneController : Node3D
             FollowFocus = true,
             HorizontalScrollMode = ScrollContainer.ScrollMode.Auto,
             VerticalScrollMode = ScrollContainer.ScrollMode.Disabled,
-            ScrollHorizontalCustomStep = 158,
+            ScrollHorizontalCustomStep = 172,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill
         };
         rosterBox.AddChild(_aircraftRosterScroll);
         HScrollBar rosterTrack = _aircraftRosterScroll.GetHScrollBar();
-        rosterTrack.AddThemeStyleboxOverride("scroll", CreateSurface(new Color("14232E"), new Color("14232E"), 4, 4));
-        rosterTrack.AddThemeStyleboxOverride("grabber", CreateSurface(new Color("496378"), new Color("496378"), 4, 0));
-        rosterTrack.AddThemeStyleboxOverride("grabber_highlight", CreateSurface(new Color("6790A9"), new Color("6790A9"), 4, 0));
+        rosterTrack.AddThemeStyleboxOverride("scroll", CreateSurface(new Color("0E1A26"), new Color("0E1A26"), 4, 3));
+        rosterTrack.AddThemeStyleboxOverride("grabber", CreateSurface(new Color("5B7894"), new Color("5B7894"), 4, 0));
+        rosterTrack.AddThemeStyleboxOverride("grabber_highlight", CreateSurface(Accent, Accent, 4, 0));
         rosterTrack.AddThemeStyleboxOverride("grabber_pressed", CreateSurface(Accent, Accent, 4, 0));
         HBoxContainer aircraftButtons = new()
         {
             Name = "AircraftButtons",
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill
         };
-        aircraftButtons.AddThemeConstantOverride("separation", 8);
+        aircraftButtons.AddThemeConstantOverride("separation", 10);
         _aircraftRosterScroll.AddChild(aircraftButtons);
 
         for (int i = 0; i < AircraftCatalog.All.Count; i++)
         {
             AircraftClassSpec spec = AircraftCatalog.All[i];
-            Button button = CreateStyledButton(spec.DisplayName, primary: false, minHeight: 54);
-            button.Name = $"BtnAircraft_{spec.CodeId}";
-            button.CustomMinimumSize = new Vector2(145, 54);
-            button.AddThemeFontSizeOverride("font_size", 17);
-            button.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-            button.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-            button.ToggleMode = true;
-            button.TooltipText = spec.RoleSubtitle;
+            Button button = new()
+            {
+                Name = $"BtnAircraft_{spec.CodeId}",
+                CustomMinimumSize = new Vector2(158, 108),
+                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                SizeFlagsVertical = Control.SizeFlags.ExpandFill,
+                ToggleMode = true,
+                TooltipText = spec.RoleSubtitle,
+                AccessibilityName = spec.DisplayName
+            };
+            NexusUiKit.StyleAircraftCardButton(button);
+
+            VBoxContainer cardContent = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
+            cardContent.AddThemeConstantOverride("separation", 2);
+            button.AddChild(cardContent);
+            cardContent.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+            cardContent.OffsetLeft = 8;
+            cardContent.OffsetRight = -8;
+            cardContent.OffsetTop = 6;
+            cardContent.OffsetBottom = -6;
+
+            TextureRect thumb = new()
+            {
+                Texture = NexusUiKit.LoadAircraftThumb(spec.CodeId),
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                SizeFlagsVertical = Control.SizeFlags.ExpandFill,
+                CustomMinimumSize = new Vector2(0, 52),
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            };
+            cardContent.AddChild(thumb);
+            _aircraftRosterThumbs[i] = thumb;
+
+            Label titleLbl = CreateHeading(spec.DisplayName, 14, Colors.White);
+            titleLbl.HorizontalAlignment = HorizontalAlignment.Center;
+            titleLbl.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+            cardContent.AddChild(titleLbl);
+
+            Label subLbl = CreateTextLabel(spec.ClassId == AircraftClassId.FalconX ? "Miễn phí" : "", 12, Accent);
+            subLbl.HorizontalAlignment = HorizontalAlignment.Center;
+            cardContent.AddChild(subLbl);
+            _aircraftRosterPriceLabels[i] = subLbl;
+
             button.Pressed += () =>
             {
                 PlayUiTone(_clickTone, -7.0f);
@@ -1676,7 +1785,7 @@ public partial class HangarSceneController : Node3D
         _commandScroll.Visible = false;
 
         PanelContainer rightDock = new() { Name = "RightCommandDock", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        rightDock.AddThemeStyleboxOverride("panel", CreateSurface(new Color(0.052f, 0.078f, 0.099f, 0.96f), Border, 14, 22));
+        rightDock.AddThemeStyleboxOverride("panel", NexusUiKit.PanelGlassGold(22, 20));
         _commandScroll.AddChild(rightDock);
         VBoxContainer dockContent = new();
         rightDock.AddChild(dockContent);
@@ -2029,14 +2138,17 @@ public partial class HangarSceneController : Node3D
         {
             MaxValue = 100,
             ShowPercentage = false,
-            CustomMinimumSize = new Vector2(80, 5),
+            CustomMinimumSize = new Vector2(80, 7),
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
             MouseFilter = Control.MouseFilterEnum.Ignore
         };
-        Color track = new("32434E");
-        bar.AddThemeStyleboxOverride("background", CreateSurface(track, track, 3, 0));
-        bar.AddThemeStyleboxOverride("fill", CreateSurface(Accent, Accent, 3, 0));
+        StyleBoxFlat trackBox = CreateSurface(new Color("1B2A3A"), new Color("2C4257"), 3, 0);
+        StyleBoxFlat fillBox = CreateSurface(new Color("F4B948"), new Color("FFE6A3"), 3, 0);
+        fillBox.ShadowColor = new Color(1.0f, 0.74f, 0.28f, 0.42f);
+        fillBox.ShadowSize = 4;
+        bar.AddThemeStyleboxOverride("background", trackBox);
+        bar.AddThemeStyleboxOverride("fill", fillBox);
         grid.AddChild(bar);
         value = CreateHeading("", 14, Foreground);
         value.CustomMinimumSize = new Vector2(28, 0);

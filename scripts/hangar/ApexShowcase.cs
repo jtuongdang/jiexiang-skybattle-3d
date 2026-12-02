@@ -56,7 +56,7 @@ public partial class ApexShowcase : Node3D
         };
         var floor = new StandardMaterial3D
         {
-            AlbedoColor = new Color(0.04f, 0.052f, 0.083f), Metallic = 0.88f, Roughness = 0.26f
+            AlbedoColor = new Color(0.032f, 0.044f, 0.075f), Metallic = 0.90f, Roughness = 0.17f
         };
         AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(28, 0.15f, 26), Material = floor }, Position = new Vector3(0, -0.2f, -2) });
         AddBackdropGrid();
@@ -64,20 +64,38 @@ public partial class ApexShowcase : Node3D
         {
             ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
             EmissionEnabled = true,
-            EmissionEnergyMultiplier = 2.8f
+            EmissionEnergyMultiplier = 3.1f
         };
         _deckMaterial = (StandardMaterial3D)_archMaterial.Duplicate();
-        _deckMaterial.EmissionEnergyMultiplier = 2.1f;
+        _deckMaterial.EmissionEnergyMultiplier = 2.4f;
+        var amberTrim = new StandardMaterial3D
+        {
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            AlbedoColor = new Color(1.0f, 0.68f, 0.24f),
+            EmissionEnabled = true,
+            Emission = new Color(1.0f, 0.62f, 0.18f),
+            EmissionEnergyMultiplier = 2.6f
+        };
         for (int i = 0; i < 5; i++)
         {
             var arch = new MeshInstance3D
             {
-                Mesh = new TorusMesh { InnerRadius = 6.58f, OuterRadius = 6.68f, Rings = 64, RingSegments = 6, Material = _archMaterial },
+                Mesh = new TorusMesh { InnerRadius = 6.55f, OuterRadius = 6.67f, Rings = 72, RingSegments = 8, Material = _archMaterial },
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-                Position = new Vector3(0, 2.5f, -5 - i * 2),
+                Position = new Vector3(-0.9f, 2.55f, -4.8f - i * 2.1f),
                 RotationDegrees = new Vector3(90, 0, 0)
             };
             AddChild(arch);
+        }
+        // Subtle warm-amber vertical wall accent strips behind the cyan portal rings (matching reference)
+        foreach (float side in new[] { -8.6f, 6.8f })
+        {
+            AddChild(new MeshInstance3D
+            {
+                Position = new Vector3(side, 3.6f, -9.5f),
+                Mesh = new BoxMesh { Size = new Vector3(0.09f, 6.4f, 0.12f), Material = amberTrim },
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+            });
         }
         var softbox = new StandardMaterial3D
         {
@@ -136,20 +154,37 @@ public partial class ApexShowcase : Node3D
         });
         AddChild(keyLight);
         keyLight.LookAt(new Vector3(0, 0.9f, 0), Vector3.Up);
+        Vector3 stageCenter = new(-1.10f, 0.0f, -0.45f);
         var platform = new MeshInstance3D
         {
-            Position = new Vector3(0, 0.05f, 0),
-            Mesh = new CylinderMesh { TopRadius = 5.8f, BottomRadius = 5.9f, Height = 0.32f,
+            Position = stageCenter + new Vector3(0, 0.05f, 0),
+            Mesh = new CylinderMesh { TopRadius = 5.45f, BottomRadius = 5.75f, Height = 0.28f,
                 RadialSegments = 96, Material = floor }
         };
         AddChild(platform);
-        for (int i = 0; i < 8; i++)
+
+        // Concentric glowing violet-purple turntable rings + warm amber perimeter segments (matching Hangar reference)
+        foreach (float ringR in new[] { 4.35f, 5.18f, 5.62f })
+        {
             AddChild(new MeshInstance3D
             {
-                Position = new Vector3(0, 0.23f, -4.5f + i * 1.2f),
-                Mesh = new BoxMesh { Size = new Vector3(8.0f, 0.01f, 0.028f), Material = _deckMaterial },
+                Position = stageCenter + new Vector3(0, 0.20f, 0),
+                Mesh = new TorusMesh { InnerRadius = ringR - 0.035f, OuterRadius = ringR + 0.035f, Rings = 72, RingSegments = 8, Material = _deckMaterial },
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
             });
+        }
+        for (int i = 0; i < 10; i++)
+        {
+            float angle = (Mathf.Tau / 10f) * i + 0.18f;
+            var seg = new MeshInstance3D
+            {
+                Position = stageCenter + new Vector3(Mathf.Cos(angle) * 4.82f, 0.205f, Mathf.Sin(angle) * 4.82f),
+                Rotation = new Vector3(0f, -angle, 0f),
+                Mesh = new BoxMesh { Size = new Vector3(0.14f, 0.04f, 0.92f), Material = amberTrim },
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+            };
+            AddChild(seg);
+        }
         SetActive(false);
     }
 

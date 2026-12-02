@@ -293,8 +293,15 @@ internal sealed partial class WorldNavigationView : Control
         DrawColoredPolygon(_playerMarker, Colors.White);
         if (!Expanded)
         {
-            DrawString(font, new(30, frame.Position.Y - 12), _minimapCaption, fontSize: 16, modulate: Cyan);
-            DrawString(font, new(30, frame.End.Y + 22), $"M MAP · +/− ZOOM · {MinimapZoom:0.#}×", fontSize: 14, modulate: Colors.White);
+            Rect2 headerRect = new(frame.Position.X - 2, frame.Position.Y - 26, frame.Size.X + 4, 24);
+            DrawRect(headerRect, new Color("#061826", 0.88f));
+            DrawRect(headerRect, new Color(Cyan, 0.55f), false, 1f);
+            DrawString(font, new(frame.Position.X + 6, frame.Position.Y - 9), _minimapCaption.ToUpperInvariant(), fontSize: 13, modulate: new Color("#d8f6ff"));
+
+            Rect2 footerRect = new(frame.Position.X - 2, frame.End.Y + 2, frame.Size.X + 4, 22);
+            DrawRect(footerRect, new Color("#061826", 0.88f));
+            DrawRect(footerRect, new Color(Cyan, 0.45f), false, 1f);
+            DrawString(font, new(frame.Position.X + 6, frame.End.Y + 17), $"M MAP · +/− ZOOM · {MinimapZoom:0.#}×", fontSize: 12, modulate: new Color("#c5e6f5"));
         }
     }
 

@@ -72,7 +72,8 @@ public enum InputButtons : byte
     ShieldAbility = 1 << 3,
     ManualReset = 1 << 4,
     DragonCrown = 1 << 5,
-    OmegaSingularity = 1 << 6
+    OmegaSingularity = 1 << 6,
+    Hover = 1 << 7
 }
 
 public readonly record struct ClientInputPacket(

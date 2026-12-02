@@ -70,9 +70,10 @@ public partial class FlightHud
         foreach (Node node in _hudRoot.GetChildren())
         {
             if (node is not Control control) continue;
-            if (control.Name != "CombatDock" && control.Name != "AircraftStatus" && control.Name != "FlightTelemetry" && control.Name != "Altitude"
-                && control != _radarControl && control != _compass && control != _standardControls
-                && control != _flagshipControls && control != _flagshipWeapons) continue;
+            if (control.Name != "CombatDock" && control.Name != "AircraftStatus" && control.Name != "FlightTelemetry"
+                && control.Name != "Altitude" && control.Name != "ThrottleGauge"
+                && control != _radarControl && control != _radarSettingsBtn && control != _compass
+                && control != _standardControls && control != _flagshipControls && control != _flagshipWeapons) continue;
             float scale = control == _radarControl ? _radarScale : _hudScale;
             control.PivotOffset = new(control.Size.X * control.AnchorLeft, control.Size.Y * control.AnchorTop);
             control.Scale = Vector2.One * scale;

@@ -168,6 +168,12 @@ public partial class FlightHud
         };
 
         private readonly Vector2[] _headingMarker = new Vector2[3];
+        private readonly Vector2[] _leftFadePts = new Vector2[4];
+        private readonly Vector2[] _rightFadePts = new Vector2[4];
+        private static readonly Color CompassBgDark = new("#061626", 0.52f);
+        private static readonly Color CompassBgClear = new("#061626", 0.0f);
+        private static readonly Color[] LeftFadeColors = { CompassBgClear, CompassBgDark, CompassBgDark, CompassBgClear };
+        private static readonly Color[] RightFadeColors = { CompassBgDark, CompassBgClear, CompassBgClear, CompassBgDark };
         private float _headingDegrees = float.NaN;
         private Vector2? _waypoint;
         private float _waypointBearing;
@@ -193,6 +199,21 @@ public partial class FlightHud
         }
         public override void _Draw()
         {
+            // Subtle dark fade behind the compass tape (zero per-frame allocations).
+            const float tapeHeight = 44f;
+            const float edgeFade = 88f;
+            _leftFadePts[0] = Vector2.Zero;
+            _leftFadePts[1] = new(edgeFade, 0);
+            _leftFadePts[2] = new(edgeFade, tapeHeight);
+            _leftFadePts[3] = new(0, tapeHeight);
+            DrawPolygon(_leftFadePts, LeftFadeColors);
+            DrawRect(new Rect2(edgeFade, 0, Mathf.Max(0, Size.X - edgeFade * 2f), tapeHeight), CompassBgDark);
+            _rightFadePts[0] = new(Size.X - edgeFade, 0);
+            _rightFadePts[1] = new(Size.X, 0);
+            _rightFadePts[2] = new(Size.X, tapeHeight);
+            _rightFadePts[3] = new(Size.X - edgeFade, tapeHeight);
+            DrawPolygon(_rightFadePts, RightFadeColors);
+
             Font font = GetThemeDefaultFont();
             float heading = float.IsNaN(_headingDegrees) ? 0 : _headingDegrees;
             int first = Mathf.CeilToInt((heading - 55) / 5) * 5;
