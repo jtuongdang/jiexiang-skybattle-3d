@@ -43,6 +43,9 @@ internal sealed class SurvivalEcosystem : IDisposable
     private Task<PublishedWarshipConvoys?>? _warshipRequest;
     private PublishedWarshipConvoys? _publishedWarships;
     private double _nextWarshipCheck;
+    private SurvivalEnergyPlan _energyPlan = SurvivalEnergyPlan.Default;
+    private long _lastRecallSequence;
+    private string? _energyRevision;
     private bool _awaitingInitialWarships = true;
     private readonly bool _readPublishedWarships = !BackendEconomyClient.IsBackendDisabledByCli();
 
@@ -76,13 +79,14 @@ internal sealed class SurvivalEcosystem : IDisposable
     private readonly record struct Pickup(SurvivalPickupSnapshot Data, double ExpiresAt, bool Natural);
     private readonly record struct NearbyPickup(SurvivalPickupSnapshot Data, float DistanceSquared);
 
-    private readonly struct Collector(Pilot pilot, Vector3 current)
+    private readonly struct Collector(Pilot pilot, Vector3 current, float pickupRadius)
     {
         internal Pilot Pilot { get; } = pilot;
         private readonly Vector3 _from = pilot.Previous;
         private readonly Vector3 _to = current;
-        private readonly Vector3 _min = pilot.Previous.Min(current) - Vector3.One * PickupRadius;
-        private readonly Vector3 _max = pilot.Previous.Max(current) + Vector3.One * PickupRadius;
+        private readonly float _radius = pickupRadius;
+        private readonly Vector3 _min = pilot.Previous.Min(current) - Vector3.One * pickupRadius;
+        private readonly Vector3 _max = pilot.Previous.Max(current) + Vector3.One * pickupRadius;
 
         internal float ContactFraction(Vector3 point)
         {
@@ -90,7 +94,7 @@ internal sealed class SurvivalEcosystem : IDisposable
                 point.X > _max.X || point.Y > _max.Y || point.Z > _max.Z)
                 return float.PositiveInfinity;
 
-            return SurvivalRules.ContactFraction(_from, _to, point, PickupRadius);
+            return SurvivalRules.ContactFraction(_from, _to, point, _radius);
         }
     }
 
@@ -191,7 +195,7 @@ internal sealed class SurvivalEcosystem : IDisposable
 
             bool ready = pilot.Connected && body.CombatState.IsAlive;
             if (ready && pilot.CanCollect && body.CombatState.InvulnerableTimer <= 0f)
-                _collectors[collectorCount++] = new Collector(pilot, current);
+                _collectors[collectorCount++] = new Collector(pilot, current, _energyPlan.PickupRadius);
 
             pilot.Previous = current;
             pilot.CanCollect = ready;
@@ -281,7 +285,11 @@ internal sealed class SurvivalEcosystem : IDisposable
         }
 
         return new(tick, self.Tier, _rules.TierCount, (ushort)self.Energy, _rules.NextThreshold(self.Tier),
-            (byte)connectedCount, _ships.AsSpan(0, _shipCount).ToArray(), nearby, _bounties.ToArray());
+            (byte)connectedCount, _ships.AsSpan(0, _shipCount).ToArray(), nearby, _bounties.ToArray(),
+            (byte)Math.Clamp((int)MathF.Round(_energyPlan.TargetDiameterMeters), 4, 32),
+            (byte)Math.Clamp((int)MathF.Round(_energyPlan.SpinSpeed * 10f), 0, 60),
+            (byte)Math.Clamp((int)MathF.Round(_energyPlan.BobAmplitude * 10f), 0, 100),
+            (byte)Math.Clamp((int)MathF.Round(_energyPlan.GlowMultiplier * 10f), 2, 50));
     }
 
     public void Dispose()
@@ -304,24 +312,47 @@ internal sealed class SurvivalEcosystem : IDisposable
         _bots.StepFlight(dt);
         Array.Clear(_connectedPilots, 0, connected);
 
+        var energyPlan = _map?.Energy ?? SurvivalEnergyPlan.Default;
+        _energyPlan = energyPlan;
+        if (energyPlan.RecallSequence > _lastRecallSequence)
+        {
+            _lastRecallSequence = energyPlan.RecallSequence;
+            _pickups.Clear();
+        }
+        if (energyPlan.Revision != _energyRevision)
+        {
+            _energyRevision = energyPlan.Revision;
+            for (int i = 0; i < _pickups.Count; i++)
+            {
+                Pickup existing = _pickups[i];
+                byte variant = SurvivalEnergyCatalog.ResolveVariant(
+                    existing.Natural ? energyPlan.NaturalModelId : energyPlan.DropModelId, existing.Data.Id);
+                if (existing.Data.Variant != variant)
+                    _pickups[i] = existing with { Data = existing.Data with { Variant = variant } };
+            }
+        }
+
         if (_clock >= _nextFarm)
         {
-            int natural = 0;
-            foreach (Pickup pickup in _pickups)
-                if (pickup.Natural) natural++;
-            int target = _tuning.NaturalClusters + connected * _tuning.NaturalClustersPerPilot;
-            int missing = Math.Min(target - natural, 12);
-            for (int n = 0; n < missing && _pickups.Count < MaxWorldPickups - 32; n++)
+            if (energyPlan.Enabled)
             {
-                int district = _random.Next(4);
-                var zone = SurvivalMapLayout.DispatchZones[district <= 1 ? 0 : district - 1];
-                float radius = Mathf.Sqrt((float)_random.NextDouble()) * (district <= 1 ? 5000f : 2900f);
-                float angle = (float)_random.NextDouble() * Mathf.Tau;
-                Vector3 point = new(zone.Center.X + Mathf.Cos(angle) * radius, SurvivalProtocol.SectorCenter.Y + 100f,
-                    zone.Center.Z + Mathf.Sin(angle) * radius);
-                AddPickup(point, _tuning.NaturalEnergy, 120f, natural: true);
+                int natural = 0;
+                foreach (Pickup pickup in _pickups)
+                    if (pickup.Natural) natural++;
+                int target = energyPlan.NaturalClusters + connected * energyPlan.NaturalClustersPerPilot;
+                int missing = Math.Min(target - natural, 12);
+                for (int n = 0; n < missing && _pickups.Count < MaxWorldPickups - 32; n++)
+                {
+                    int district = _random.Next(4);
+                    var zone = SurvivalMapLayout.DispatchZones[district <= 1 ? 0 : district - 1];
+                    float radius = Mathf.Sqrt((float)_random.NextDouble()) * (district <= 1 ? 5000f : 2900f);
+                    float angle = (float)_random.NextDouble() * Mathf.Tau;
+                    Vector3 point = new(zone.Center.X + Mathf.Cos(angle) * radius, SurvivalProtocol.SectorCenter.Y + 100f,
+                        zone.Center.Z + Mathf.Sin(angle) * radius);
+                    AddPickup(point, energyPlan.NaturalEnergy, energyPlan.PickupLifetimeSeconds, natural: true);
+                }
             }
-            _nextFarm = _clock + _tuning.NaturalIntervalSeconds;
+            _nextFarm = _clock + energyPlan.NaturalIntervalSeconds;
         }
 
         foreach (var route in _routes)
@@ -460,8 +491,13 @@ internal sealed class SurvivalEcosystem : IDisposable
             SurvivalMapPoint? position = route.Live is { } live ? new(live.GlobalPosition.X, live.GlobalPosition.Z) : null;
             convoys[i] = new(route.Kind, CanDispatch(route), position, route.Tuning.Speed, route.Tuning.PatrolRadius);
         }
+        int naturalPickups = 0;
+        foreach (Pickup pickup in _pickups)
+            if (pickup.Natural) naturalPickups++;
+        var energyStatus = new SurvivalEnergyStatus(_energyRevision, _lastRecallSequence, _pickups.Count,
+            naturalPickups, _pickups.Count - naturalPickups);
         _map.Publish(new(DateTimeOffset.UtcNow, _appliedRevision, _mapEvent, convoys[0].Position, _scouts.MapFlocks(),
-            density, connected, convoys, SurvivalMapLayout.CurrentVersion, _bots.Status(), _bots.Revision));
+            density, connected, convoys, SurvivalMapLayout.CurrentVersion, _bots.Status(), _bots.Revision, energyStatus));
     }
 
     private int DropValue(Pilot pilot) =>
@@ -489,8 +525,13 @@ internal sealed class SurvivalEcosystem : IDisposable
         }
     }
 
-    private void AddPickup(Vector3 position, int energy, float lifetime, bool natural) =>
-        _pickups.Add(new(new(unchecked(++_nextPickupId), position, (ushort)energy), _clock + lifetime, natural));
+    private void AddPickup(Vector3 position, int energy, float lifetime, bool natural)
+    {
+        int id = unchecked(++_nextPickupId);
+        byte variant = SurvivalEnergyCatalog.ResolveVariant(
+            natural ? _energyPlan.NaturalModelId : _energyPlan.DropModelId, id);
+        _pickups.Add(new(new(id, position, (ushort)energy, variant), _clock + lifetime, natural));
+    }
 
     private static Vector3 SectorPoint(float angle, float radius, float altitude) =>
         new(SurvivalProtocol.SectorCenter.X + Mathf.Cos(angle) * radius, altitude,

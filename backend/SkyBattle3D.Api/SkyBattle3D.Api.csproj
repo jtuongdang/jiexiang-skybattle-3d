@@ -14,6 +14,7 @@
     <Compile Include="../../scripts/network/SurvivalNpcTuning.cs" Link="Models/SurvivalNpcTuning.cs" />
     <Compile Include="../../scripts/network/WarshipBalance.cs" Link="Models/WarshipBalance.cs" />
     <Compile Include="../../scripts/network/SurvivalBotPlan.cs" Link="Models/SurvivalBotPlan.cs" />
+    <Compile Include="../../scripts/network/SurvivalEnergyPlan.cs" Link="Models/SurvivalEnergyPlan.cs" />
     <Compile Include="../../scripts/network/SurvivalMapState.cs" Link="Models/SurvivalMapState.cs" />
     <Compile Include="../../scripts/combat/RocketCatalog.cs" Link="Models/RocketCatalog.cs" />
     <Compile Include="../../scripts/combat/HeavyAircraftTuning.cs" Link="Models/HeavyAircraftTuning.cs" />

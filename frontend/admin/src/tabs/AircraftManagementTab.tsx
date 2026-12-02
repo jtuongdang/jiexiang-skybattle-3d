@@ -2,12 +2,14 @@ import { useState } from 'react';
 import { StatsVersionsTab } from './StatsVersionsTab';
 import { SurvivalSettingsPanel } from './SurvivalSettingsPanel';
 import { SurvivalBotPanel } from './SurvivalBotPanel';
+import { SurvivalEnergyPanel } from './SurvivalEnergyPanel';
 import './aircraftManagement.css';
 
 const sections = [
   { id: 'aircraft', name: 'Máy bay người chơi' },
   { id: 'drones', name: 'Drone Survival' },
   { id: 'bots', name: 'Phi công AI' },
+  { id: 'energy', name: 'Lõi năng lượng' },
   { id: 'warships', name: 'Chiến hạm người chơi' },
   { id: 'convoys', name: 'Tàu hàng & Hộ tống' },
 ] as const;
@@ -34,6 +36,9 @@ export function AircraftManagementTab({ active }: { active: boolean }) {
     </div>
     <div hidden={section !== 'bots'}>
       <SurvivalBotPanel active={active && section === 'bots'} />
+    </div>
+    <div hidden={section !== 'energy'}>
+      <SurvivalEnergyPanel active={active && section === 'energy'} />
     </div>
   </div>;
 }

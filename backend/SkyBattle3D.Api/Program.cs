@@ -43,6 +43,7 @@ builder.Services.AddSingleton<ServerOperationsService>();
 builder.Services.AddSingleton<SurvivalSettingsService>();
 builder.Services.AddSingleton<SurvivalMapService>();
 builder.Services.AddSingleton<SurvivalBotSettingsService>();
+builder.Services.AddSingleton<SurvivalEnergySettingsService>();
 builder.Services.AddSingleton<PlayerAuthSettings>();
 builder.Services.AddSingleton<PlayerJoinTickets>();
 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
@@ -516,6 +517,53 @@ adminGroup.MapPut("/survival/bots", async (HttpContext ctx, SurvivalBotPlan requ
     if (saved == null) return Results.Conflict(new { message = "Cấu hình đã thay đổi. Hãy tải lại trước khi lưu." });
     await repo.RecordAuditAsync(CurrentAdmin(ctx), "ApplySurvivalBots", "SurvivalBotPlan", saved.Revision!,
         "Cập nhật layer phi công AI", true, "Đã lưu cấu hình cho worker.", saved, ClientIp(ctx), ct);
+    return Results.Ok(saved);
+});
+
+adminGroup.MapGet("/survival/energy", async (SurvivalEnergySettingsService service, SurvivalMapService map, CancellationToken ct) =>
+{
+    try
+    {
+        var plan = await service.ReadAsync(ct);
+        var (status, _) = await map.ReadAsync(ct);
+        return Results.Ok(new
+        {
+            plan,
+            writable = service.Writable,
+            catalog = SurvivalEnergyCatalog.Models,
+            worker = status?.Energy
+        });
+    }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+    { return Results.Problem("Không đọc được cấu hình lõi năng lượng Survival.", statusCode: 503); }
+});
+
+adminGroup.MapPut("/survival/energy", async (HttpContext ctx, SurvivalEnergyPlan request,
+    SurvivalEnergySettingsService service, GameRepository repo, CancellationToken ct) =>
+{
+    if (request.Validate() is { } error) return Results.BadRequest(new { message = error });
+    if (!service.Writable) return Results.Problem("Worker chưa cấu hình nơi lưu lõi năng lượng.", statusCode: 503);
+    SurvivalEnergyPlan? saved;
+    try { saved = await service.SaveAsync(request, ct); }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+    { return Results.Problem("Không lưu được cấu hình lõi năng lượng.", statusCode: 503); }
+    if (saved == null) return Results.Conflict(new { message = "Cấu hình đã thay đổi. Hãy tải lại trước khi lưu." });
+    await repo.RecordAuditAsync(CurrentAdmin(ctx), "UpdateSurvivalEnergy", "SurvivalEnergyPlan", saved.Revision!,
+        "Cập nhật mô hình & thông số lõi năng lượng", true, "Đã lưu cấu hình cho worker.", saved, ClientIp(ctx), ct);
+    return Results.Ok(saved);
+});
+
+adminGroup.MapPost("/survival/energy/recall", async (HttpContext ctx, SurvivalEnergyRecallRequest? req,
+    SurvivalEnergySettingsService service, GameRepository repo, CancellationToken ct) =>
+{
+    if (!service.Writable) return Results.Problem("Worker chưa cấu hình nơi lưu lõi năng lượng.", statusCode: 503);
+    SurvivalEnergyPlan saved;
+    try { saved = await service.RecallAsync(req?.DisableSpawning, ct); }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+    { return Results.Problem("Không gửi được lệnh thu hồi lõi năng lượng.", statusCode: 503); }
+    await repo.RecordAuditAsync(CurrentAdmin(ctx), "RecallSurvivalEnergy", "SurvivalEnergyPlan", saved.Revision!,
+        req?.DisableSpawning == true ? "Thu hồi toàn bộ lõi năng lượng và tạm dừng sinh mới" : "Thu hồi toàn bộ lõi năng lượng đang nổi",
+        true, $"RecallSequence={saved.RecallSequence}", saved, ClientIp(ctx), ct);
     return Results.Ok(saved);
 });
 

@@ -4,12 +4,13 @@ using Godot;
 
 namespace SkyBattle3D.Network;
 
-internal readonly record struct SurvivalPickupSnapshot(int Id, Vector3 Position, ushort Energy);
+internal readonly record struct SurvivalPickupSnapshot(int Id, Vector3 Position, ushort Energy, byte Variant = 0);
 internal readonly record struct SurvivalShipSnapshot(SurvivalConvoyKind Kind, Vector3 Position, Vector3 Velocity,
     ushort Health, ushort MaxHealth, ushort Shield, ushort MaxShield, ushort Reward, byte DockedEscorts, SurvivalEscortModel EscortModel);
 internal readonly record struct SurvivalBountySnapshot(int ActorId, Vector3 Sector, byte Tier, ushort Reward);
 internal sealed record SurvivalWorldSnapshot(uint Tick, byte Tier, byte MaxTier, ushort Energy, ushort NextTierEnergy,
-    byte PilotCount, SurvivalShipSnapshot[] Ships, SurvivalPickupSnapshot[] Pickups, SurvivalBountySnapshot[] Bounties);
+    byte PilotCount, SurvivalShipSnapshot[] Ships, SurvivalPickupSnapshot[] Pickups, SurvivalBountySnapshot[] Bounties,
+    byte EnergyDiameterMeters = 16, byte EnergySpinTenths = 14, byte EnergyBobTenths = 22, byte EnergyGlowTenths = 16);
 internal readonly record struct SurvivalHotspot(Guid Id, Vector3 Position, ulong DeadlineMsec, SurvivalConvoyKind Convoy)
 {
     internal int SecondsRemaining
@@ -25,7 +26,7 @@ internal readonly record struct SurvivalHotspot(Guid Id, Vector3 Position, ulong
 internal static class SurvivalProtocol
 {
     internal const int Port = 7783;
-    internal const string Version = "skybattle-open-survival-7";
+    internal const string Version = "skybattle-open-survival-8";
     internal const int MaxPilots = 16;
     internal const int MaxPickups = 32;
     internal const int ConvoyCount = 2;
@@ -70,9 +71,9 @@ internal static class SurvivalProtocol
 
     internal static byte[] Write(SurvivalWorldSnapshot world)
     {
-        const int headerBytes = 15;
+        const int headerBytes = 19;
         const int shipBytes = 37;
-        const int pickupBytes = 18;
+        const int pickupBytes = 19;
         const int bountyBytes = 19;
         var payload = new byte[headerBytes + world.Ships.Length * shipBytes +
             world.Pickups.Length * pickupBytes + world.Bounties.Length * bountyBytes];
@@ -85,6 +86,10 @@ internal static class SurvivalProtocol
         writer.Write(world.Energy);
         writer.Write(world.NextTierEnergy);
         writer.Write(world.PilotCount);
+        writer.Write(world.EnergyDiameterMeters);
+        writer.Write(world.EnergySpinTenths);
+        writer.Write(world.EnergyBobTenths);
+        writer.Write(world.EnergyGlowTenths);
         writer.Write((byte)world.Ships.Length);
         foreach (var ship in world.Ships)
         {
@@ -106,6 +111,7 @@ internal static class SurvivalProtocol
             writer.Write(pickup.Id);
             NetProtocol.WriteVec3(writer, pickup.Position);
             writer.Write(pickup.Energy);
+            writer.Write(pickup.Variant);
         }
 
         writer.Write((byte)world.Bounties.Length);
@@ -127,6 +133,10 @@ internal static class SurvivalProtocol
         ushort energy = reader.ReadUInt16();
         ushort next = reader.ReadUInt16();
         byte pilots = reader.ReadByte();
+        byte energyDiameter = reader.ReadByte();
+        byte energySpin = reader.ReadByte();
+        byte energyBob = reader.ReadByte();
+        byte energyGlow = reader.ReadByte();
         int shipCount = reader.ReadByte();
         if (shipCount > ConvoyCount) throw new InvalidDataException("Invalid convoy count.");
         var ships = new SurvivalShipSnapshot[shipCount];
@@ -143,13 +153,14 @@ internal static class SurvivalProtocol
         if (count > MaxPickups) throw new InvalidDataException("Invalid survival pickup count.");
         var pickups = new SurvivalPickupSnapshot[count];
         for (int i = 0; i < count; i++)
-            pickups[i] = new(reader.ReadInt32(), NetProtocol.ReadVec3(reader), reader.ReadUInt16());
+            pickups[i] = new(reader.ReadInt32(), NetProtocol.ReadVec3(reader), reader.ReadUInt16(), reader.ReadByte());
         count = reader.ReadByte();
         if (count > MaxPilots) throw new InvalidDataException("Invalid survival bounty count.");
         var bounties = new SurvivalBountySnapshot[count];
         for (int i = 0; i < count; i++)
             bounties[i] = new(reader.ReadInt32(), NetProtocol.ReadVec3(reader), reader.ReadByte(), reader.ReadUInt16());
-        return new(tick, tier, maxTier, energy, next, pilots, ships, pickups, bounties);
+        return new(tick, tier, maxTier, energy, next, pilots, ships, pickups, bounties,
+            energyDiameter, energySpin, energyBob, energyGlow);
     }
 
     internal static SurvivalEscortModel ReadEscortModel(BinaryReader reader)

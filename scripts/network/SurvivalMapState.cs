@@ -40,7 +40,8 @@ public sealed record SurvivalMapConvoy(SurvivalConvoyKind Kind, bool Enabled, Su
 public sealed record SurvivalMapStatus(DateTimeOffset ReportedAtUtc, string? AppliedRevision, SurvivalMapEvent? Event,
     SurvivalMapPoint? Carrier, SurvivalMapFlock[] Flocks, SurvivalMapDensity[] Density, int Pilots,
     SurvivalMapConvoy[]? Convoys = null, int LayoutVersion = 1,
-    SurvivalBotLayerStatus[]? BotLayers = null, string? BotRevision = null);
+    SurvivalBotLayerStatus[]? BotLayers = null, string? BotRevision = null,
+    SurvivalEnergyStatus? Energy = null);
 
 public static class SurvivalMapLayout
 {

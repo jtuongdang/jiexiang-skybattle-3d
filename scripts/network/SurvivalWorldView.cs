@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Godot;
 using SkyBattle3D.Combat;
@@ -8,9 +9,18 @@ namespace SkyBattle3D.Network;
 public partial class SurvivalWorldView : Node3D
 {
     private const float ShipVisualRadius = 7000f;
-    private readonly Dictionary<int, MeshInstance3D> _pickups = new();
+    private sealed class PickupVisual(Node3D root, byte variant, Vector3 basePosition, float phase)
+    {
+        internal readonly Node3D Root = root;
+        internal readonly byte Variant = variant;
+        internal Vector3 BasePosition = basePosition;
+        internal readonly float Phase = phase;
+    }
+
+    private readonly Dictionary<int, PickupVisual> _pickups = new();
     private readonly HashSet<int> _visible = new();
     private readonly List<int> _removed = new();
+    private readonly PackedScene?[] _energyScenes = new PackedScene?[SurvivalEnergyCatalog.Models.Count];
     private OnlineClientController? _client;
     private CombatSimulation? _combat;
     private Node3D? _observer;
@@ -22,8 +32,11 @@ public partial class SurvivalWorldView : Node3D
     private readonly RemoteAircraftProxy?[] _scoutProxies = new RemoteAircraftProxy?[SurvivalScoutProtocol.DroneCount];
     private readonly SurvivalCargoView?[] _ships = new SurvivalCargoView?[SurvivalProtocol.ConvoyCount];
     private readonly SurvivalEscortModel[] _escortModels = new SurvivalEscortModel[SurvivalProtocol.ConvoyCount];
-    private Mesh? _crystal;
-    private StandardMaterial3D? _energyMaterial;
+    private float _energyDiameter = 16f;
+    private float _energySpinSpeed = 1.4f;
+    private float _energyBobAmplitude = 2.2f;
+    private float _energyGlow = 1.6f;
+    private float _animClock;
 
     public override void _Ready()
     {
@@ -60,6 +73,22 @@ public partial class SurvivalWorldView : Node3D
         {
             _drawn = snapshot;
             ApplySnapshot(snapshot);
+        }
+
+        if (_pickups.Count > 0)
+        {
+            float dt = (float)delta;
+            _animClock += dt;
+            foreach (var entry in _pickups)
+            {
+                PickupVisual visual = entry.Value;
+                if (!GodotObject.IsInstanceValid(visual.Root)) continue;
+                if (_energySpinSpeed > 0f) visual.Root.RotateY(_energySpinSpeed * dt);
+                float bob = _energyBobAmplitude > 0f
+                    ? Mathf.Sin(_animClock * 2.2f + visual.Phase) * _energyBobAmplitude
+                    : 0f;
+                visual.Root.GlobalPosition = visual.BasePosition + new Vector3(0f, bob, 0f);
+            }
         }
     }
 
@@ -147,17 +176,33 @@ public partial class SurvivalWorldView : Node3D
         _visible.Clear();
         if (snapshot != null)
         {
-            _crystal ??= new SphereMesh { Radius = 5, Height = 20, RadialSegments = 8, Rings = 3 };
-            _energyMaterial ??= Glow(new Color("66fff0"));
+            _energyDiameter = Math.Clamp((float)snapshot.EnergyDiameterMeters, 4f, 32f);
+            _energySpinSpeed = snapshot.EnergySpinTenths / 10f;
+            _energyBobAmplitude = snapshot.EnergyBobTenths / 10f;
+            _energyGlow = Math.Clamp(snapshot.EnergyGlowTenths / 10f, 0.2f, 5f);
+
             foreach (var pickup in snapshot.Pickups)
             {
                 _visible.Add(pickup.Id);
-                if (_pickups.ContainsKey(pickup.Id)) continue;
-                var crystal = new MeshInstance3D { Mesh = _crystal, MaterialOverride = _energyMaterial,
-                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-                AddChild(crystal);
-                crystal.GlobalPosition = pickup.Position;
-                _pickups.Add(pickup.Id, crystal);
+                if (_pickups.TryGetValue(pickup.Id, out var existing))
+                {
+                    if (existing.Variant == pickup.Variant)
+                    {
+                        existing.BasePosition = pickup.Position;
+                        var info = SurvivalEnergyCatalog.GetByVariant(pickup.Variant);
+                        existing.Root.Scale = Vector3.One * (_energyDiameter / info.BaseSize);
+                        continue;
+                    }
+                    existing.Root.QueueFree();
+                    _pickups.Remove(pickup.Id);
+                }
+
+                if (CreateEnergyNode(pickup.Variant, pickup.Position) is { } node)
+                {
+                    AddChild(node);
+                    node.GlobalPosition = pickup.Position;
+                    _pickups.Add(pickup.Id, new(node, pickup.Variant, pickup.Position, (pickup.Id * 0.73f) % Mathf.Tau));
+                }
             }
         }
 
@@ -165,7 +210,7 @@ public partial class SurvivalWorldView : Node3D
         foreach (var pickup in _pickups)
             if (!_visible.Contains(pickup.Key))
             {
-                pickup.Value.QueueFree();
+                pickup.Value.Root.QueueFree();
                 _removed.Add(pickup.Key);
             }
         foreach (int id in _removed) _pickups.Remove(id);
@@ -203,6 +248,48 @@ public partial class SurvivalWorldView : Node3D
             if ((visibleShips & (1 << i)) == 0) _ships[i]?.SetInactive();
     }
 
-    private static StandardMaterial3D Glow(Color color) =>
-        new() { AlbedoColor = color, EmissionEnabled = true, Emission = color, EmissionEnergyMultiplier = 1.5f };
+    private Node3D? CreateEnergyNode(byte variant, Vector3 position)
+    {
+        var info = SurvivalEnergyCatalog.GetByVariant(variant);
+        int index = variant < _energyScenes.Length ? variant : 0;
+        _energyScenes[index] ??= ResourceLoader.Load<PackedScene>(info.ResourcePath);
+        if (_energyScenes[index] is not { } scene) return null;
+        if (scene.Instantiate() is not Node3D root) return null;
+        root.Scale = Vector3.One * (_energyDiameter / info.BaseSize);
+        root.Rotation = new Vector3(0f, (position.X + position.Z) * 0.01f, 0f);
+        ConfigureEnergySubtree(root, _energyGlow);
+        return root;
+    }
+
+    private static void ConfigureEnergySubtree(Node node, float glowMultiplier)
+    {
+        if (node is GeometryInstance3D geo)
+        {
+            geo.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+            if (MathF.Abs(glowMultiplier - 1f) > 0.05f && geo is MeshInstance3D meshInstance && meshInstance.Mesh != null)
+            {
+                int surfaces = meshInstance.Mesh.GetSurfaceCount();
+                for (int s = 0; s < surfaces; s++)
+                {
+                    if (meshInstance.GetActiveMaterial(s) is StandardMaterial3D mat && mat.EmissionEnabled)
+                    {
+                        var copy = (StandardMaterial3D)mat.Duplicate();
+                        copy.EmissionEnergyMultiplier = Math.Clamp(mat.EmissionEnergyMultiplier * glowMultiplier, 0.2f, 16f);
+                        meshInstance.SetSurfaceOverrideMaterial(s, copy);
+                    }
+                }
+            }
+        }
+        else if (node is AnimationPlayer anim)
+        {
+            foreach (string name in anim.GetAnimationList())
+            {
+                if (anim.GetAnimation(name) is { } clip) clip.LoopMode = Animation.LoopModeEnum.Linear;
+                anim.Play(name);
+                break;
+            }
+        }
+        foreach (Node child in node.GetChildren())
+            ConfigureEnergySubtree(child, glowMultiplier);
+    }
 }
