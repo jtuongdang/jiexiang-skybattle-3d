@@ -6,11 +6,20 @@ namespace SkyBattle3D.Network;
 
 internal readonly record struct SurvivalPickupSnapshot(int Id, Vector3 Position, ushort Energy, byte Variant = 0);
 internal readonly record struct SurvivalShipSnapshot(SurvivalConvoyKind Kind, Vector3 Position, Vector3 Velocity,
-    ushort Health, ushort MaxHealth, ushort Shield, ushort MaxShield, ushort Reward, byte DockedEscorts, SurvivalEscortModel EscortModel);
+    ushort Health, ushort MaxHealth, ushort Shield, ushort MaxShield, ushort Reward, byte DockedEscorts,
+    SurvivalEscortModel EscortModel, string Name);
 internal readonly record struct SurvivalBountySnapshot(int ActorId, Vector3 Sector, byte Tier, ushort Reward);
 internal sealed record SurvivalWorldSnapshot(uint Tick, byte Tier, byte MaxTier, ushort Energy, ushort NextTierEnergy,
     byte PilotCount, SurvivalShipSnapshot[] Ships, SurvivalPickupSnapshot[] Pickups, SurvivalBountySnapshot[] Bounties,
-    byte EnergyDiameterMeters = 16, byte EnergySpinTenths = 14, byte EnergyBobTenths = 22, byte EnergyGlowTenths = 16);
+    byte EnergyDiameterMeters = 16, byte EnergySpinTenths = 14, byte EnergyBobTenths = 22, byte EnergyGlowTenths = 16)
+{
+    internal string ConvoyName(SurvivalConvoyKind kind)
+    {
+        foreach (var ship in Ships)
+            if (ship.Kind == kind) return ship.Name;
+        return SurvivalConvoyTuning.DefaultName(kind);
+    }
+}
 internal readonly record struct SurvivalHotspot(Guid Id, Vector3 Position, ulong DeadlineMsec, SurvivalConvoyKind Convoy)
 {
     internal int SecondsRemaining
@@ -26,13 +35,19 @@ internal readonly record struct SurvivalHotspot(Guid Id, Vector3 Position, ulong
 internal static class SurvivalProtocol
 {
     internal const int Port = 7783;
-    internal const string Version = "skybattle-open-survival-8";
-    internal const int MaxPilots = 16;
+    internal const string Version = "skybattle-open-survival-10";
+    internal const string JoinBusyMessage = "Phòng đang xử lý nhiều kết nối. Hãy thử lại.";
+    internal const int MaxPilots = SurvivalRoomCapacity.Maximum;
     internal const int MaxPickups = 32;
-    internal const int ConvoyCount = 2;
+    internal const int ConvoyCount = (int)SurvivalConvoyKind.HemoEc01 + 1;
     internal static int ConvoyActorId(SurvivalConvoyKind kind) => 900 + (int)kind;
-    internal static int ConvoyTeam(SurvivalConvoyKind kind) => kind == SurvivalConvoyKind.Colossus ? 240 : 242;
-    internal static bool IsConvoyTeam(int team) => team is 240 or 242;
+    internal static int ConvoyTeam(SurvivalConvoyKind kind) => kind switch
+    {
+        SurvivalConvoyKind.TitanFreighter => 242,
+        SurvivalConvoyKind.HemoEc01 => 244,
+        _ => 240
+    };
+    internal static bool IsConvoyTeam(int team) => team is 240 or 242 or 244;
     internal static readonly Vector3 SectorCenter = new(SurvivalMapLayout.CenterX, SurvivalMapLayout.CruiseAltitude, SurvivalMapLayout.CenterZ);
     internal static readonly Vector2 PlayCenter = new(SurvivalMapLayout.PlayCenter.X, SurvivalMapLayout.PlayCenter.Z);
     internal const float SectorRadius = SurvivalMapLayout.SectorRadius;
@@ -75,9 +90,8 @@ internal static class SurvivalProtocol
         const int shipBytes = 37;
         const int pickupBytes = 19;
         const int bountyBytes = 19;
-        var payload = new byte[headerBytes + world.Ships.Length * shipBytes +
-            world.Pickups.Length * pickupBytes + world.Bounties.Length * bountyBytes];
-        using var stream = new MemoryStream(payload);
+        using var stream = new MemoryStream(headerBytes + world.Ships.Length * (shipBytes + 24) +
+            world.Pickups.Length * pickupBytes + world.Bounties.Length * bountyBytes);
         using var writer = new BinaryWriter(stream);
         writer.Write((byte)NetMsgType.S2C_SurvivalWorld);
         writer.Write(world.Tick);
@@ -103,6 +117,7 @@ internal static class SurvivalProtocol
             writer.Write(ship.Reward);
             writer.Write(ship.DockedEscorts);
             writer.Write((byte)ship.EscortModel);
+            writer.Write(ship.Name);
         }
 
         writer.Write((byte)world.Pickups.Length);
@@ -122,7 +137,7 @@ internal static class SurvivalProtocol
             writer.Write(bounty.Tier);
             writer.Write(bounty.Reward);
         }
-        return payload;
+        return stream.ToArray();
     }
 
     internal static SurvivalWorldSnapshot Read(BinaryReader reader)
@@ -147,7 +162,8 @@ internal static class SurvivalProtocol
             if ((seen & (1 << (int)kind)) != 0) throw new InvalidDataException("Duplicate convoy.");
             seen |= 1 << (int)kind;
             ships[i] = new(kind, NetProtocol.ReadVec3(reader), NetProtocol.ReadVec3(reader), reader.ReadUInt16(),
-                reader.ReadUInt16(), reader.ReadUInt16(), reader.ReadUInt16(), reader.ReadUInt16(), reader.ReadByte(), ReadEscortModel(reader));
+                reader.ReadUInt16(), reader.ReadUInt16(), reader.ReadUInt16(), reader.ReadUInt16(), reader.ReadByte(),
+                ReadEscortModel(reader), reader.ReadString());
         }
         int count = reader.ReadByte();
         if (count > MaxPickups) throw new InvalidDataException("Invalid survival pickup count.");

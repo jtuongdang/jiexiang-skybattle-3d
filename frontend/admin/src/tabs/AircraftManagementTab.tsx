@@ -11,7 +11,7 @@ const sections = [
   { id: 'bots', name: 'Phi công AI' },
   { id: 'energy', name: 'Lõi năng lượng' },
   { id: 'warships', name: 'Chiến hạm người chơi' },
-  { id: 'convoys', name: 'Tàu hàng & Hộ tống' },
+  { id: 'convoys', name: 'Tàu mẹ & Hộ tống' },
 ] as const;
 
 export function AircraftManagementTab({ active }: { active: boolean }) {

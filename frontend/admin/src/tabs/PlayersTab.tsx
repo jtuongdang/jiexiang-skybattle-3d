@@ -25,6 +25,8 @@ export function PlayersTab({ active = true }: { active?: boolean }) {
 
   const [coinAmount, setCoinAmount] = useState<number>(500);
   const [coinReason, setCoinReason] = useState('');
+  const [diamondAmount, setDiamondAmount] = useState<number>(500);
+  const [diamondReason, setDiamondReason] = useState('');
   const [grantCode, setGrantCode] = useState('kitty_neon');
   const [grantReason, setGrantReason] = useState('');
 
@@ -32,6 +34,8 @@ export function PlayersTab({ active = true }: { active?: boolean }) {
   const [revokeReason, setRevokeReason] = useState('');
   const [refundCoins, setRefundCoins] = useState(false);
   const [refundAmount, setRefundAmount] = useState<number>(300);
+  const [refundDiamonds, setRefundDiamonds] = useState(false);
+  const [refundDiamondAmount, setRefundDiamondAmount] = useState<number>(680);
 
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState<{ ok: boolean; text: string } | null>(null);
@@ -64,7 +68,10 @@ export function PlayersTab({ active = true }: { active?: boolean }) {
     if (revocable) {
       setRevokeCode(revocable);
       const catItem = catalog.find((c) => c.aircraftCode === revocable);
-      if (catItem) setRefundAmount(catItem.coinPrice);
+      if (catItem) {
+        setRefundAmount(catItem.coinPrice || 300);
+        setRefundDiamondAmount(catItem.diamondPrice || 680);
+      }
     }
   };
 
@@ -128,6 +135,32 @@ export function PlayersTab({ active = true }: { active?: boolean }) {
     }
   };
 
+  const handleDiamondsSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detail) return;
+    setBusy(true);
+    setBanner(null);
+    try {
+      const idem = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      const res = await apiFetch<{ ok: boolean; message: string }>(
+        `/api/admin/players/${detail.player.playerId}/grant-diamonds`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ amount: diamondAmount, reason: diamondReason, idempotencyKey: idem })
+        }
+      );
+      setBanner({ ok: true, text: res.message });
+      setDiamondReason('');
+      await Promise.all([loadDetail(detail.player.playerId), searchPlayers()]);
+    } catch (err) {
+      setBanner({ ok: false, text: (err as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const executeRevoke = async () => {
     if (!detail) return;
     setBusy(true);
@@ -141,7 +174,9 @@ export function PlayersTab({ active = true }: { active?: boolean }) {
             aircraftCode: revokeCode,
             reason: revokeReason,
             refundCoins,
-            refundAmount: refundCoins ? refundAmount : null
+            refundAmount: refundCoins ? refundAmount : null,
+            refundDiamonds,
+            refundDiamondAmount: refundDiamonds ? refundDiamondAmount : null
           })
         }
       );
@@ -207,7 +242,7 @@ export function PlayersTab({ active = true }: { active?: boolean }) {
                 <th scope="col">Tài khoản phi công</th>
                 <th scope="col">Quyền desktop</th>
                 <th scope="col">Hoạt động gần nhất</th>
-                <th scope="col">Ví Xu</th>
+                <th scope="col">Ví Xu &amp; Kim Cương</th>
                 <th scope="col">Máy bay đang chọn</th>
                 <th scope="col">Chi tiết</th>
               </tr>
@@ -228,7 +263,10 @@ export function PlayersTab({ active = true }: { active?: boolean }) {
                       {p.desktopBlocked > 0 && <div className="hint">{p.desktopBlocked} bị chặn</div>}
                     </td>
                     <td><time dateTime={p.lastSeenAtUtc}>{dateLabel(p.lastSeenAtUtc)}</time></td>
-                    <td>{p.coinBalance} xu</td>
+                    <td className="mono">
+                      <div>🪙 {p.coinBalance.toLocaleString('vi-VN')} xu</div>
+                      <div style={{ color: 'var(--accent-text)', fontWeight: 700 }}>💎 {(p.diamondBalance ?? 0).toLocaleString('vi-VN')} KC</div>
+                    </td>
                     <td><code>{p.selectedAircraftCode}</code></td>
                     <td>
                       <button
@@ -257,9 +295,26 @@ export function PlayersTab({ active = true }: { active?: boolean }) {
       {/* Player Inventory, Grant/Revoke & Wallet Ledger */}
       {detail && (
         <section className="card" aria-labelledby="selected-player-heading">
-          <h2 id="selected-player-heading">
-            {detail.player.callsign || 'Chưa đặt tên phi công'} (<code>{detail.player.playerId}</code>) · Ví: {detail.player.coinBalance} xu
-          </h2>
+          <div className="btn-row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+            <h2 id="selected-player-heading" style={{ margin: 0 }}>
+              {detail.player.callsign || 'Chưa đặt tên phi công'} (<code>{detail.player.playerId}</code>)
+              {' · '}🪙 {detail.player.coinBalance.toLocaleString('vi-VN')} xu
+              {' · '}<span style={{ color: 'var(--accent-text)' }}>💎 {(detail.player.diamondBalance ?? 0).toLocaleString('vi-VN')} KC</span>
+            </h2>
+            {detail.diamondIntegrity && (
+              <span className={`badge ${detail.diamondIntegrity.valid ? 'badge-live' : 'badge-unreachable'}`}
+                title={detail.diamondIntegrity.failureReason ?? `Hash đầu chuỗi: ${detail.diamondIntegrity.latestHash}`}>
+                {detail.diamondIntegrity.valid
+                  ? `✓ Sổ cái SHA-256 Toàn vẹn (${detail.diamondIntegrity.totalEntries} GD)`
+                  : `⚠ Sai lệch Sổ cái Kim Cương!`}
+              </span>
+            )}
+          </div>
+          {detail.diamondIntegrity && !detail.diamondIntegrity.valid && (
+            <div role="alert" className="alert-banner alert-err" style={{ marginBottom: 10 }}>
+              {detail.diamondIntegrity.failureReason}
+            </div>
+          )}
           <div className="field-grid" aria-label="Thông tin tài khoản">
             <div className="field">
               <strong>Tài khoản</strong>
@@ -298,6 +353,48 @@ export function PlayersTab({ active = true }: { active?: boolean }) {
           </p>
 
           <div className="field-grid">
+            {/* Grant / Deduct Diamonds Form */}
+            <form
+              action={`/api/admin/players/${detail.player.playerId}/grant-diamonds`}
+              method="POST"
+              onSubmit={handleDiamondsSubmit}
+              aria-labelledby="diamonds-legend"
+            >
+              <fieldset style={{ borderColor: 'rgba(56, 189, 248, 0.45)' }}>
+                <legend id="diamonds-legend">💎 Cấp / Trừ Kim Cương (Sổ cái SHA-256)</legend>
+                <div className="field">
+                  <label htmlFor="diamond-amount-input">Số Kim Cương (dương = nạp/cấp, âm = trừ)</label>
+                  <input
+                    type="number"
+                    id="diamond-amount-input"
+                    name="diamondAmount"
+                    min={-1000000}
+                    max={1000000}
+                    step={1}
+                    required
+                    value={diamondAmount}
+                    onChange={(e) => setDiamondAmount(Number(e.target.value))}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="diamond-reason-input">Mã GD nạp / Lý do (bắt buộc)</label>
+                  <input
+                    type="text"
+                    id="diamond-reason-input"
+                    name="diamondReason"
+                    required
+                    minLength={3}
+                    placeholder="VD: Nạp gói 980 + 180 Bonus #VN10294"
+                    value={diamondReason}
+                    onChange={(e) => setDiamondReason(e.target.value)}
+                  />
+                </div>
+                <button type="submit" className="btn btn-primary" disabled={busy}>
+                  Xác nhận Cấp / Trừ Kim Cương
+                </button>
+              </fieldset>
+            </form>
+
             {/* Grant / Deduct Coins Form */}
             <form
               action={`/api/admin/players/${detail.player.playerId}/grant-coins`}
@@ -475,11 +572,91 @@ export function PlayersTab({ active = true }: { active?: boolean }) {
                   </div>
                 )}
 
+                <div className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    id="revoke-refund-diam-chk"
+                    name="refundDiamonds"
+                    checked={refundDiamonds}
+                    onChange={(e) => setRefundDiamonds(e.target.checked)}
+                  />
+                  <label htmlFor="revoke-refund-diam-chk">Hoàn 💎 Kim Cương vào sổ cái SHA-256 (AdminDiamondRefund)</label>
+                </div>
+
+                {refundDiamonds && (
+                  <div className="field">
+                    <label htmlFor="revoke-refund-diam-amt">Số Kim Cương hoàn lại</label>
+                    <input
+                      type="number"
+                      id="revoke-refund-diam-amt"
+                      name="refundDiamondAmount"
+                      min={1}
+                      max={1000000}
+                      required
+                      value={refundDiamondAmount}
+                      onChange={(e) => setRefundDiamondAmount(Number(e.target.value))}
+                    />
+                  </div>
+                )}
+
                 <button type="submit" className="btn btn-danger" disabled={busy || revocableOwned.length === 0}>
                   Thu hồi máy bay...
                 </button>
               </fieldset>
             </form>
+          </div>
+
+          {/* Diamond Hash-Chained Ledger */}
+          <h3 style={{ color: 'var(--accent-text)', marginTop: 12 }}>
+            💎 Sổ cái Giao dịch Kim Cương · Chuỗi Băm SHA-256 ({detail.diamondTransactions?.length ?? 0})
+          </h3>
+          <div tabIndex={0} role="region" aria-labelledby="dtx-ledger-caption" className="table-wrapper" style={{ marginBottom: 14 }}>
+            <table>
+              <caption id="dtx-ledger-caption">Chuỗi giao dịch Kim Cương bất biến của {detail.player.callsign}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">#Seq</th>
+                  <th scope="col">Mã GD</th>
+                  <th scope="col">Loại</th>
+                  <th scope="col">Biến động</th>
+                  <th scope="col">Số dư sau</th>
+                  <th scope="col">Nội dung / Lý do</th>
+                  <th scope="col">SHA-256 Hash</th>
+                  <th scope="col">Thời gian</th>
+                </tr>
+              </thead>
+              <tbody>
+                {!detail.diamondTransactions?.length ? (
+                  <tr>
+                    <th scope="row">—</th>
+                    <td>—</td>
+                    <td>Chưa phát sinh</td>
+                    <td>0 💎</td>
+                    <td>{detail.player.diamondBalance ?? 0} 💎</td>
+                    <td>—</td>
+                    <td><code>GENESIS</code></td>
+                    <td>—</td>
+                  </tr>
+                ) : (
+                  detail.diamondTransactions.map((t) => (
+                    <tr key={t.transactionId}>
+                      <th scope="row" className="mono">#{t.sequenceNo}</th>
+                      <td><code>{t.transactionId}</code></td>
+                      <td>{t.transactionType}</td>
+                      <td style={{ color: t.amountDelta >= 0 ? 'var(--accent-text)' : 'var(--danger)', fontWeight: 700 }}>
+                        {t.amountDelta >= 0 ? `+${t.amountDelta.toLocaleString('vi-VN')}` : t.amountDelta.toLocaleString('vi-VN')} 💎
+                      </td>
+                      <td className="mono">{t.balanceAfter.toLocaleString('vi-VN')} 💎</td>
+                      <td>{t.reason}</td>
+                      <td title={`Prev: ${t.prevHash}\nEntry: ${t.entryHash}`}>
+                        <code>{t.entryHash.slice(0, 12)}…</code>
+                      </td>
+                      <td>{new Date(t.createdAtUtc).toLocaleString('vi-VN')}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
           </div>
 
           {/* Wallet Transaction Ledger */}

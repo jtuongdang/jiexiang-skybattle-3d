@@ -7,6 +7,8 @@ using SkyBattle3D.Api.Models;
 using SkyBattle3D.Api.Services;
 using SkyBattle3D.Network;
 
+PublicRoomDirectoryChecks.Run();
+
 var sender=new CaptureSender();
 var clock=new TestClock();
 var otp=new EmailOtpService(sender,clock);
@@ -205,6 +207,89 @@ try
     if ((await repo.GetPublishedWarshipsAsync()).Colossus != null)
         throw new Exception("Rollback did not restore the legacy Survival fallback.");
     Console.WriteLine("WARSHIP QA PASS — validation, draft isolation, inherited stats, and rollback");
+
+    // =========================================================================
+    // DIAMOND & MONETIZATION SECURITY / CONCURRENCY / HASH-CHAIN QA
+    // =========================================================================
+    var diamLogin = await repo.SignInEmailPlayerAsync("diamond-qa@example.invalid",
+        device with { DeviceCode = new string('f', 64), DeviceProof = new string('9', 64) }, default);
+    string diamPid = diamLogin.Profile.Player.PlayerId;
+    string diamToken = diamLogin.PlayerToken + "." + new string('9', 64);
+
+    // 1. Strict Paywall Isolation: 100,000 Coins CANNOT buy Diamond-only titanclaw_magma_crown
+    var coinBoost = await repo.AdjustCoinsAsync(diamPid, new(100_000, "QA coin boost"), "qa", default);
+    Check(coinBoost.Ok && coinBoost.NewBalance == 100_000, "Coin boost succeeded for paywall test");
+    var illegalCoinUnlock = await repo.UnlockAircraftAsync(diamToken, "titanclaw_magma_crown", "paywall-coin-001", default);
+    Check(!illegalCoinUnlock.Ok && illegalCoinUnlock.CoinBalance == 100_000,
+        "Diamond-only aircraft rejects Coin unlock even with 100,000 coins");
+    var illegalDiamOnCoin = await repo.UnlockAircraftWithDiamondsAsync(diamToken, "viper_r", "paywall-diam-001", default);
+    Check(!illegalDiamOnCoin.Ok, "Coin-only aircraft rejects Diamond unlock endpoint");
+
+    // 2. Idempotent Admin Diamond Grant + Tampered Replay + Overdraft Protection
+    var grant1 = await repo.AdjustDiamondsAsync(diamPid, new(1500, "QA Top-up #1", "adm-idem-001"), "qa-admin", default);
+    var grantReplay = await repo.AdjustDiamondsAsync(diamPid, new(1500, "QA Top-up #1", "adm-idem-001"), "qa-admin", default);
+    var grantTamper = await repo.AdjustDiamondsAsync(diamPid, new(2000, "QA Top-up #1", "adm-idem-001"), "qa-admin", default);
+    var overdraft = await repo.AdjustDiamondsAsync(diamPid, new(-9999, "QA overdraft", "adm-overdraft-001"), "qa-admin", default);
+    Check(grant1.Ok && grant1.NewBalance == 1500 && grantReplay.Ok && grantReplay.NewBalance == 1500 && !grantTamper.Ok && !overdraft.Ok,
+        "Admin Diamond grant is idempotent, blocks tampered replays and negative overdrafts");
+
+    // 3. Optimistic ExpectedDiamondPrice protection
+    var stalePrice = await repo.UnlockAircraftWithDiamondsAsync(diamToken, "titanclaw_magma_crown", "stale-price-001", default, expectedDiamondPrice: 999);
+    Check(!stalePrice.Ok && stalePrice.DiamondBalance == 1500, "ExpectedDiamondPrice mismatch prevents surprise charge");
+
+    // 4. Concurrent Double-Spend Stress Test (12 parallel unlock requests)
+    var stressTasks = Enumerable.Range(0, 12)
+        .Select(i => repo.UnlockAircraftWithDiamondsAsync(diamToken, "titanclaw_magma_crown", $"race-key-{i:D3}", default, expectedDiamondPrice: 1280))
+        .ToArray();
+    var stressResults = await Task.WhenAll(stressTasks);
+    int freshCharges = stressResults.Count(r => r.Ok && !r.AlreadyProcessed);
+    var afterStress = await repo.GetPlayerByTokenAsync(diamToken, default);
+    Check(freshCharges == 1 && afterStress?.DiamondBalance == 220,
+        "12 concurrent Diamond unlocks charge exactly once (balance 1500 -> 220, zero double-spend)");
+
+    // 5. Payload-bound Idempotency Replay & Parameter Tampering
+    string winnerKey = $"race-key-{Array.FindIndex(stressResults, r => r.Ok && !r.AlreadyProcessed):D3}";
+    var safeReplay = await repo.UnlockAircraftWithDiamondsAsync(diamToken, "titanclaw_magma_crown", winnerKey, default, expectedDiamondPrice: 1280);
+    var paramTamper = await repo.UnlockAircraftWithDiamondsAsync(diamToken, "kitty_neon", winnerKey, default, expectedDiamondPrice: 680);
+    Check(safeReplay.Ok && safeReplay.AlreadyProcessed && safeReplay.DiamondBalance == 220 && !paramTamper.Ok,
+        "Payload-bound idempotency replays safely for same aircraft and rejects different aircraft");
+
+    // 6. Revoke + Diamond Refund into Hash-Chained Ledger
+    var revokeRes = await repo.RevokeAircraftAsync(diamPid, new("titanclaw_magma_crown", "QA Diamond refund", false, null, RefundDiamonds: true, RefundDiamondAmount: 1280), "qa-admin", default);
+    var afterRefund = await repo.VerifyDiamondLedgerIntegrityAsync(diamPid, default);
+    Check(revokeRes.Ok && afterRefund.Valid && afterRefund.StoredBalance == 1500 && afterRefund.ComputedBalance == 1500 && afterRefund.TotalEntries == 3,
+        "Diamond revoke refund preserves SHA-256 hash chain integrity across all 3 entries");
+
+    // 7. Cryptographic Tamper Detection (Direct SQL tampering)
+    await using (var tamperConn = await db.OpenConnectionAsync(default))
+    {
+        await using (var cmd = tamperConn.CreateCommand())
+        {
+            cmd.CommandText = $"UPDATE {db.T("players")} SET DiamondBalance = 999999 WHERE PlayerId = @pid;";
+            DatabaseMigrator.AddParam(cmd, "@pid", diamPid);
+            await cmd.ExecuteNonQueryAsync(default);
+        }
+        var balanceTamper = await repo.VerifyDiamondLedgerIntegrityAsync(diamPid, default);
+        Check(!balanceTamper.Valid && balanceTamper.FailureReason != null, "Direct SQL DiamondBalance tampering is detected");
+
+        await using (var cmd = tamperConn.CreateCommand())
+        {
+            cmd.CommandText = $"UPDATE {db.T("players")} SET DiamondBalance = 1500 WHERE PlayerId = @pid; UPDATE {db.T("diamond_transactions")} SET Reason = 'FORGED' WHERE PlayerId = @pid AND SequenceNo = 1;";
+            DatabaseMigrator.AddParam(cmd, "@pid", diamPid);
+            await cmd.ExecuteNonQueryAsync(default);
+        }
+        var hashTamper = await repo.VerifyDiamondLedgerIntegrityAsync(diamPid, default);
+        Check(!hashTamper.Valid && hashTamper.FailureReason != null, "Direct SQL ledger row forgery is detected via SHA-256 chain");
+    }
+
+    // 8. Monetization Promotion Optimistic Concurrency & Active Window
+    var promoV1 = await repo.GetMonetizationPromotionAsync(default);
+    var promoUpdate = await repo.UpdateMonetizationPromotionAsync(promoV1 with { DiscountPercent = 75, Enabled = false }, "qa-admin", default);
+    var promoStale = await repo.UpdateMonetizationPromotionAsync(promoV1 with { DiscountPercent = 50 }, "qa-admin", default);
+    var pubDisabled = await repo.GetPublicMonetizationAsync(default);
+    Check(promoUpdate.Ok && promoUpdate.Saved?.Revision == promoV1.Revision + 1 && promoStale.Conflict && !pubDisabled.HasActivePopup,
+        "Promotion optimistic concurrency blocks stale revision writes and respects Enabled flag");
+    Console.WriteLine("DIAMOND & MONETIZATION SECURITY QA PASS — paywall, concurrency CAS, payload-bound idempotency, SHA-256 tamper detection, and promo concurrency");
 }
 finally { try { Directory.Delete(scratch,true); } catch(IOException){} }
 

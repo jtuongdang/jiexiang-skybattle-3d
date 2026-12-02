@@ -6,9 +6,14 @@ namespace SkyBattle3D.Network;
 internal static class SurvivalNpcModels
 {
     internal const string TitanFreighterPath = "res://assets/ships/titan_freighter/CT789.glb";
+    internal const string HemoEc01Path = "res://assets/ships/hemo_ec01/HEMO_EC01.glb";
 
-    internal static string ConvoyName(SurvivalConvoyKind kind) =>
-        kind == SurvivalConvoyKind.Colossus ? "Colossus" : "CT789 Titan Freighter";
+    internal static string ConvoyPath(SurvivalConvoyKind kind) => kind switch
+    {
+        SurvivalConvoyKind.TitanFreighter => TitanFreighterPath,
+        SurvivalConvoyKind.HemoEc01 => HemoEc01Path,
+        _ => CarrierDefinition.ModelPath
+    };
 
     internal static string DroneName(SurvivalDroneKind kind) =>
         kind == SurvivalDroneKind.ScoutX1 ? "Scout Drone X1" : $"Drone {kind}";
@@ -29,7 +34,12 @@ internal static class SurvivalNpcModels
         _ => (CarrierDefinition.DeckFighterPath, CarrierDefinition.DeckFighterScale)
     };
 
-    internal static Transform3D Berth(SurvivalConvoyKind kind, int lane) => kind == SurvivalConvoyKind.Colossus
-        ? CarrierDefinition.StarboardBayPose(lane)
-        : new(new Basis(Vector3.Up, -Mathf.Pi / 2), new Vector3(115f, -22f, (lane - 1) * 130f));
+    internal static Transform3D Berth(SurvivalConvoyKind kind, int lane)
+    {
+        if (kind == SurvivalConvoyKind.Colossus) return CarrierDefinition.StarboardBayPose(lane);
+        var position = kind == SurvivalConvoyKind.HemoEc01
+            ? new Vector3(106f, -40f, 9f + (lane - 1) * 118f)
+            : new Vector3(115f, -22f, (lane - 1) * 130f);
+        return new(new Basis(Vector3.Up, -Mathf.Pi / 2), position);
+    }
 }

@@ -35,6 +35,12 @@ public sealed record SurvivalTuning
         Health = 2600, Shield = 450, Speed = 62, Reward = 320, InitialDelaySeconds = 55, RespawnSeconds = 125,
         PatrolRadius = 3300, Escort = new() { Count = 2, Model = SurvivalEscortModel.DroneB, Health = 720, Shield = 180, GunDamage = 37, MissileCount = 1 }
     };
+    public SurvivalConvoyTuning HemoEc01 { get; init; } = new()
+    {
+        Description = "Tàu mẹ hộ tống EC-01.",
+        Health = 3900, Shield = 750, Speed = 56, Reward = 420, InitialDelaySeconds = 75, RespawnSeconds = 160,
+        PatrolRadius = 3000, Escort = new() { Count = 3, Model = SurvivalEscortModel.DeckFighter }
+    };
 
     public SurvivalDroneTuning Drone(SurvivalDroneKind kind) => kind switch
     {
@@ -44,12 +50,16 @@ public sealed record SurvivalTuning
         _ => ScoutX1 ?? new() { Damage = ScoutDroneDamage }
     };
 
-    public SurvivalConvoyTuning Convoy(SurvivalConvoyKind kind) => kind == SurvivalConvoyKind.TitanFreighter
-        ? TitanFreighter : Colossus ?? new()
+    public SurvivalConvoyTuning Convoy(SurvivalConvoyKind kind) => kind switch
+    {
+        SurvivalConvoyKind.TitanFreighter => TitanFreighter,
+        SurvivalConvoyKind.HemoEc01 => HemoEc01,
+        _ => Colossus ?? new()
         {
             Health = SupplyHealth, Reward = SupplyEnergy, Speed = SupplySpeed,
             InitialDelaySeconds = InitialSupplyDelaySeconds, RespawnSeconds = SupplyCooldownSeconds
-        };
+        }
+    };
 
     public SurvivalTuning WithNpcDefaults() => this with { ScoutX1 = Drone(SurvivalDroneKind.ScoutX1), Colossus = Convoy(SurvivalConvoyKind.Colossus) };
 

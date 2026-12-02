@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Godot;
 
 namespace SkyBattle3D.Network;
@@ -6,6 +7,8 @@ internal sealed partial class MatchSession
 {
     private readonly SurvivalEcosystem? _survival;
     private System.Guid? _sentMapEvent;
+    private bool _survivalRosterDirty;
+    private byte[]? _survivalJoinConfig;
     internal void EnableSurvivalMapControl(string directory) => _survival?.EnableMapControl(directory);
 
     private void StartOpenSurvival()
@@ -16,10 +19,42 @@ internal sealed partial class MatchSession
         GD.Print($"[SURVIVAL] Azure Coast sector ready. Tiers: {_survival?.TierCount}/{SurvivalRules.SupportedTiers}.");
     }
 
-    private void StepOpenSurvival(float dt)
+    private void FlushSurvivalRoster()
+    {
+        if (!_survivalRosterDirty || _serverTick % 6 != 0) return;
+        _survivalRosterDirty = false;
+        BroadcastReliable(NetProtocol.WriteRoster(BuildRosterArray(), survival: true));
+    }
+
+    private bool AllowSurvivalCombatVisual(RoomSlot slot, ServerPlayerAircraft pilot, Vector3 position)
+    {
+        const float visualRange = 2200f;
+        if (pilot.CombatPosition.DistanceSquaredTo(position) > visualRange * visualRange) return false;
+        uint window = _serverTick / 6;
+        if (slot.CombatVisualWindow != window)
+        {
+            slot.CombatVisualWindow = window;
+            slot.CombatVisualsSent = 0;
+        }
+        if (slot.CombatVisualsSent >= 12) return false;
+        slot.CombatVisualsSent++;
+        return true;
+    }
+
+    private void LogSlowSurvivalTick(long start, long received, long admitted, long flown, long snapshots, long end)
+    {
+        GD.Print($"[SURVIVAL SLOW TICK] tick={_serverTick} players={_network.PlayerCount} pending={_network.PendingCount} " +
+            $"receive={Stopwatch.GetElapsedTime(start, received).TotalMilliseconds:F1}ms " +
+            $"admit={Stopwatch.GetElapsedTime(received, admitted).TotalMilliseconds:F1}ms " +
+            $"flight={Stopwatch.GetElapsedTime(admitted, flown).TotalMilliseconds:F1}ms " +
+            $"ecosystem={Stopwatch.GetElapsedTime(flown, snapshots).TotalMilliseconds:F1}ms " +
+            $"snapshots={Stopwatch.GetElapsedTime(snapshots, end).TotalMilliseconds:F1}ms");
+    }
+
+    private void StepOpenSurvival(float dt, int reconnecting)
     {
         if (_survival == null) return;
-        _survival.Step(dt);
+        _survival.Step(dt, MaxHumanSlots, reconnecting, _network.PendingCount);
         bool changed = StepCarrierDefense(dt);
         foreach (RoomSlot slot in _slots)
         {
@@ -55,8 +90,7 @@ internal sealed partial class MatchSession
 
     private void SendSurvivalPositions(ENetPacketPeer peer, byte[] payload)
     {
-        var flags = payload.Length > 1100 ? ENetPacketPeer.FlagUnreliableFragment : ENetPacketPeer.FlagUnsequenced;
-        peer.Send(1, payload, (int)flags);
+        peer.Send(1, payload, (int)SnapshotFlags(payload.Length));
         TrackOutbound(payload.Length);
     }
 
@@ -72,7 +106,13 @@ internal sealed partial class MatchSession
     {
         if (_survival == null || slot.HumanAircraft is not { } pilot) return;
         byte[] payload = SurvivalProtocol.Write(_survival.Snapshot(_serverTick, pilot, _network.PlayerCount));
-        peer.Send(reliable ? 0 : 1, payload, (int)(reliable ? ENetPacketPeer.FlagReliable : ENetPacketPeer.FlagUnsequenced));
+        if (reliable)
+            peer.Send(0, payload, (int)ENetPacketPeer.FlagReliable);
+        else
+        {
+            SendSurvivalPositions(peer, payload);
+            return;
+        }
         TrackOutbound(payload.Length);
     }
 }

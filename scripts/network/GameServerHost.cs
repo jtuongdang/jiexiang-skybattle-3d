@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using Godot;
 using SkyBattle3D.Combat;
 using SkyBattle3D.Domination;
@@ -27,6 +28,11 @@ internal sealed class GameServerHost(DedicatedServerNode node) : IDisposable
     private float? _customSupplyCooldown;
     private bool _duplicateResultTestFlag;
     private bool _started;
+    private Task<bool>? _roomHeartbeat;
+    private string? _roomPublicHost;
+    private int _roomPublicPort;
+    private ulong _nextRoomHeartbeat;
+    private bool _heartbeatFailed;
 
     internal int LockedConfigVersion => _sessions.Active?.LockedConfigVersion ?? 1;
 
@@ -105,9 +111,26 @@ internal sealed class GameServerHost(DedicatedServerNode node) : IDisposable
             }
         }
 
+        _roomPublicHost = System.Environment.GetEnvironmentVariable("SKYBATTLE_ROOM_PUBLIC_HOST")?.Trim();
+        if (_node.SessionMode == ServerSessionMode.Elimination || BackendEconomyClient.IsBackendDisabledByCli() ||
+            string.IsNullOrWhiteSpace(_roomPublicHost)) _roomPublicHost = null;
+        if (_roomPublicHost != null)
+        {
+            if (Uri.CheckHostName(_roomPublicHost) == UriHostNameType.Unknown)
+            {
+                GD.PrintErr("[MATCHMAKING] SKYBATTLE_ROOM_PUBLIC_HOST must be a hostname or IP address.");
+                _node.GetTree().Quit(2);
+                return;
+            }
+            _node.PublicRoomId = Guid.NewGuid().ToString("N");
+            _roomPublicPort = int.TryParse(System.Environment.GetEnvironmentVariable("SKYBATTLE_ROOM_PUBLIC_PORT"), out int port)
+                && port is >= 1024 and <= 65535 ? port : _node.Port;
+        }
+
         var session = _sessions.Open(_node, _network, _resources, combat, domination, endless, _operations,
             _titanclawEnabled, _customSupplyDuration, _customSupplyCooldown, _duplicateResultTestFlag, survivalTuning);
-        Error error = _network.Bind(_node.BindAddress, _node.Port, Mathf.Max(32, _node.MaxHumanSlots + 8));
+        int handshakeSlots = _node.SessionMode == ServerSessionMode.OpenSurvival ? 40 : 8;
+        Error error = _network.Bind(_node.BindAddress, _node.Port, Mathf.Max(32, _node.MaxHumanSlots + handshakeSlots));
         if (error != Error.Ok)
         {
             GD.PrintErr($"[SERVER ERROR] Failed to bind ENet UDP socket on {_node.BindAddress}:{_node.Port} (err={error})");
@@ -131,6 +154,7 @@ internal sealed class GameServerHost(DedicatedServerNode node) : IDisposable
         }
         if (!_started || _sessions.Active is not { } session) return;
         session.Tick((float)delta, _roomControl);
+        PublishRoom(session);
 
         if (_autoQuitTimer > 0.0f)
         {
@@ -142,6 +166,26 @@ internal sealed class GameServerHost(DedicatedServerNode node) : IDisposable
                 _node.GetTree().Quit(0);
             }
         }
+    }
+
+    private void PublishRoom(MatchSession session)
+    {
+        if (_roomPublicHost == null) return;
+        if (_roomHeartbeat is { } previous)
+        {
+            if (!previous.IsCompleted) return;
+            _roomHeartbeat = null;
+            bool failed = !previous.IsCompletedSuccessfully || !previous.Result;
+            if (failed && !_heartbeatFailed) GD.PushWarning("[MATCHMAKING] Room heartbeat was not accepted.");
+            _heartbeatFailed = failed;
+        }
+
+        ulong now = Time.GetTicksMsec();
+        if (now < _nextRoomHeartbeat) return;
+        _nextRoomHeartbeat = now + 2500;
+        _roomHeartbeat = BackendEconomyClient.PublishRoomHeartbeatAsync(_node.PublicRoomId!, _node.SessionMode,
+            _roomPublicHost, _roomPublicPort, _node.MaxHumanSlots, session.RoomMatchId, session.RoomAcceptingPlayers,
+            session.RoomOccupants(false), session.RoomOccupants(true));
     }
 
     public void Dispose()
@@ -168,7 +212,7 @@ internal sealed class GameServerHost(DedicatedServerNode node) : IDisposable
         }
         else
         {
-            GD.Print($"[SERVER READY] Mode={_node.SessionMode} | Map={BattleMaps.Code(_node.SessionMode == ServerSessionMode.OpenSurvival ? BattleMapId.AzureCoast : BattleMapId.Archipelago)} | Listening on UDP {_node.BindAddress}:{_node.Port} | protocol={BattleMaps.Protocol(_node.SessionMode)} | botFill={_node.BotFillEnabled} | duration={_node.CustomMatchDurationSeconds:F0}s");
+            GD.Print($"[SERVER READY] Mode={_node.SessionMode} | Map={BattleMaps.Code(_node.SessionMode == ServerSessionMode.OpenSurvival ? BattleMapId.AzureCoast : BattleMapId.Archipelago)} | Listening on UDP {_node.BindAddress}:{_node.Port} | protocol={BattleMaps.Protocol(_node.SessionMode)} | maxPlayers={_node.MaxHumanSlots} | botFill={_node.BotFillEnabled} | duration={_node.CustomMatchDurationSeconds:F0}s");
         }
     }
 
@@ -211,7 +255,7 @@ internal sealed class GameServerHost(DedicatedServerNode node) : IDisposable
             }
             else if (args[i] == "--max-players" && i + 1 < args.Length && int.TryParse(args[i + 1], out int mp))
             {
-                _node.MaxHumanSlots = Mathf.Clamp(mp, 2, 64);
+                _node.MaxHumanSlots = Mathf.Clamp(mp, 2, SurvivalRoomCapacity.Maximum);
                 maxPlayersExplicitlySet = true;
                 i++;
             }
@@ -278,6 +322,9 @@ internal sealed class GameServerHost(DedicatedServerNode node) : IDisposable
             }
         }
 
+        if (_node.SessionMode != ServerSessionMode.OpenSurvival)
+            _node.MaxHumanSlots = Math.Min(_node.MaxHumanSlots, 64);
+
         if (_node.SessionMode == ServerSessionMode.EndlessAirspace)
         {
             if (!portExplicitlySet) _node.Port = NetProtocol.DefaultEndlessPort;
@@ -287,7 +334,7 @@ internal sealed class GameServerHost(DedicatedServerNode node) : IDisposable
         {
             if (!portExplicitlySet) _node.Port = SurvivalProtocol.Port;
             _node.MaxHumanSlots = maxPlayersExplicitlySet
-                ? Math.Min(_node.MaxHumanSlots, SurvivalProtocol.MaxPilots) : 8;
+                ? Math.Min(_node.MaxHumanSlots, SurvivalProtocol.MaxPilots) : SurvivalRoomCapacity.Default;
             _node.BotFillEnabled = false;
             _titanclawEnabled = false;
         }

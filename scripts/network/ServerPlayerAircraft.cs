@@ -54,7 +54,7 @@ public partial class ServerPlayerAircraft : CharacterBody3D, ICombatActor
     private bool _laserHitCounted;
 
     public void Initialize(CombatSimulation combatSim, int slotIndex, int actorId, int teamId, string callsign, string sessionToken,
-        AircraftClassId classId = AircraftClassId.FalconX)
+        AircraftClassId classId = AircraftClassId.FalconX, Transform3D? initialSpawn = null)
     {
         _combatSim = combatSim;
         SlotIndex = slotIndex;
@@ -96,9 +96,9 @@ public partial class ServerPlayerAircraft : CharacterBody3D, ICombatActor
             });
         }
 
-        SpawnTransform = CustomSpawnLocator != null
+        SpawnTransform = initialSpawn ?? (CustomSpawnLocator != null
             ? CustomSpawnLocator(this)
-            : DominationSimulation.GetTeamSlotSpawn(teamId, slotIndex % 4);
+            : DominationSimulation.GetTeamSlotSpawn(teamId, slotIndex % 4));
         GlobalTransform = SpawnTransform;
         Flight.Reset(Config, SpawnTransform.Basis, SpawnTransform.Origin.Y);
         Velocity = Flight.Velocity;
@@ -385,13 +385,13 @@ public partial class ServerPlayerAircraft : CharacterBody3D, ICombatActor
         else OnCombatDestroyed();
     }
 
-    public void ResetToTeamSpawn()
+    public void ResetToTeamSpawn(Transform3D? initialSpawn = null)
     {
         _hoverState.Cancel();
         ResetOnlineLaser();
-        SpawnTransform = CustomSpawnLocator != null
+        SpawnTransform = initialSpawn ?? (CustomSpawnLocator != null
             ? CustomSpawnLocator(this)
-            : DominationSimulation.GetTeamSlotSpawn(TeamId, SlotIndex % 4);
+            : DominationSimulation.GetTeamSlotSpawn(TeamId, SlotIndex % 4));
         GlobalTransform = SpawnTransform;
         Flight.Reset(Config, SpawnTransform.Basis, SpawnTransform.Origin.Y);
         Velocity = Flight.Velocity;

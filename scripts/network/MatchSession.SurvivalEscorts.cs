@@ -30,7 +30,8 @@ internal sealed partial class MatchSession
         internal float LaunchCooldown;
     }
 
-    private readonly ConvoyDefense[] _defenses = [new(), new()];
+    private readonly ConvoyDefense[] _defenses = System.Array.ConvertAll(
+        System.Enum.GetValues<SurvivalConvoyKind>(), _ => new ConvoyDefense());
     private readonly byte[] _dockedEscortMasks = new byte[SurvivalProtocol.ConvoyCount];
 
     private RoomSlot EscortSlot(int convoy, int bay) =>

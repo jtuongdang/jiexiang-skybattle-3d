@@ -79,15 +79,25 @@ internal static class PlayerAuthEndpoints
         });
 
         auth.MapPost("/auth/join-ticket", async (
-            HttpContext ctx, GameRepository repo, PlayerJoinTickets tickets, CancellationToken ct) =>
+            HttpContext ctx, GameRepository repo, PlayerJoinTickets tickets, PublicRoomDirectory rooms,
+            string? mode, bool? captain, string? matchId, CancellationToken ct) =>
         {
             string? token = AdminAuthService.ExtractBearerToken(ctx);
-            if (token == null || !await repo.IsValidPlayerTokenAsync(token, ct))
+            if (token == null || await repo.GetPlayerByTokenAsync(token, ct) is not { } player)
                 return Results.Json(new { message = "Hãy kiểm tra đăng nhập, quyền thiết bị và tên phi công trước khi vào trận." }, statusCode: 401);
-            return tickets.Issue(token) is { } ticket
-                ? Results.Ok(new { ticket })
+            if (mode != null && (!PublicRoomDirectory.Supports(mode) || matchId?.Length > 64 || captain == true && mode != "CarrierBattle"))
+                return Results.BadRequest(new { message = "Chế độ, trận hoặc vai trò không hợp lệ." });
+            var (managed, endpoint) = mode == null ? (false, null) : rooms.Assign(player.PlayerId, mode, captain == true, matchId);
+            if (managed && endpoint == null)
+                return Results.Json(new { message = string.IsNullOrEmpty(matchId)
+                    ? "Chưa có phòng còn chỗ. Hãy thử lại."
+                    : "Phiên vào lại đã hết hạn hoặc trận đã kết thúc." }, statusCode: string.IsNullOrEmpty(matchId) ? 503 : 409);
+            var destination = endpoint == null ? null : new PlayerJoinTickets.Destination(
+                endpoint.RoomId, player.PlayerId, captain == true, !string.IsNullOrEmpty(matchId));
+            return tickets.Issue(token, destination) is { } ticket
+                ? Results.Ok(new { ticket, endpoint })
                 : Results.Json(new { message = "Đang có nhiều kết nối. Hãy thử lại." }, statusCode: 503);
-        }).RequireRateLimiting("player-google");
+        }).RequireRateLimiting("player-join");
 
         auth.MapPost("/auth/logout", async (HttpContext ctx, GameRepository repo, CancellationToken ct) =>
         {

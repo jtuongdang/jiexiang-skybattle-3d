@@ -237,7 +237,7 @@ public static class AircraftSeedCatalog
                 new AircraftCatalogRow(
                     "kitty_neon", 9, "Pink Phantom", "EXCLUSIVE EDITION · KITTY NEON", "#FF47AB",
                     false, "", "res://assets/aircraft/Kitty_Neon_Game.glb", "res://assets/aircraft/Kitty_Neon.glb", 0.24f,
-                    AcquisitionModes.AdminGrantOnly, 0, 78, 75, 76, 77, nowUtc),
+                    AcquisitionModes.Diamonds, 0, 78, 75, 76, 77, nowUtc, DiamondPrice: 680),
                 falconStats with
                 {
                     AircraftCode = "kitty_neon",
@@ -251,7 +251,7 @@ public static class AircraftSeedCatalog
                     "titanclaw_magma_crown", 10, "TITANCLAW-X Ω", "MAGMA DRAGON CROWN · OMEGA SUPREME CLASS", "#FF512D",
                     false, "", "res://assets/aircraft/titanclaw/Titanclaw_Magma_Crown_Game_Runtime.glb",
                     "res://assets/aircraft/titanclaw/Titanclaw_Magma_Crown_Runtime.glb", 0.075f,
-                    AcquisitionModes.AdminGrantOnly, 0, 100, 100, 100, 78, nowUtc),
+                    AcquisitionModes.Diamonds, 0, 100, 100, 100, 78, nowUtc, DiamondPrice: 1280),
                 omegaStats),
             new SeedAircraftDefinition(
                 new AircraftCatalogRow("astra_s7", 11, "Astra S-7", "Tiêm kích ion đa năng", "#74DFFF",

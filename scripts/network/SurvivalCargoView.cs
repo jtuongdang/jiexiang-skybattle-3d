@@ -15,7 +15,7 @@ internal sealed partial class SurvivalCargoView : Node3D, ICombatActor
     internal SurvivalConvoyKind Kind { get; init; }
     public int ActorId => SurvivalProtocol.ConvoyActorId(Kind);
     public int TeamId => SurvivalProtocol.ConvoyTeam(Kind);
-    public string DisplayName => SurvivalNpcModels.ConvoyName(Kind);
+    public string DisplayName => _sample.Name ?? SurvivalConvoyTuning.DefaultName(Kind);
     public Vector3 CombatPosition => GlobalPosition;
     public Vector3 CombatVelocity => _sample.Velocity;
     public Basis CombatBasis => GlobalBasis;
@@ -26,10 +26,8 @@ internal sealed partial class SurvivalCargoView : Node3D, ICombatActor
         _combat = combat;
         Hide();
         if (DisplayServer.GetName() == "headless") return;
-        bool colossus = Kind == SurvivalConvoyKind.Colossus;
-        string path = colossus ? CarrierDefinition.ModelPath : SurvivalNpcModels.TitanFreighterPath;
-        var hull = GD.Load<PackedScene>(path).Instantiate<Node3D>();
-        hull.Scale = Vector3.One * (colossus ? CarrierDefinition.Scale : 1f);
+        var hull = GD.Load<PackedScene>(SurvivalNpcModels.ConvoyPath(Kind)).Instantiate<Node3D>();
+        if (Kind == SurvivalConvoyKind.Colossus) hull.Scale = Vector3.One * CarrierDefinition.Scale;
         AddChild(hull);
         var visual = SurvivalNpcModels.EscortVisual(model);
         PackedScene fighter = GD.Load<PackedScene>(visual.Path);

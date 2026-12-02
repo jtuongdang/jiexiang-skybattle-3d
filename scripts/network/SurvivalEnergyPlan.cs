@@ -52,6 +52,9 @@ public static class SurvivalEnergyCatalog
 public sealed record SurvivalEnergyPlan
 {
     public const string FileName = "energy-cores.json";
+    public const int MinPickupRadius = 20;
+    public const int MaxPickupRadius = 300;
+    public const int DefaultPickupRadius = 150;
 
     public string? Revision { get; init; }
     public long RecallSequence { get; init; }
@@ -67,7 +70,7 @@ public sealed record SurvivalEnergyPlan
     public int NaturalEnergy { get; init; } = 20;
     public int NaturalIntervalSeconds { get; init; } = 6;
     public int PickupLifetimeSeconds { get; init; } = 120;
-    public int PickupRadius { get; init; } = 55;
+    public int PickupRadius { get; init; } = DefaultPickupRadius;
 
     public static SurvivalEnergyPlan Default { get; } = new();
 
@@ -96,8 +99,8 @@ public sealed record SurvivalEnergyPlan
             return "Chu kỳ tạo lõi năng lượng phải từ 2 đến 30 giây.";
         if (PickupLifetimeSeconds is < 15 or > 300)
             return "Thời gian tồn tại lõi năng lượng phải từ 15 đến 300 giây.";
-        if (PickupRadius is < 20 or > 120)
-            return "Bán kính thu thập phải từ 20m đến 120m.";
+        if (PickupRadius is < MinPickupRadius or > MaxPickupRadius)
+            return $"Bán kính hút năng lượng phải từ {MinPickupRadius} đến {MaxPickupRadius} m.";
         return null;
     }
 }
@@ -107,6 +110,7 @@ public sealed record SurvivalEnergyStatus(
     long RecallSequence,
     int ActivePickups,
     int NaturalPickups,
-    int DropPickups);
+    int DropPickups,
+    int? PickupRadius = null);
 
 public sealed record SurvivalEnergyRecallRequest(bool DisableSpawning = false);

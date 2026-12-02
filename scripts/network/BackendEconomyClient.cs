@@ -24,7 +24,8 @@ public sealed record HangarAircraftMeta(
     int FirepowerRating,
     int DefenseRating,
     int AgilityRating,
-    AircraftClassSpec SimulationSpec);
+    AircraftClassSpec SimulationSpec,
+    int DiamondPrice = 0);
 
 public sealed record HangarEconomySnapshot(
     string PlayerId,
@@ -34,7 +35,36 @@ public sealed record HangarEconomySnapshot(
     bool RevocationFallbackApplied,
     string? RevokedPreviousAircraftCode,
     int ActiveConfigVersion,
-    IReadOnlyDictionary<AircraftClassId, HangarAircraftMeta> ByClass);
+    IReadOnlyDictionary<AircraftClassId, HangarAircraftMeta> ByClass,
+    int DiamondBalance = 0);
+
+public sealed record DiamondPackInfo(
+    string Id,
+    int Diamonds,
+    int BonusDiamonds,
+    string PriceLabel,
+    string Tag);
+
+public sealed record MonetizationPopupInfo(
+    string PromoKey,
+    int Revision,
+    bool Enabled,
+    string BadgeText,
+    string Title,
+    string Subtitle,
+    string FeaturedAircraftCode,
+    int BonusDiamonds,
+    int DiscountPercent,
+    string PriceLabel,
+    string OriginalPriceLabel,
+    string CtaLabel,
+    string ContactInstruction);
+
+public sealed record PublicMonetizationSnapshot(
+    bool HasActivePopup,
+    MonetizationPopupInfo? Popup,
+    DiamondPackInfo[]? Packs,
+    string? ContactInstruction);
 
 public sealed record UnlockAttemptResult(
     bool NetworkError,
@@ -292,7 +322,8 @@ public static partial class BackendEconomyClient
                         a.FirepowerRating,
                         a.DefenseRating,
                         a.AgilityRating,
-                        simSpec);
+                        simSpec,
+                        a.DiamondPrice);
                 }
 
                 return new HangarEconomySnapshot(
@@ -303,7 +334,8 @@ public static partial class BackendEconomyClient
                     state.RevocationFallbackApplied,
                     state.RevokedPreviousAircraftCode,
                     state.ActiveConfigVersion,
-                    byClass);
+                    byClass,
+                    state.Player.DiamondBalance);
             }
         }
         catch
@@ -357,6 +389,66 @@ public static partial class BackendEconomyClient
                 AlreadyProcessed: false,
                 Message: "Mất kết nối khi mua máy bay. Bấm Thử lại để kiểm tra giao dịch.",
                 CoinBalance: 0);
+        }
+    }
+
+    public static async Task<UnlockAttemptResult> UnlockAircraftWithDiamondsAsync(
+        string aircraftCode,
+        string idempotencyKey,
+        CancellationToken ct = default,
+        int? expectedDiamondPrice = null)
+    {
+        EnsureAccountLoaded();
+        if (string.IsNullOrWhiteSpace(PlayerToken))
+        {
+            return new UnlockAttemptResult(true, false, false, "Chưa đồng bộ được tài khoản với máy chủ kinh tế.", 0);
+        }
+
+        string baseUrl = ResolveApiBaseUrl();
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/api/hangar/unlock-diamonds");
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", PlayerToken);
+            req.Content = new StringContent(
+                JsonSerializer.Serialize(new UnlockDiamondsPayload(aircraftCode, idempotencyKey, expectedDiamondPrice), AccountJson.Default.UnlockDiamondsPayload),
+                Encoding.UTF8,
+                "application/json");
+
+            using var resp = await Http.SendAsync(req, ct);
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            var parsed = JsonSerializer.Deserialize(body, AccountJson.Default.UnlockDiamondsWireDto);
+            if (parsed != null && (resp.IsSuccessStatusCode || resp.StatusCode == System.Net.HttpStatusCode.BadRequest))
+            {
+                return new UnlockAttemptResult(false, parsed.Ok, parsed.AlreadyProcessed, parsed.Message ?? string.Empty, parsed.DiamondBalance);
+            }
+            bool retryable = (int)resp.StatusCode >= 500 || resp.IsSuccessStatusCode;
+            return new UnlockAttemptResult(retryable, false, false,
+                retryable ? "Chưa xác nhận được giao dịch Kim Cương. Vui lòng thử lại." : parsed?.Message ?? "Không thể thực hiện giao dịch Kim Cương.", 0);
+        }
+        catch (Exception)
+        {
+            return new UnlockAttemptResult(
+                NetworkError: true,
+                Ok: false,
+                AlreadyProcessed: false,
+                Message: "Mất kết nối khi mở khóa bằng Kim Cương. Bấm Thử lại để kiểm tra giao dịch.",
+                CoinBalance: 0);
+        }
+    }
+
+    public static async Task<PublicMonetizationSnapshot?> FetchActiveMonetizationAsync(CancellationToken ct = default)
+    {
+        if (IsBackendDisabledByCli()) return null;
+        try
+        {
+            using var resp = await Http.GetAsync($"{ResolveApiBaseUrl()}/api/monetization/active", ct);
+            if (!resp.IsSuccessStatusCode) return null;
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            return JsonSerializer.Deserialize(body, AccountJson.Default.PublicMonetizationSnapshot);
+        }
+        catch
+        {
+            return null;
         }
     }
 
@@ -485,7 +577,7 @@ public static partial class BackendEconomyClient
         string? playerToken,
         string callsign,
         string requestedAircraftCode,
-        int timeoutMs = 1200)
+        int timeoutMs = 1200, string? roomId = null)
     {
         if (IsBackendDisabledByCli() || string.IsNullOrWhiteSpace(playerToken))
         {
@@ -505,7 +597,7 @@ public static partial class BackendEconomyClient
             using var req = new HttpRequestMessage(HttpMethod.Post, $"{ResolveApiBaseUrl()}/api/server/verify-join");
             req.Headers.Add("X-Server-Key", ResolveServerApiKey());
             req.Content = new StringContent(
-                JsonSerializer.Serialize(new { playerToken, callsign, requestedAircraftCode }, JsonOpts),
+                JsonSerializer.Serialize(new { playerToken, callsign, requestedAircraftCode, roomId }, JsonOpts),
                 Encoding.UTF8,
                 "application/json");
 
@@ -645,7 +737,7 @@ public static partial class BackendEconomyClient
     }
 
     private sealed record SessionWireDto(string PlayerId, string? IssuedPlayerToken);
-    private sealed record PlayerWireDto(string PlayerId, string Callsign, int CoinBalance, string SelectedAircraftCode);
+    private sealed record PlayerWireDto(string PlayerId, string Callsign, int CoinBalance, string SelectedAircraftCode, int DiamondBalance = 0);
     private sealed record HangarItemWireDto(
         string AircraftCode,
         int ClassId,
@@ -656,7 +748,8 @@ public static partial class BackendEconomyClient
         int FirepowerRating,
         int DefenseRating,
         int AgilityRating,
-        SimStatsWireDto? Stats);
+        SimStatsWireDto? Stats,
+        int DiamondPrice = 0);
     private sealed record HangarStateWireDto(
         PlayerWireDto? Player,
         bool RevocationFallbackApplied,
@@ -664,6 +757,8 @@ public static partial class BackendEconomyClient
         int ActiveConfigVersion,
         HangarItemWireDto[]? Aircraft);
     private sealed record UnlockWireDto(bool Ok, bool AlreadyProcessed, string? Message, int CoinBalance);
+    private sealed record UnlockDiamondsPayload(string AircraftCode, string IdempotencyKey, int? ExpectedDiamondPrice);
+    private sealed record UnlockDiamondsWireDto(bool Ok, bool AlreadyProcessed, string? Message, int DiamondBalance);
     private sealed record PublishedHeaderWireDto(int VersionNumber);
     private sealed record PublishedConfigWireDto(PublishedHeaderWireDto? Header, SimStatsWireDto[]? Items);
     private sealed record OfflineWarshipCache(string ApiBase, SimStatsWireDto Stats);

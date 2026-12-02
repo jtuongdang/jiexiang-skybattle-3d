@@ -66,6 +66,8 @@ public partial class MobileFlightHud
         }
         else if(_online.ActiveSessionMode==ServerSessionMode.Domination && _domination!=null)
             detail=$"XANH {_domination.BlueScore} — {_domination.RedScore} ĐỎ · {Clock(_domination.RemainingSeconds)}";
+        else if (_online.ActiveSessionMode == ServerSessionMode.OpenSurvival)
+            detail = $"{_online.SurvivalOnlinePilots}/{_online.SurvivalPlayerCapacity} PHI CÔNG · HẠ {_player.CombatState.Kills} · TỔN THẤT {_player.CombatState.Deaths}";
         else detail=$"{_online.LatestRoster.Length} PHI CÔNG · HẠ {_player.CombatState.Kills} · TỔN THẤT {_player.CombatState.Deaths}";
         Text(middle+new Vector2(-290,38)*_unit,detail,23);
         Text(middle+new Vector2(-220,75)*_unit,$"{BattleMaps.Name(LaunchContext.SelectedMap)} · {_online.CurrentPingMs} ms · CẤU HÌNH v{_online.ActiveConfigVersion}",20,_cyan);

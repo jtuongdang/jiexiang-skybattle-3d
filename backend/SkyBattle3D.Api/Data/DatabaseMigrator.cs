@@ -142,7 +142,7 @@ public static class DatabaseMigrator
             await createMig.ExecuteNonQueryAsync(ct);
         }
 
-        foreach (string migrationId in new[] { "001_InitialSchema", "002_GooglePlayers", "003_PlayerDevices", "004_TrainingLaserStats", "005_RocketCatalog", "006_HeavyAircraft", "007_DesktopAutoApproval", "008_WarshipBalance" })
+        foreach (string migrationId in new[] { "001_InitialSchema", "002_GooglePlayers", "003_PlayerDevices", "004_TrainingLaserStats", "005_RocketCatalog", "006_HeavyAircraft", "007_DesktopAutoApproval", "008_WarshipBalance", "009_DiamondsAndPromotions" })
             await ApplyMigrationAsync(db, conn, migrationsTable, migrationId, logger, ct);
 
         await SeedDefaultsAsync(db, conn, logger, ct);
@@ -219,11 +219,11 @@ public static class DatabaseMigrator
                     INSERT INTO {db.T("aircraft_catalog")} (
                         AircraftCode, ClassId, DisplayName, RoleSubtitle, AccentHex,
                         UsesProceduralModel, AssetNote, ModelPath, HangarModelPath, ModelScale,
-                        AcquisitionMode, CoinPrice, SpeedRating, FirepowerRating, DefenseRating, AgilityRating, UpdatedAtUtc
+                        AcquisitionMode, CoinPrice, DiamondPrice, SpeedRating, FirepowerRating, DefenseRating, AgilityRating, UpdatedAtUtc
                     ) VALUES (
                         @code, @classId, @name, @role, @accent,
                         @proc, @note, @model, @hangarModel, @scale,
-                        @acq, @price, @spd, @fp, @def, @agi, @now
+                        @acq, @price, @dprice, @spd, @fp, @def, @agi, @now
                     );";
                 AddParam(ins, "@code", c.AircraftCode);
                 AddParam(ins, "@classId", c.ClassId);
@@ -237,6 +237,7 @@ public static class DatabaseMigrator
                 AddParam(ins, "@scale", c.ModelScale);
                 AddParam(ins, "@acq", c.AcquisitionMode);
                 AddParam(ins, "@price", c.CoinPrice);
+                AddParam(ins, "@dprice", c.DiamondPrice);
                 AddParam(ins, "@spd", c.SpeedRating);
                 AddParam(ins, "@fp", c.FirepowerRating);
                 AddParam(ins, "@def", c.DefenseRating);

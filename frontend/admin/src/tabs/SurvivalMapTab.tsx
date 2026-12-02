@@ -1,22 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../api';
+import { convoyNames, type PatrolPoint } from './SurvivalNpcSettings';
 import './survivalMap.css';
 
-type Point = { x: number; z: number };
+type Point = PatrolPoint;
 type Raid = { id: string; focus: Point; scoutFlocks: number; endsAtUtc: string; convoy: number; flockIds?: number[] | null };
 type Zone = { id: string; name: string; center: Point; radius: number };
-type Convoy = { kind: number; enabled: boolean; position: Point | null; speed?: number; patrolRadius?: number };
+type Convoy = { kind: number; enabled: boolean; position: Point | null; speed?: number; patrolRadius?: number;
+  name?: string | null; description?: string | null };
 type Flock = { id: number; position: Point; alive: number; kind: number; capacity: number; transitSpeed?: number };
-const convoyNames = ['Colossus', 'CT789 Titan Freighter'];
 const droneLabels = ['Scout', 'A', 'B', 'C'];
-type Order = { revision: string; event: Raid | null };
+type Order = { revision: string; event: Raid | null; fleet?: { kind: number; enabled: boolean }[] | null };
 type Layout = { center: Point; sectorRadius: number; focusRadius: number; eventOrbit: number; carrierOrbit: number;
   densityGrid: number; flockOffset: number; flockZOffset: number; homes: Point[]; zones: Zone[];
   patrols: { kind: number; center: Point }[] };
 type MapState = { layout: Layout; order: Order | null; status: {
   reportedAtUtc: string; appliedRevision: string | null; event: Raid | null; carrier: Point | null; convoys?: Convoy[];
-  botLayers?: { id: number; alive: number; center: Point }[];
+  layoutVersion: number; botLayers?: { id: number; alive: number; center: Point }[];
   flocks: Flock[]; density: { position: Point; pilots: number }[]; pilots: number;
+  room?: { capacity: number; reconnecting: number; connecting: number } | null;
 } | null };
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -37,6 +39,7 @@ export function SurvivalMapTab() {
   const [convoy, setConvoy] = useState(0);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const [fleetNotice, setFleetNotice] = useState('');
   const [readError, setReadError] = useState('');
   const [now, setNow] = useState(Date.now());
   const orderMutation = useRef(0);
@@ -65,7 +68,7 @@ export function SurvivalMapTab() {
   const { layout, order, status } = data;
   const live = !readError && status != null && now - Date.parse(status.reportedAtUtc) < 8000;
   const pending = live && order != null && order.revision !== status.appliedRevision;
-  const current = order?.event;
+  const current = live && !pending ? status.event : order?.event;
   const activeEvent = current && Date.parse(current.endsAtUtc) > now ? current : null;
   const focus = activeEvent?.focus ?? draft;
   const convoyKind = activeEvent?.convoy ?? convoy;
@@ -77,7 +80,8 @@ export function SurvivalMapTab() {
   const x = (point: Point) => middle + (point.x - layout.center.x) * scale;
   const y = (point: Point) => middle + (point.z - layout.center.z) * scale;
   const sources: Flock[] = status?.flocks ?? layout.homes.map((position, i) => ({ id: i + 1, position, alive: 0, kind: 0, capacity: 3 }));
-  const convoys = status?.convoys ?? [{ kind: 0, enabled: true, position: status?.carrier ?? null }];
+  const convoys: Convoy[] = status?.convoys ?? [{ kind: 0, enabled: true, position: status?.carrier ?? null }];
+  const shipName = (kind: number) => convoys.find(ship => ship.kind === kind)?.name ?? convoyNames[kind];
   const selectedShip = convoys.find(item => item.kind === convoy);
   const zone = focus && layout.zones.find(item => distance(item.center, focus) <= item.radius);
   const distant = !!zone && zone.id !== 'lighthouse';
@@ -130,11 +134,31 @@ export function SurvivalMapTab() {
     } finally { setBusy(false); }
   }
 
+  async function updateFleet(kind: number, enabled: boolean | null) {
+    if (!live || status.layoutVersion < 3 || pending || busy) return;
+    setBusy(true);
+    setFleetNotice('');
+    try {
+      const next = await apiFetch<Order>(`${mapPath}/fleet`, {
+        method: 'PUT', body: JSON.stringify({ kind, enabled, revision: order?.revision ?? null })
+      });
+      orderMutation.current++;
+      setData(previous => previous && ({ ...previous, order: next }));
+      setFleetNotice(enabled == null ? 'Đã gửi lệnh dùng lại cấu hình tàu.' :
+        enabled ? 'Đã gửi lệnh thêm tàu.' : 'Đã gửi lệnh thu hồi tàu.');
+    } catch (error) {
+      setFleetNotice((error as Error).message);
+    } finally { setBusy(false); }
+  }
+
   return <section className="card survival-map">
     <header className="survival-map-header">
       <div><h2>Bản đồ điều phối Survival</h2><p>Azure Coast · Chọn điểm hội tụ của đoàn tàu và các đàn drone</p></div>
       <strong className={`survival-map-state ${live ? 'map-live' : ''}`}>{live ? 'Worker đang phản hồi' : 'Chưa nhận dữ liệu worker'}</strong>
     </header>
+    {live && status.room && <p role="status">
+      {status.pilots}/{status.room.capacity} đang chơi · {status.room.reconnecting} giữ chỗ để vào lại · {status.room.connecting} đang kết nối
+    </p>}
     <div className="survival-map-layout">
       <figure className="survival-map-figure">
         <svg viewBox={`0 0 ${width} ${width}`} aria-label="Bản đồ vùng chơi Survival. Chọn điểm bằng chuột hoặc dùng các nút chọn hướng."
@@ -157,8 +181,11 @@ export function SurvivalMapTab() {
           <rect width={width} height={width} fill="#041723" opacity=".36" />
           <rect width={width} height={width} fill="url(#survival-grid)" />
           <circle cx={middle} cy={middle} r={layout.sectorRadius * scale} className="survival-boundary" />
-          {layout.patrols.map(patrol => <circle key={patrol.kind} cx={x(patrol.center)} cy={y(patrol.center)}
-            r={(convoys.find(ship => ship.kind === patrol.kind)?.patrolRadius || layout.carrierOrbit) * scale} className="survival-home-orbit" />)}
+          {layout.patrols.map(patrol => {
+            const ship = convoys.find(item => item.kind === patrol.kind);
+            return ship?.enabled && <circle key={patrol.kind} cx={x(patrol.center)} cy={y(patrol.center)}
+              r={(ship.patrolRadius || layout.carrierOrbit) * scale} className="survival-home-orbit" />;
+          })}
           {layout.zones.map(item => <g key={item.id}>
             <circle cx={x(item.center)} cy={y(item.center)} r={item.radius * scale} className="survival-focus-border" />
             <text x={x(item.center)} y={y(item.center) - item.radius * scale - 8} textAnchor="middle"
@@ -201,14 +228,14 @@ export function SurvivalMapTab() {
                 className="survival-route" markerEnd="url(#survival-arrow)" />}
               <rect x={sx - 6} y={sy - 6} width="12" height="12" rx="2" className="survival-colossus"
                 transform={`rotate(45 ${sx} ${sy})`} />
-              <text x={sx + 13} y={sy + 5}>{ship.kind === 1 ? 'CT789' : 'Colossus'}</text>
+              <text x={sx + 13} y={sy + 5}>{shipName(ship.kind)}</text>
             </g>;
           })}
           <text x="25" y="38" className="survival-map-caption">BẮC ↑</text>
           <path d={`M25 610h${1000 * scale}`} stroke="#d0eff5" strokeWidth="2" />
           <text x="26" y="601" className="survival-map-caption">1 km</text>
         </svg>
-        <figcaption><span>⬡ Vùng chơi</span><span>● Đàn drone</span><span>▲ Phi công AI</span><span>◆ Tàu hàng</span><span>◉ Mật độ người chơi</span></figcaption>
+        <figcaption><span>⬡ Vùng chơi</span><span>● Đàn drone</span><span>▲ Phi công AI</span><span>◆ Tàu mẹ</span><span>◉ Mật độ người chơi</span></figcaption>
       </figure>
       <aside className="survival-map-controls">
         <div className="survival-map-overview">
@@ -220,10 +247,33 @@ export function SurvivalMapTab() {
           <div><h3>Azure Coast</h3><p>Vùng Survival rộng {(layout.sectorRadius * 2 / 1000).toLocaleString('vi-VN')} km theo đường kính.</p>
             <strong>{live ? `${status.pilots} phi công online` : 'Chưa có số liệu online'}</strong></div>
         </div>
+        <section className="survival-map-plan" aria-labelledby="survival-fleet">
+          <h3 id="survival-fleet">Tàu mẹ trên bản đồ</h3>
+          {live && status.layoutVersion < 3 && <p>Cần cập nhật worker để điều khiển đội tàu.</p>}
+          {convoys.map(ship => {
+            const override = order?.fleet?.find(item => item.kind === ship.kind);
+            const locked = !live || status.layoutVersion < 3 || pending || busy;
+            return <div className="survival-fleet-ship" key={ship.kind}>
+              <strong>{shipName(ship.kind)}</strong>
+              {ship.description && <p>{ship.description}</p>}
+              <p className="survival-map-coords">{!live ? 'Chưa có trạng thái' : ship.position
+                ? `Đang có mặt · X ${Math.round(ship.position.x).toLocaleString('vi-VN')} · Z ${Math.round(ship.position.z).toLocaleString('vi-VN')}`
+                : ship.enabled ? 'Chờ xuất hiện' : 'Đã thu hồi'} · {override ? 'Điều khiển thủ công' : 'Theo cấu hình'}</p>
+              <div className="survival-fleet-actions" role="group" aria-label={shipName(ship.kind)}>
+                {!ship.position && <button type="button" className="btn btn-primary" disabled={locked}
+                  onClick={() => void updateFleet(ship.kind, true)}>Thêm vào bản đồ</button>}
+                {ship.enabled && <button type="button" className="btn" disabled={locked}
+                  onClick={() => void updateFleet(ship.kind, false)}>Thu hồi</button>}
+                {override && <button type="button" className="btn" disabled={locked}
+                  onClick={() => void updateFleet(ship.kind, null)}>Dùng cấu hình</button>}
+              </div>
+            </div>;
+          })}
+          {(pending || fleetNotice) && <p role="status">{pending ? 'Đang chờ worker áp dụng…' : fleetNotice}</p>}
+        </section>
         <div className="survival-map-plan">
           <h3>{activeEvent ? 'Điều phối đang chạy' : 'Lập sự kiện'}</h3>
-          {pending && <p role="status">Đang chờ worker áp dụng…</p>}
-          {activeEvent ? <p>Còn <strong data-testid="event-countdown">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</strong> · {convoyNames[convoyKind]} + {flockCount} đàn</p>
+          {activeEvent ? <p>Còn <strong data-testid="event-countdown">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</strong> · {shipName(convoyKind)} + {flockCount} đàn</p>
             : <p>Chọn vùng điều phối để xem trước hướng bay và thời gian tiếp cận.</p>}
           <p className="survival-map-coords">{focus ? `X ${focus.x.toLocaleString('vi-VN')} m · Z ${focus.z.toLocaleString('vi-VN')} m` : 'Chưa chọn vị trí'}</p>
           {!activeEvent && <>
@@ -238,7 +288,7 @@ export function SurvivalMapTab() {
             </div>
             <label>Đoàn tàu điều phối
               <select value={convoy} onChange={event => setConvoy(Number(event.target.value))}>
-                {convoys.map(item => <option key={item.kind} value={item.kind} disabled={!item.enabled}>{convoyNames[item.kind]}</option>)}
+                {convoys.map(item => <option key={item.kind} value={item.kind} disabled={!item.enabled}>{shipName(item.kind)}</option>)}
               </select>
             </label>
             <label>Số đàn drone

@@ -59,7 +59,7 @@ public sealed partial class GameRepository
         cmd.Transaction = tx;
         string writeLock = lockGoogle ? SqlWriteLock : "";
         cmd.CommandText = $@"
-            SELECT p.PlayerId, p.Callsign, p.CoinBalance, p.SelectedAircraftCode, p.CreatedAtUtc, p.LastSeenAtUtc
+            SELECT p.PlayerId, p.Callsign, p.CoinBalance, p.SelectedAircraftCode, p.CreatedAtUtc, p.LastSeenAtUtc, p.DiamondBalance
             FROM {_db.T("players")} p
             LEFT JOIN {_db.T("player_google")} g{writeLock} ON g.PlayerId = p.PlayerId
             LEFT JOIN {_db.T("player_devices")} d ON d.PlayerId = p.PlayerId AND d.SessionHash = @th
@@ -80,7 +80,8 @@ public sealed partial class GameRepository
             r.GetInt32(2),
             r.GetString(3),
             r.GetString(4),
-            r.GetString(5));
+            r.GetString(5),
+            r.GetInt32(6));
     }
 
     public async Task<PlayerSessionResponse?> CreateOrSyncPlayerSessionAsync(
@@ -171,7 +172,8 @@ public sealed partial class GameRepository
             balance,
             selectedCode,
             activeVer,
-            ownedCodes);
+            ownedCodes,
+            existing?.DiamondBalance ?? 0);
     }
 
     private async Task EnsureFreeAircraftOwnedInternalAsync(
@@ -298,7 +300,8 @@ public sealed partial class GameRepository
                 c.FirepowerRating,
                 c.DefenseRating,
                 c.AgilityRating,
-                statsByCode[c.AircraftCode]))
+                statsByCode[c.AircraftCode],
+                c.DiamondPrice))
             .ToArray();
 
         return new HangarStateResponse(player, fallbackApplied, revokedPrev, activeVer, hangarAircraft);
@@ -378,6 +381,17 @@ public sealed partial class GameRepository
                 string prevTxId = r.GetString(0);
                 string prevAircraft = r.GetString(1);
                 await r.CloseAsync();
+                if (!prevAircraft.Equals(code, StringComparison.OrdinalIgnoreCase))
+                {
+                    await tx.RollbackAsync(ct);
+                    return new UnlockAircraftResponse(
+                        false,
+                        AlreadyProcessed: false,
+                        "Khóa chống gửi trùng (idempotencyKey) đã gắn với một mã máy bay khác.",
+                        code,
+                        player.CoinBalance,
+                        null);
+                }
                 await tx.CommitAsync(ct);
                 return new UnlockAircraftResponse(
                     true,
@@ -407,6 +421,12 @@ public sealed partial class GameRepository
         if (item.AcquisitionMode == AcquisitionModes.AdminGrantOnly)
         {
             return new UnlockAircraftResponse(false, false, $"{item.DisplayName} là phiên bản đặc biệt chỉ do Quản trị viên cấp.", code, player.CoinBalance, null);
+        }
+        if (item.AcquisitionMode == AcquisitionModes.Diamonds)
+        {
+            return new UnlockAircraftResponse(false, false,
+                $"{item.DisplayName} là chiến đấu cơ Độc quyền Kim Cương ({item.DiamondPrice:N0} Kim Cương), không thể mở khóa bằng Xu.",
+                code, player.CoinBalance, null);
         }
 
         int price = item.AcquisitionMode == AcquisitionModes.Free ? 0 : item.CoinPrice;
@@ -795,15 +815,23 @@ public sealed partial class GameRepository
         string code = (aircraftCode ?? string.Empty).Trim().ToLowerInvariant();
         if (!AcquisitionModes.IsValid(req.AcquisitionMode))
         {
-            return (false, "Chế độ sở hữu không hợp lệ (chỉ chấp nhận Free, Coins hoặc AdminGrantOnly).");
+            return (false, "Chế độ sở hữu không hợp lệ (chỉ chấp nhận Free, Coins, Diamonds hoặc AdminGrantOnly).");
         }
-        if (code == "falcon_x" && (req.AcquisitionMode != AcquisitionModes.Free || req.CoinPrice != 0))
+        if (code == "falcon_x" && (req.AcquisitionMode != AcquisitionModes.Free || req.CoinPrice != 0 || req.DiamondPrice != 0))
         {
-            return (false, "Falcon X là máy bay mặc định bắt buộc ở chế độ Miễn phí (0 xu).");
+            return (false, "Falcon X là máy bay mặc định bắt buộc ở chế độ Miễn phí (0 xu, 0 kim cương).");
         }
         if (req.CoinPrice is < 0 or > 1_000_000)
         {
             return (false, "Giá xu phải nằm trong khoảng 0..1.000.000.");
+        }
+        if (req.DiamondPrice is < 0 or > 1_000_000)
+        {
+            return (false, "Giá kim cương phải nằm trong khoảng 0..1.000.000.");
+        }
+        if (req.AcquisitionMode == AcquisitionModes.Diamonds && req.DiamondPrice <= 0)
+        {
+            return (false, "Máy bay chế độ Độc quyền Kim Cương (Diamonds) bắt buộc có giá Kim Cương > 0.");
         }
         if (req.SpeedRating is < 0 or > 100 || req.FirepowerRating is < 0 or > 100 ||
             req.DefenseRating is < 0 or > 100 || req.AgilityRating is < 0 or > 100)
@@ -812,16 +840,18 @@ public sealed partial class GameRepository
         }
 
         int finalPrice = req.AcquisitionMode == AcquisitionModes.Coins ? req.CoinPrice : 0;
+        int finalDiamondPrice = req.AcquisitionMode == AcquisitionModes.Diamonds ? req.DiamondPrice : 0;
         await using DbConnection conn = await _db.OpenConnectionAsync(ct);
         await using DbCommand cmd = conn.CreateCommand();
         cmd.CommandText = $@"
             UPDATE {_db.T("aircraft_catalog")}
-            SET AcquisitionMode = @acq, CoinPrice = @price,
+            SET AcquisitionMode = @acq, CoinPrice = @price, DiamondPrice = @dprice,
                 SpeedRating = @spd, FirepowerRating = @fp, DefenseRating = @def, AgilityRating = @agi,
                 UpdatedAtUtc = @now
             WHERE AircraftCode = @code;";
         P(cmd, "@acq", req.AcquisitionMode);
         P(cmd, "@price", finalPrice);
+        P(cmd, "@dprice", finalDiamondPrice);
         P(cmd, "@spd", req.SpeedRating);
         P(cmd, "@fp", req.FirepowerRating);
         P(cmd, "@def", req.DefenseRating);
@@ -887,7 +917,8 @@ public sealed partial class GameRepository
                 (SELECT COUNT(*) FROM {devices} d WHERE d.PlayerId=p.PlayerId AND d.Email=LOWER(g.Email)
                     AND {desktop} AND d.Status='Pending'),
                 (SELECT COUNT(*) FROM {devices} d WHERE d.PlayerId=p.PlayerId
-                    AND {desktop} AND d.Status IN ('Rejected', 'Revoked'))
+                    AND {desktop} AND d.Status IN ('Rejected', 'Revoked')),
+                p.DiamondBalance
             FROM {_db.T("players")} p LEFT JOIN {_db.T("player_google")} g ON g.PlayerId = p.PlayerId
             WHERE @query='' OR p.Callsign LIKE @pattern OR p.PlayerId LIKE @pattern
                 OR g.Email LIKE @pattern OR g.GoogleName LIKE @pattern
@@ -905,7 +936,7 @@ public sealed partial class GameRepository
             list.Add(new AdminPlayerSummary(r.GetString(0), r.GetString(1), r.GetInt32(2), r.GetString(3),
                 r.GetString(4), r.GetString(5), r.IsDBNull(6) ? null : r.GetString(6),
                 r.IsDBNull(7) ? null : r.GetString(7), Convert.ToInt32(r.GetValue(8)),
-                Convert.ToInt32(r.GetValue(9)), Convert.ToInt32(r.GetValue(10))));
+                Convert.ToInt32(r.GetValue(9)), Convert.ToInt32(r.GetValue(10)), r.GetInt32(11)));
         }
         return list;
     }
@@ -963,6 +994,9 @@ public sealed partial class GameRepository
             }
         }
 
+        var diamondLedger = await ReadDiamondTransactionsInternalAsync(conn, null, playerId, 100, ct);
+        var diamondIntegrity = await VerifyDiamondLedgerIntegrityInternalAsync(conn, null, playerId, player.DiamondBalance, ct);
+
         return new
         {
             player,
@@ -970,7 +1004,9 @@ public sealed partial class GameRepository
             callsignHistory = await ReadCallsignHistoryAsync(conn, playerId, ct),
             ownedAircraftCodes = ownedActive.OrderBy(x => x).ToArray(),
             ownershipHistory = ownershipRows,
-            transactions = ledger
+            transactions = ledger,
+            diamondTransactions = diamondLedger,
+            diamondIntegrity
         };
     }
 
@@ -1108,8 +1144,32 @@ public sealed partial class GameRepository
             }
         }
 
+        if (req.RefundDiamonds)
+        {
+            int refundDiam = req.RefundDiamondAmount ?? item.DiamondPrice;
+            if (refundDiam < 0 || refundDiam > 1_000_000)
+            {
+                await tx.RollbackAsync(ct);
+                return (false, "Số kim cương hoàn lại không hợp lệ.", null);
+            }
+            if (refundDiam > 0)
+            {
+                var dRes = await AppendDiamondLedgerEntryInternalAsync(
+                    conn, tx, playerId, player.DiamondBalance, refundDiam,
+                    $"adminrefund_diam:{playerId}:{code}:{Guid.NewGuid():N}",
+                    "AdminDiamondRefund", "RevokeAircraft", code,
+                    $"Hoàn kim cương khi thu hồi {item.DisplayName}: {reason}", adminUser, nowUtc, ct);
+                if (!dRes.Ok)
+                {
+                    await tx.RollbackAsync(ct);
+                    return (false, dRes.Error ?? "Không thể hoàn kim cương.", null);
+                }
+                refundTxId ??= dRes.TransactionId;
+            }
+        }
+
         await tx.CommitAsync(ct);
-        string refundMsg = refundTxId != null ? $" (đã hoàn xu qua giao dịch {refundTxId})" : "";
+        string refundMsg = refundTxId != null ? $" (đã hoàn tiền qua giao dịch {refundTxId})" : "";
         return (true, $"Đã thu hồi {item.DisplayName} khỏi tài khoản {player.Callsign}{refundMsg}. Hiệu lực từ trận kế tiếp.", refundTxId);
     }
 
@@ -1672,14 +1732,14 @@ public sealed partial class GameRepository
         await using DbCommand cmd = conn.CreateCommand();
         cmd.Transaction = tx;
         cmd.CommandText = $@"
-            SELECT PlayerId, Callsign, CoinBalance, SelectedAircraftCode, CreatedAtUtc, LastSeenAtUtc
+            SELECT PlayerId, Callsign, CoinBalance, SelectedAircraftCode, CreatedAtUtc, LastSeenAtUtc, DiamondBalance
             FROM {_db.T("players")}
             WHERE PlayerId = @pid;";
         P(cmd, "@pid", playerId);
         await using DbDataReader r = await cmd.ExecuteReaderAsync(ct);
         if (!await r.ReadAsync(ct)) return null;
         return new PlayerProfileDto(
-            r.GetString(0), r.GetString(1), r.GetInt32(2), r.GetString(3), r.GetString(4), r.GetString(5));
+            r.GetString(0), r.GetString(1), r.GetInt32(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetInt32(6));
     }
 
     private async Task<int> GetActivePublishedVersionNumberInternalAsync(
@@ -1744,7 +1804,7 @@ public sealed partial class GameRepository
         cmd.CommandText = $@"
             SELECT AircraftCode, ClassId, DisplayName, RoleSubtitle, AccentHex,
                    UsesProceduralModel, AssetNote, ModelPath, HangarModelPath, ModelScale,
-                   AcquisitionMode, CoinPrice, SpeedRating, FirepowerRating, DefenseRating, AgilityRating, UpdatedAtUtc
+                   AcquisitionMode, CoinPrice, SpeedRating, FirepowerRating, DefenseRating, AgilityRating, UpdatedAtUtc, DiamondPrice
             FROM {_db.T("aircraft_catalog")}
             ORDER BY ClassId ASC;";
         var rows = new List<AircraftCatalogRow>(10);
@@ -1768,7 +1828,8 @@ public sealed partial class GameRepository
                 r.GetInt32(13),
                 r.GetInt32(14),
                 r.GetInt32(15),
-                r.GetString(16)));
+                r.GetString(16),
+                r.GetInt32(17)));
         }
         return rows;
     }

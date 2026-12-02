@@ -312,9 +312,15 @@ public partial class FlightHud : CanvasLayer
                 _perfReadoutOnline = online;
                 _perfReadoutLabel.AddThemeFontSizeOverride("font_size", online ? 14 : 17);
             }
-            _perfReadoutLabel.Text = online
-                ? $"{_onlineClient!.LatestRoster.Count(p => p.Occupied && !p.IsBot)}/{_onlineClient.LatestRoster.Length} ONLINE · {_onlineClient.CurrentPingMs} ms · FPS {fps:F0}"
-                : $"FPS {fps:F0}";
+            if (!online) _perfReadoutLabel.Text = $"FPS {fps:F0}";
+            else
+            {
+                var client = _onlineClient!;
+                bool survival = client.ActiveSessionMode == ServerSessionMode.OpenSurvival;
+                int players = survival ? client.SurvivalOnlinePilots : client.LatestRoster.Count(p => p.Occupied && !p.IsBot);
+                int capacity = survival ? client.SurvivalPlayerCapacity : client.LatestRoster.Length;
+                _perfReadoutLabel.Text = $"{players}/{capacity} ONLINE · {client.CurrentPingMs} ms · FPS {fps:F0}";
+            }
         }
     }
 

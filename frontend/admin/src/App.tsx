@@ -19,7 +19,7 @@ const TABS: { key: TabKey; label: string; icon: CommandIconName }[] = [
   { key: 'ops', label: 'Vận hành & Phòng riêng', icon: 'pulse' },
   { key: 'stats', label: 'Máy bay, Drone & Chiến hạm', icon: 'plane' },
   { key: 'survival-map', label: 'Bản đồ Survival', icon: 'plane' },
-  { key: 'economy', label: 'Giá Xu & Máy bay', icon: 'coins' },
+  { key: 'economy', label: 'Kinh tế, Kim Cương & Ưu đãi', icon: 'coins' },
   { key: 'players', label: 'Tài khoản & Kho', icon: 'users' },
   { key: 'rockets', label: 'Rocket Management', icon: 'plane' },
   { key: 'history', label: 'Xếp hạng, Lịch sử & Audit', icon: 'history' }
@@ -303,7 +303,7 @@ export function App() {
               onKeyDown={(e) => handleTabKeyDown(e, idx)}
             >
               <CommandIcon name={t.icon} />
-              {t.key === 'economy' ? `Giá Xu & ${command.counts.aircraft ?? '…'} Máy bay` : t.label}
+              {t.label}
               {t.key !== 'survival-map' && t.key !== 'stats' && <span className="tab-count" title={t.key === 'ops' ? 'Số tiến trình đang phản hồi' : t.key === 'history' ? 'Tổng số trận trong CSDL' : 'Số bản ghi'}>{({
                 ops: command.data ? Number(command.data.dominationServer.healthState === 'live') + Number(command.data.privateRoom.serverReachable) : undefined,
                 economy: command.counts.aircraft,

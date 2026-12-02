@@ -43,10 +43,22 @@ export interface PrivateRoomStatus {
   standings: PrivateRoomStanding[];
 }
 
+export interface PublicRoomStatus {
+  roomId: string;
+  mode: string;
+  host: string;
+  port: number;
+  capacity: number;
+  players: number;
+  reservations: number;
+  accepting: boolean;
+}
+
 export interface DashboardPayload {
   serverTimeUtc: string;
   dominationServer: ServerTelemetryView;
   privateRoom: PrivateRoomStatus;
+  publicRooms?: PublicRoomStatus[];
   databaseSummary: {
     totalPlayers: number;
     totalMatches: number;
@@ -62,8 +74,9 @@ export interface AircraftCatalogRow {
   displayName: string;
   roleSubtitle: string;
   accentHex: string;
-  acquisitionMode: 'Free' | 'Coins' | 'AdminGrantOnly';
+  acquisitionMode: 'Free' | 'Coins' | 'Diamonds' | 'AdminGrantOnly';
   coinPrice: number;
+  diamondPrice: number;
   speedRating: number;
   firepowerRating: number;
   defenseRating: number;
@@ -85,6 +98,7 @@ export interface PlayerProfile {
   playerId: string;
   callsign: string;
   coinBalance: number;
+  diamondBalance: number;
   selectedAircraftCode: string;
   createdAtUtc: string;
   lastSeenAtUtc: string;
@@ -124,6 +138,61 @@ export interface CoinTransaction {
   createdAtUtc: string;
 }
 
+export interface DiamondTransaction {
+  transactionId: string;
+  playerId: string;
+  sequenceNo: number;
+  idempotencyKey: string;
+  transactionType: string;
+  amountDelta: number;
+  balanceAfter: number;
+  referenceType: string;
+  referenceId: string;
+  reason: string;
+  actor: string;
+  prevHash: string;
+  entryHash: string;
+  createdAtUtc: string;
+}
+
+export interface DiamondLedgerIntegrity {
+  valid: boolean;
+  totalEntries: number;
+  computedBalance: number;
+  storedBalance: number;
+  latestHash: string;
+  failureReason: string | null;
+}
+
+export interface DiamondPack {
+  id: string;
+  diamonds: number;
+  bonusDiamonds: number;
+  priceLabel: string;
+  tag: string;
+}
+
+export interface MonetizationPromotion {
+  promoKey: string;
+  revision: number;
+  enabled: boolean;
+  badgeText: string;
+  title: string;
+  subtitle: string;
+  featuredAircraftCode: string;
+  bonusDiamonds: number;
+  discountPercent: number;
+  priceLabel: string;
+  originalPriceLabel: string;
+  ctaLabel: string;
+  contactInstruction: string;
+  startsAtUtc: string | null;
+  endsAtUtc: string | null;
+  packs: DiamondPack[];
+  updatedBy: string;
+  updatedAtUtc: string;
+}
+
 export interface PlayerDetailResponse {
   player: PlayerProfile;
   googleProfile?: {
@@ -139,6 +208,8 @@ export interface PlayerDetailResponse {
   ownedAircraftCodes: string[];
   ownershipHistory: OwnershipRecord[];
   transactions: CoinTransaction[];
+  diamondTransactions?: DiamondTransaction[];
+  diamondIntegrity?: DiamondLedgerIntegrity;
 }
 
 export interface AircraftLaserStats {

@@ -49,6 +49,7 @@ internal sealed class SurvivalBotDirector(CombatSimulation combat) : IDisposable
     internal void Step(float dt, ReadOnlySpan<ServerPlayerAircraft> pilots)
     {
         _clock += dt;
+        int spawnBudget = 2;
         foreach (var layer in _layers)
         {
             if (layer == null) continue;
@@ -60,7 +61,11 @@ internal sealed class SurvivalBotDirector(CombatSimulation combat) : IDisposable
                     Remove(layer, lane);
                     if (pilots.Length > 0) layer.RespawnAt[lane] = _clock + layer.Settings.RespawnSeconds;
                 }
-                if (layer.Bots[lane] == null && pilots.Length > 0 && _clock >= layer.RespawnAt[lane]) Spawn(layer, lane);
+                if (spawnBudget > 0 && layer.Bots[lane] == null && pilots.Length > 0 && _clock >= layer.RespawnAt[lane])
+                {
+                    Spawn(layer, lane);
+                    spawnBudget--;
+                }
             }
         }
 
@@ -136,10 +141,13 @@ internal sealed class SurvivalBotDirector(CombatSimulation combat) : IDisposable
             CruiseThrottleCap = .74f, PatrolRadius = 700f
         };
         bot.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(8.5f, 2.5f, 9.5f) } });
-        combat.GetParent().AddChild(bot);
+        var parent = combat.GetParent();
+        Transform3D spawn = new(Basis.LookingAt(forward), anchor + offset * 700f);
+        bot.Transform = parent is Node3D world ? world.GlobalTransform.AffineInverse() * spawn : spawn;
+        parent.AddChild(bot);
         int actorId = SurvivalBotProtocol.FirstActorId + (tuning.Id - 1) * SurvivalBotPlan.MaxPerLayer + lane;
         bot.Initialize(combat, null, actorId, callsign,
-            new(Basis.LookingAt(forward), anchor + offset * 700f), anchor, allowAttack: true, teamId: SurvivalBotProtocol.TeamId, slotIndex: lane);
+            spawn, anchor, allowAttack: true, teamId: SurvivalBotProtocol.TeamId, slotIndex: lane);
         bot.ConfigureSurvivalPilot(tuning);
         bot.SetPhysicsProcess(false);
         layer.LastAttacker[lane] = 0;

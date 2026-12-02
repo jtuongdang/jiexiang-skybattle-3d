@@ -98,6 +98,7 @@ public partial class HangarSceneController : Node3D
 
     public bool IsBackendSynced => _economySnapshot != null;
     public int CoinBalance => _economySnapshot?.CoinBalance ?? 0;
+    public int DiamondBalance => _economySnapshot?.DiamondBalance ?? 0;
     public string LastEconomyStatusText => _economyStatusLabel?.Text ?? string.Empty;
 
     // Aircraft selection and performance.
@@ -288,6 +289,12 @@ public partial class HangarSceneController : Node3D
         if (@event.IsActionPressed("ui_cancel") ||
             (@event is InputEventKey escKey && escKey.Pressed && !escKey.Echo && escKey.PhysicalKeycode == Key.Escape))
         {
+            if (CloseMonetizationOverlay())
+            {
+                GetViewport()?.SetInputAsHandled();
+                return;
+            }
+
             if (OnlineUiState == HangarOnlineUiState.Connecting)
             {
                 CancelOnlinePreflight(silent: false);
@@ -501,9 +508,14 @@ public partial class HangarSceneController : Node3D
         _economySnapshot = snap;
         if (_walletCoinLabel != null)
         {
-            _walletCoinLabel.Text = $"Xu  ·  {snap.CoinBalance:N0}";
+            _walletCoinLabel.Text = $"{snap.CoinBalance:N0}";
+        }
+        if (_walletDiamondLabel != null)
+        {
+            _walletDiamondLabel.Text = $"💎 {snap.DiamondBalance:N0}";
         }
         RefreshProfileDisplay();
+        _ = MaybeShowStartupPromotionAsync();
 
         // If selected aircraft was revoked on backend (or no longer owned), automatically revert to Falcon X!
         AircraftClassId currentSelected = UserSettings.SelectedAircraft;
@@ -538,6 +550,40 @@ public partial class HangarSceneController : Node3D
         {
             UnlockAttemptResult result = await BackendEconomyClient.UnlockAircraftAsync(
                 spec.CodeId, explicitIdempotencyKey ?? Guid.NewGuid().ToString("N"), expectedCoinPrice: expectedCoinPrice);
+            if (!IsInstanceValid(this) || !IsInsideTree()) return result;
+            if (result.Ok) PlayUiTone(_confirmTone, -5.0f);
+            if (!result.NetworkError) _shopCatalogReady = await RefreshBackendEconomyAsync();
+            if (IsInstanceValid(this) && IsInsideTree())
+                SetEconomyStatus(result.Message, isError: !result.Ok);
+            return result;
+        }
+        finally
+        {
+            _unlockInFlight = false;
+            if (IsInstanceValid(this) && IsInsideTree())
+            {
+                RefreshSelectedAircraftShowcase();
+                RefreshProfileDisplay();
+            }
+        }
+    }
+
+    private async System.Threading.Tasks.Task<UnlockAttemptResult> UnlockAircraftWithDiamondsAsync(
+        AircraftClassId classId, string? explicitIdempotencyKey = null, int? expectedDiamondPrice = null)
+    {
+        AircraftClassSpec spec = AircraftCatalog.Get(classId);
+        if (_unlockInFlight)
+        {
+            return new UnlockAttemptResult(false, false, true, "Đang xử lý yêu cầu mở khóa Kim Cương, vui lòng đợi...", DiamondBalance);
+        }
+
+        _unlockInFlight = true;
+        RefreshSelectedAircraftShowcase();
+
+        try
+        {
+            UnlockAttemptResult result = await BackendEconomyClient.UnlockAircraftWithDiamondsAsync(
+                spec.CodeId, explicitIdempotencyKey ?? Guid.NewGuid().ToString("N"), expectedDiamondPrice: expectedDiamondPrice);
             if (!IsInstanceValid(this) || !IsInsideTree()) return result;
             if (result.Ok) PlayUiTone(_confirmTone, -5.0f);
             if (!result.NetworkError) _shopCatalogReady = await RefreshBackendEconomyAsync();
@@ -677,6 +723,12 @@ public partial class HangarSceneController : Node3D
                 _ownershipStatusLabel.Text = $"🔒 CHƯA SỞ HỮU  ·  GIÁ: {meta.CoinPrice:N0} XU (Bay thử miễn phí ở Huấn luyện)";
                 _ownershipStatusLabel.AddThemeColorOverride("font_color", new Color("E5C677"));
             }
+            else if (meta.AcquisitionMode == "Diamonds")
+            {
+                _ownershipStatusLabel.Visible = true;
+                _ownershipStatusLabel.Text = $"💎 ĐỘC QUYỀN KIM CƯƠNG  ·  GIÁ: {meta.DiamondPrice:N0} KC (Không bán bằng Xu)";
+                _ownershipStatusLabel.AddThemeColorOverride("font_color", new Color("56E3FF"));
+            }
             else
             {
                 _ownershipStatusLabel.Visible = true;
@@ -687,12 +739,14 @@ public partial class HangarSceneController : Node3D
 
         if (_btnUnlockAircraft != null)
         {
-            bool canUnlockWithCoins = meta is { IsOwned: false, AcquisitionMode: "Coins" };
-            _btnUnlockAircraft.Visible = canUnlockWithCoins && CurrentTab != HangarPanelTab.AircraftShop;
+            bool canUnlockInShop = meta is { IsOwned: false, AcquisitionMode: "Coins" or "Diamonds" };
+            _btnUnlockAircraft.Visible = canUnlockInShop && CurrentTab != HangarPanelTab.AircraftShop;
             _btnUnlockAircraft.Disabled = _unlockInFlight;
-            if (canUnlockWithCoins && meta != null)
+            if (canUnlockInShop && meta != null)
             {
-                _btnUnlockAircraft.Text = $"XEM TRONG CỬA HÀNG · {meta.CoinPrice:N0} XU";
+                _btnUnlockAircraft.Text = meta.AcquisitionMode == "Diamonds"
+                    ? $"💎 MỞ KHÓA ĐỘC QUYỀN · {meta.DiamondPrice:N0} KC"
+                    : $"XEM TRONG CỬA HÀNG · {meta.CoinPrice:N0} XU";
             }
         }
 
@@ -712,8 +766,11 @@ public partial class HangarSceneController : Node3D
                 if (_economySnapshot != null && _economySnapshot.ByClass.TryGetValue(entry.ClassId, out HangarAircraftMeta? btnMeta))
                 {
                     subLbl.Text = btnMeta.IsOwned ? "Đã sở hữu"
+                        : btnMeta.AcquisitionMode == "Diamonds" ? $"💎 {btnMeta.DiamondPrice:N0} KC"
                         : btnMeta.AcquisitionMode == "Coins" ? $"{btnMeta.CoinPrice:N0} xu" : "Đặc biệt";
-                    subLbl.AddThemeColorOverride("font_color", btnMeta.IsOwned ? new Color("6EE7FF") : Accent);
+                    subLbl.AddThemeColorOverride("font_color",
+                        btnMeta.IsOwned ? new Color("6EE7FF")
+                        : btnMeta.AcquisitionMode == "Diamonds" ? new Color("38BDF8") : Accent);
                 }
                 else
                 {
@@ -1538,6 +1595,7 @@ public partial class HangarSceneController : Node3D
         BuildAircraftRoster(root);
         BuildShopCarouselDock(root);
         BuildCommandDock(root);
+        BuildMonetizationOverlays(root);
     }
 
     private void BuildAircraftDetails(Control root)

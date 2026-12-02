@@ -73,6 +73,9 @@ public partial class OnlineClientController : Node
     public int CurrentPingMs { get; private set; }
     public string LastErrorMessage { get; private set; } = string.Empty;
     internal SurvivalWorldSnapshot? LatestSurvivalWorld { get; private set; }
+    internal int SurvivalOnlinePilots => LatestSurvivalWorld?.PilotCount ?? 0;
+    internal int SurvivalPlayerCapacity => System.Math.Max(0,
+        LatestRoster.Length - SurvivalProtocol.ConvoyCount * SurvivalTuning.MaxEscortsPerConvoy);
     internal SurvivalScoutSnapshot? LatestSurvivalScouts { get; private set; }
     internal SurvivalBotSnapshot? LatestSurvivalBots { get; private set; }
     internal SurvivalHotspot? LatestSurvivalHotspot { get; private set; }
@@ -105,6 +108,8 @@ public partial class OnlineClientController : Node
     private PackedScene? _visualScene;
 
     private readonly Dictionary<int, RemoteAircraftProxy> _slotProxies = new();
+    private readonly Dictionary<int, uint> _survivalLastSeen = new();
+    private readonly List<int> _expiredSurvivalSlots = new();
     private readonly Dictionary<int, AircraftClassId> _aircraftAppearances = new();
     private readonly HashSet<int> _configSyncedSlots = new();
     private readonly List<PredictedInputEntry> _unackedInputs = new(160);
@@ -200,9 +205,11 @@ public partial class OnlineClientController : Node
 
     private int _connectionAttempt;
     private string _joinTicket = "";
+    private bool _managedRoom;
+    private ServerSessionMode _requestedMode;
 
     public bool ConnectToRoom(string host, int port, string callsign, string? customVersionOverride = null,
-        string roomCode = "", string resumeMatchId = "")
+        string roomCode = "", string resumeMatchId = "", ServerSessionMode? desiredMode = null)
     {
         DisconnectFromServer(notifyServer: false, reason: string.Empty);
 
@@ -210,6 +217,14 @@ public partial class OnlineClientController : Node
         ServerPort = Mathf.Clamp(port, 1024, 65535);
         PlayerCallsign = string.IsNullOrWhiteSpace(callsign) ? "FalconPilot" : callsign.Trim();
         _customProtocolVersion = customVersionOverride ?? NetProtocol.CurrentVersion;
+        _requestedMode = desiredMode ?? (_customProtocolVersion switch
+        {
+            NetProtocol.EliminationVersion => ServerSessionMode.Elimination,
+            NetProtocol.CarrierVersion => ServerSessionMode.CarrierBattle,
+            SurvivalProtocol.Version => ServerSessionMode.OpenSurvival,
+            _ => port == NetProtocol.DefaultEndlessPort ? ServerSessionMode.EndlessAirspace : ServerSessionMode.Domination
+        });
+        _managedRoom = false;
         _roomCode = roomCode;
         _resumeMatchId = resumeMatchId;
         LastErrorMessage = string.Empty;
@@ -225,14 +240,33 @@ public partial class OnlineClientController : Node
     private async System.Threading.Tasks.Task ConnectWithTicketAsync(int attempt)
     {
         using var deadline = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(8));
-        (string? ticket, string message) result;
-        try { result = await BackendEconomyClient.GetJoinTicketAsync(deadline.Token); }
-        catch (OperationCanceledException) { result = (null, "Hết thời gian chờ xác nhận tài khoản."); }
+        string? mode = UseLegacyHelloWithoutM11 || _requestedMode == ServerSessionMode.Elimination ||
+            (_customProtocolVersion != NetProtocol.CurrentVersion && _customProtocolVersion != NetProtocol.CarrierVersion &&
+                _customProtocolVersion != SurvivalProtocol.Version) ? null : _requestedMode.ToString();
+        (string? ticket, BackendEconomyClient.AssignedRoom? endpoint, string message) result;
+        try
+        {
+            result = await BackendEconomyClient.GetRoomJoinTicketAsync(mode,
+                mode == nameof(ServerSessionMode.CarrierBattle) && LaunchContext.CarrierCaptainRequested,
+                _resumeMatchId, deadline.Token);
+        }
+        catch (OperationCanceledException) { result = (null, null, "Hết thời gian chờ xác nhận tài khoản."); }
         if (!IsInstanceValid(this) || !IsInsideTree() || _connectionAttempt != attempt) return;
         if (result.ticket == null)
         {
-            FailConnection(result.message);
+            if (result.message == "Phiên vào lại đã hết hạn hoặc trận đã kết thúc.")
+            {
+                ClearMobileMatch();
+                FailConnection(result.message);
+            }
+            else HandleTransportLoss(result.message);
             return;
+        }
+        if (result.endpoint is { } room)
+        {
+            _managedRoom = true;
+            ServerHost = room.Host;
+            ServerPort = room.Port;
         }
         _joinTicket = result.ticket;
         OpenRoomConnection();
@@ -596,7 +630,7 @@ public partial class OnlineClientController : Node
                             supportsTitanclaw: true,
                             supportsLaser: true,
                             map: _customProtocolVersion == SurvivalProtocol.Version ? BattleMapId.AzureCoast : BattleMapId.Archipelago,
-                            resumeMatchId: _customProtocolVersion == SurvivalProtocol.Version ||
+                            resumeMatchId: _managedRoom || _customProtocolVersion == SurvivalProtocol.Version ||
                                 SkyBattle3D.Mobile.MobilePlatform.OnlineEnabled ? _resumeMatchId : null);
                     peer?.Send(0, helloBytes, (int)ENetPacketPeer.FlagReliable);
                     _enet?.Flush();
@@ -638,7 +672,8 @@ public partial class OnlineClientController : Node
                 string rejectReason = NetProtocol.ReadJoinRejected(br);
                 GD.Print($"[CLIENT REJECTED] {rejectReason}");
                 if (rejectReason == "Phiên vào lại đã hết hạn hoặc trận đã kết thúc.") ClearMobileMatch();
-                if (IsReconnecting && rejectReason == "Phi công này đang kết nối. Hãy thử lại khi phiên cũ đã ngắt.")
+                if (IsReconnecting && (rejectReason == "Phi công này đang kết nối. Hãy thử lại khi phiên cũ đã ngắt." ||
+                    rejectReason == SurvivalProtocol.JoinBusyMessage))
                     HandleTransportLoss(rejectReason);
                 else
                     FailConnection(rejectReason);
@@ -855,6 +890,18 @@ public partial class OnlineClientController : Node
     private void ApplyRosterUpdate(SlotRosterEntry[] roster)
     {
         LatestRoster = roster;
+        if (ActiveSessionMode == ServerSessionMode.OpenSurvival)
+        {
+            _expiredSurvivalSlots.Clear();
+            foreach (var (slot, proxy) in _slotProxies)
+            {
+                if (slot >= roster.Length || !roster[slot].Occupied || roster[slot].ActorId != proxy.ActorId ||
+                    roster[slot].Callsign != proxy.DisplayName)
+                    _expiredSurvivalSlots.Add(slot);
+            }
+            foreach (int slot in _expiredSurvivalSlots) RemoveProxyAtSlot(slot);
+            return;
+        }
         HashSet<int> validRemoteSlots = new();
 
         foreach (SlotRosterEntry entry in roster)
@@ -880,17 +927,7 @@ public partial class OnlineClientController : Node
                 }
             }
 
-            RemoteAircraftProxy proxy = new() { Name = $"RemoteSlot_{entry.SlotIndex}_{entry.Callsign}" };
-            AddChild(proxy);
-            bool isCarrierEscort = ActiveSessionMode == ServerSessionMode.OpenSurvival && entry.IsBot &&
-                SurvivalProtocol.IsConvoyTeam(entry.TeamId);
-            var visual = isCarrierEscort ? SurvivalNpcModels.EscortVisual(entry.EscortModel) : (null, 1f);
-            proxy.Initialize(entry.SlotIndex, entry.ActorId, entry.TeamId, entry.IsBot, entry.Callsign, _visualScene,
-                visual.Item1, visual.Item2);
-            _combatSim?.RegisterActor(proxy, clearStats: true);
-            _slotProxies[entry.SlotIndex] = proxy;
-            proxy.SetAppearance(_aircraftAppearances.GetValueOrDefault(entry.SlotIndex));
-            proxy.ApplyHeavyTuning(ActiveConfigSnapshot.Get(proxy.AppearanceClass).TrainingLaser?.Heavy);
+            CreateRemoteProxy(entry);
         }
 
         List<int>? staleSlots = null;
@@ -910,6 +947,22 @@ public partial class OnlineClientController : Node
                 RemoveProxyAtSlot(s);
             }
         }
+    }
+
+    private RemoteAircraftProxy CreateRemoteProxy(SlotRosterEntry entry)
+    {
+        RemoteAircraftProxy proxy = new() { Name = $"RemoteSlot_{entry.SlotIndex}_{entry.Callsign}" };
+        AddChild(proxy);
+        bool isCarrierEscort = ActiveSessionMode == ServerSessionMode.OpenSurvival && entry.IsBot &&
+            SurvivalProtocol.IsConvoyTeam(entry.TeamId);
+        var visual = isCarrierEscort ? SurvivalNpcModels.EscortVisual(entry.EscortModel) : (null, 1f);
+        proxy.Initialize(entry.SlotIndex, entry.ActorId, entry.TeamId, entry.IsBot, entry.Callsign, _visualScene,
+            visual.Item1, visual.Item2);
+        _combatSim?.RegisterActor(proxy, clearStats: true);
+        _slotProxies[entry.SlotIndex] = proxy;
+        proxy.SetAppearance(_aircraftAppearances.GetValueOrDefault(entry.SlotIndex));
+        proxy.ApplyHeavyTuning(ActiveConfigSnapshot.Get(proxy.AppearanceClass).TrainingLaser?.Heavy);
+        return proxy;
     }
 
     private void ApplyMatchConfigSync(
@@ -975,6 +1028,7 @@ public partial class OnlineClientController : Node
             proxy.QueueFree();
         }
         _slotProxies.Remove(slotIndex);
+        _survivalLastSeen.Remove(slotIndex);
     }
 
     private void ClearRemoteProxies()
@@ -988,6 +1042,7 @@ public partial class OnlineClientController : Node
             }
         }
         _slotProxies.Clear();
+        _survivalLastSeen.Clear();
         _aircraftAppearances.Clear();
         _configSyncedSlots.Clear();
     }
@@ -1007,6 +1062,7 @@ public partial class OnlineClientController : Node
         }
 
         bool snapLocalNow = forceSnapLocal || _forceSnapNextSnapshot;
+        bool survival = ActiveSessionMode == ServerSessionMode.OpenSurvival;
         _forceSnapNextSnapshot = false;
         double localNow = Time.GetTicksUsec() / 1_000_000.0;
 
@@ -1021,8 +1077,19 @@ public partial class OnlineClientController : Node
                 }
                 ReconcileLocalPlayer(a, snapLocalNow);
             }
-            else if (_slotProxies.TryGetValue(a.SlotIndex, out RemoteAircraftProxy? proxy))
+            else
             {
+                _slotProxies.TryGetValue(a.SlotIndex, out RemoteAircraftProxy? proxy);
+                if (survival)
+                {
+                    if (a.SlotIndex >= LatestRoster.Length) continue;
+                    SlotRosterEntry entry = LatestRoster[a.SlotIndex];
+                    if (!entry.Occupied || entry.ActorId != a.ActorId || entry.Callsign != a.Callsign) continue;
+                    if (proxy == null && !a.IsAlive) continue;
+                    proxy ??= CreateRemoteProxy(entry);
+                    _survivalLastSeen[a.SlotIndex] = snap.ServerTick;
+                }
+                if (proxy == null) continue;
                 if (a.SurvivalLevel > 0)
                 {
                     SurvivalRules.ApplyCombatLevel(proxy.CombatState, a.SurvivalLevel);
@@ -1030,6 +1097,15 @@ public partial class OnlineClientController : Node
                 }
                 proxy.PushSnapshot(snap.ServerTick, a, localNow, _configSyncedSlots.Contains(proxy.SlotIndex));
             }
+        }
+
+        if (survival)
+        {
+            // The server rotates secondary contacts. Keep them across omitted snapshots.
+            _expiredSurvivalSlots.Clear();
+            foreach (var (slot, lastSeen) in _survivalLastSeen)
+                if (unchecked(snap.ServerTick - lastSeen) > 120) _expiredSurvivalSlots.Add(slot);
+            foreach (int slot in _expiredSurvivalSlots) RemoveProxyAtSlot(slot);
         }
 
         if (_combatSim != null)
@@ -1285,7 +1361,7 @@ public partial class OnlineClientController : Node
 
     private void HandleTransportLoss(string reason)
     {
-        if ((!SkyBattle3D.Mobile.MobilePlatform.IsPlaytest &&
+        if ((!SkyBattle3D.Mobile.MobilePlatform.IsPlaytest && !_managedRoom &&
                 (ActiveSessionMode != ServerSessionMode.OpenSurvival || _resumeMatchId.Length == 0)) ||
             (State != OnlineConnectionState.InMatch && !IsReconnecting) ||
             _reconnectAttempts >= MaxMobileReconnectAttempts)
@@ -1303,6 +1379,7 @@ public partial class OnlineClientController : Node
 
     private void SaveMobileMatch(string matchId)
     {
+        if (_managedRoom && matchId.Length is >= 1 and <= 64) _resumeMatchId = matchId;
         if (!SkyBattle3D.Mobile.MobilePlatform.OnlineEnabled || matchId.Length is < 1 or > 64 ||
             BackendEconomyClient.PlayerId.Length == 0) return;
         _resumeMatchId = matchId;

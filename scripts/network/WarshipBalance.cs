@@ -15,7 +15,7 @@ public sealed record WarshipStatRule(float Scale = 1, float? Fixed = null)
 public sealed record WarshipSurvivalProfile(
     WarshipStatRule Health, WarshipStatRule Shield, WarshipStatRule Speed,
     bool Enabled, int Reward, int InitialDelaySeconds, int RespawnSeconds, int PatrolRadius,
-    SurvivalEscortTuning Escort)
+    SurvivalEscortTuning Escort, string? Name = null, string? Description = null, SurvivalMapPoint? PatrolCenter = null)
 {
     internal bool IsValid() => Health is { } health && health.IsValid() &&
         Shield is { } shield && shield.IsValid() && Speed is { } speed && speed.IsValid();
@@ -24,12 +24,13 @@ public sealed record WarshipSurvivalProfile(
     {
         Health = Health.Resolve(hull.Health), Shield = Shield.Resolve(hull.Shield), Speed = Speed.Resolve(hull.Speed),
         Enabled = Enabled, Reward = Reward, InitialDelaySeconds = InitialDelaySeconds, RespawnSeconds = RespawnSeconds,
-        PatrolRadius = PatrolRadius, Escort = Escort
+        PatrolRadius = PatrolRadius, Escort = Escort, Name = Name, Description = Description, PatrolCenter = PatrolCenter
     };
 }
 
 public sealed record WarshipBalance(WarshipHullBalance TitanFreighter,
-    WarshipSurvivalProfile ColossusSurvival, WarshipSurvivalProfile TitanFreighterSurvival)
+    WarshipSurvivalProfile ColossusSurvival, WarshipSurvivalProfile TitanFreighterSurvival,
+    WarshipHullBalance? HemoEc01 = null, WarshipSurvivalProfile? HemoEc01Survival = null)
 {
     public string? Validate(WarshipHullBalance colossus)
     {
@@ -39,19 +40,30 @@ public sealed record WarshipBalance(WarshipHullBalance TitanFreighter,
             return "Giá trị áp dụng của Colossus Survival ngoài giới hạn. Kiểm tra hệ số và thông số đoàn tàu.";
         if (TitanFreighterSurvival is not { } t || !t.IsValid() || !t.Resolve(TitanFreighter).IsValid())
             return "Giá trị áp dụng của CT789 Survival ngoài giới hạn. Kiểm tra hệ số và thông số đoàn tàu.";
+        if ((HemoEc01 != null || HemoEc01Survival != null) &&
+            (HemoEc01 is not { Health: >= 300 and <= 10000, Shield: >= 0 and <= 5000, Speed: >= 25 and <= 130 } ||
+             HemoEc01Survival is not { } h || !h.IsValid() || !h.Resolve(HemoEc01).IsValid()))
+            return "Thông số HEMO EC-01 ngoài giới hạn. Kiểm tra hệ số và tuyến tuần tra.";
         return null;
     }
 
     public PublishedWarshipConvoys Resolve(int version, WarshipHullBalance colossus) =>
-        new(version, ColossusSurvival.Resolve(colossus), TitanFreighterSurvival.Resolve(TitanFreighter));
+        new(version, ColossusSurvival.Resolve(colossus), TitanFreighterSurvival.Resolve(TitanFreighter),
+            HemoEc01 is { } hemo ? HemoEc01Survival?.Resolve(hemo) : null);
 }
 
 // A version without a convoy profile uses the worker's existing local Survival settings.
-public sealed record PublishedWarshipConvoys(int Version, SurvivalConvoyTuning? Colossus, SurvivalConvoyTuning? TitanFreighter)
+public sealed record PublishedWarshipConvoys(int Version, SurvivalConvoyTuning? Colossus,
+    SurvivalConvoyTuning? TitanFreighter, SurvivalConvoyTuning? HemoEc01 = null)
 {
     internal bool IsValid() => Version > 0 &&
-        (Colossus == null && TitanFreighter == null || Colossus?.IsValid() == true && TitanFreighter?.IsValid() == true);
+        (Colossus == null && TitanFreighter == null || Colossus?.IsValid() == true && TitanFreighter?.IsValid() == true) &&
+        (HemoEc01 == null || HemoEc01.IsValid());
 
-    internal SurvivalConvoyTuning? Get(SurvivalConvoyKind kind) =>
-        kind == SurvivalConvoyKind.Colossus ? Colossus : TitanFreighter;
+    internal SurvivalConvoyTuning? Get(SurvivalConvoyKind kind) => kind switch
+    {
+        SurvivalConvoyKind.TitanFreighter => TitanFreighter,
+        SurvivalConvoyKind.HemoEc01 => HemoEc01,
+        _ => Colossus
+    };
 }

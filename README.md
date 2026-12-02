@@ -10,7 +10,9 @@ SkyBattle 3D is an arcade aerial combat game with online builds for macOS, Windo
 
 ## Download
 
-**1.1.0-rc.15 desktop playtest** · [macOS ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.15/SkyBattle3D-1.1.0-rc.15-macOS.zip) · [Windows x64 ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.15/SkyBattle3D-1.1.0-rc.15-windows-x64.zip) · [Release notes and checksums](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/tag/v1.1.0-rc.15)
+**1.1.0-rc.17 desktop playtest** · [macOS ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.17/SkyBattle3D-1.1.0-rc.17-macOS.zip) · [Windows x64 ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.17/SkyBattle3D-1.1.0-rc.17-windows-x64.zip) · [Release notes and checksums](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/tag/v1.1.0-rc.17)
+
+RC17 adds an Azure Coast Survival room configured for 80 pilots, with a 140-pilot ceiling, CT789 and HEMO EC-01 mother ships, adjustable energy attraction, and improved join and reconnect handling. The online Survival server now runs RC17.
 
 Extract the ZIP, then open **SkyBattle 3D.app** on macOS or **SkyBattle3D.exe** on Windows.
 

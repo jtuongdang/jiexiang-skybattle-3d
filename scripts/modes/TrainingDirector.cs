@@ -262,7 +262,8 @@ public partial class TrainingDirector : Node
                             LaunchContext.OnlineCallsign,
                             LaunchContext.OnlineVersionOverride,
                             fromHangar == PendingLaunchMode.EliminationOnline ? LaunchContext.RoomCode : string.Empty,
-                            LaunchContext.OnlineResumeMatchId);
+                            LaunchContext.OnlineResumeMatchId,
+                            fromHangar == PendingLaunchMode.EndlessOnline ? ServerSessionMode.EndlessAirspace : null);
                     }
                     break;
             }

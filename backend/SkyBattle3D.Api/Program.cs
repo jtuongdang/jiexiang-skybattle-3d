@@ -46,6 +46,7 @@ builder.Services.AddSingleton<SurvivalBotSettingsService>();
 builder.Services.AddSingleton<SurvivalEnergySettingsService>();
 builder.Services.AddSingleton<PlayerAuthSettings>();
 builder.Services.AddSingleton<PlayerJoinTickets>();
+builder.Services.AddSingleton<PublicRoomDirectory>();
 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
 builder.Services.AddSingleton<ILoginEmailSender,SmtpLoginEmailSender>();
 builder.Services.AddSingleton<EmailOtpService>();
@@ -63,6 +64,12 @@ builder.Services.AddRateLimiter(options =>
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions
         {
             PermitLimit = 24, Window = TimeSpan.FromMinutes(1), QueueLimit = 0, AutoReplenishment = true
+        }));
+    options.AddPolicy("player-join", context => RateLimitPartition.GetSlidingWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new SlidingWindowRateLimiterOptions
+        {
+            PermitLimit = 60, Window = TimeSpan.FromSeconds(10), SegmentsPerWindow = 5, QueueLimit = 0,
+            AutoReplenishment = true
         }));
     options.AddPolicy("admin-login", context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions
@@ -245,6 +252,34 @@ app.MapPost("/api/hangar/unlock", async (
     return res.Ok ? Results.Ok(res) : Results.BadRequest(res);
 });
 
+app.MapPost("/api/hangar/unlock-diamonds", async (
+    HttpContext ctx,
+    UnlockAircraftWithDiamondsRequest body,
+    GameRepository repo,
+    CancellationToken ct) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    string? token = AdminAuthService.ExtractBearerToken(ctx);
+    if (string.IsNullOrWhiteSpace(token))
+    {
+        return Results.Json(new { message = "Thiếu token phiên người chơi." }, statusCode: StatusCodes.Status401Unauthorized);
+    }
+
+    var res = await repo.UnlockAircraftWithDiamondsAsync(
+        token, body.AircraftCode, body.IdempotencyKey, ct, body.ExpectedDiamondPrice);
+    return res.Ok ? Results.Ok(res) : Results.BadRequest(res);
+});
+
+app.MapGet("/api/monetization/active", async (
+    HttpContext ctx,
+    GameRepository repo,
+    CancellationToken ct) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    var res = await repo.GetPublicMonetizationAsync(ct);
+    return Results.Ok(res);
+});
+
 // =========================================================================
 // DEDICATED SERVER AUTHORITATIVE ENDPOINTS (/api/server/*)
 // =========================================================================
@@ -264,12 +299,20 @@ serverGroup.MapPost("/verify-join", async (
     ServerVerifyJoinRequest req,
     GameRepository repo,
     PlayerJoinTickets tickets,
+    PublicRoomDirectory rooms,
     CancellationToken ct) =>
 {
-    string? sessionHash = req.PlayerToken is { } ticket ? tickets.Redeem(ticket) : null;
-    var res = await repo.VerifyPlayerJoinAsync(req, ct, sessionHash);
+    var grant = req.PlayerToken is { } ticket ? tickets.Redeem(ticket, req.RoomId, req.RequestedAircraftCode) : null;
+    if ((req.PlayerToken?.StartsWith("join_", StringComparison.Ordinal) == true && grant == null) ||
+        (grant?.Room is { } room && !rooms.CanRedeem(room)))
+        return Results.Ok(new ServerVerifyJoinResponse(null, "falcon_x", 0, true,
+            "Vé vào phòng đã hết hạn hoặc không đúng phòng. Hãy kết nối lại.", 1, JoinAllowed: false));
+    var res = await repo.VerifyPlayerJoinAsync(req, ct, grant?.Hash);
     return Results.Ok(res);
 });
+
+serverGroup.MapPost("/rooms/heartbeat", (RoomHeartbeat heartbeat, PublicRoomDirectory rooms) =>
+    rooms.Report(heartbeat) ? Results.NoContent() : Results.BadRequest());
 
 serverGroup.MapPost("/matches/domination-result", async (
     DominationMatchResultRequest req,
@@ -401,8 +444,11 @@ adminGroup.MapGet("/email-login/status",(EmailOtpService otp,IConfiguration conf
 }));
 
 // Phase 1.2: Dashboard Telemetry
+adminGroup.MapGet("/matchmaking/rooms", (PublicRoomDirectory rooms) => Results.Ok(new { rooms = rooms.GetRooms() }));
+
 adminGroup.MapGet("/dashboard", async (
     ServerOperationsService ops,
+    PublicRoomDirectory matchmaking,
     GameRepository repo,
     CancellationToken ct) =>
 {
@@ -415,6 +461,7 @@ adminGroup.MapGet("/dashboard", async (
         serverTimeUtc = DateTime.UtcNow.ToString("O"),
         dominationServer = domination,
         privateRoom = room,
+        publicRooms = matchmaking.GetRooms(),
         databaseSummary = new
         {
             totalPlayers = counts.TotalPlayers,
@@ -431,7 +478,7 @@ adminGroup.MapGet("/survival/map", async (SurvivalMapService service, Cancellati
     try
     {
         var (status, order) = await service.ReadAsync(ct);
-        bool expanded = status == null || status.LayoutVersion >= SurvivalMapLayout.CurrentVersion;
+        bool expanded = status == null || status.LayoutVersion >= SurvivalMapLayout.ExpandedVersion;
         var layout = new
         {
             center = expanded ? SurvivalMapLayout.PlayCenter : SurvivalMapLayout.Lighthouse,
@@ -446,7 +493,8 @@ adminGroup.MapGet("/survival/map", async (SurvivalMapService service, Cancellati
             zones = expanded ? SurvivalMapLayout.DispatchZones : SurvivalMapLayout.DispatchZones.Take(1).ToArray(),
             patrols = Enum.GetValues<SurvivalConvoyKind>().Select(kind => new
             {
-                kind, center = expanded ? SurvivalMapLayout.PatrolCenter(kind) : SurvivalMapLayout.Lighthouse
+                kind, center = status?.Convoys?.FirstOrDefault(convoy => convoy.Kind == kind)?.PatrolCenter ??
+                    (expanded ? SurvivalMapLayout.PatrolCenter(kind) : SurvivalMapLayout.Lighthouse)
             }).ToArray()
         };
         return Results.Ok(new { layout, status, order });
@@ -467,18 +515,28 @@ adminGroup.MapDelete("/survival/map/event", (HttpContext ctx, string? revision,
     SurvivalMapService service, GameRepository repo, CancellationToken ct) =>
     ApplySurvivalMapAsync(ctx, revision, null, service, repo, ct));
 
+adminGroup.MapPut("/survival/map/fleet", async (HttpContext ctx, SurvivalMapFleetRequest fleet,
+    SurvivalMapService service, GameRepository repo, CancellationToken ct) =>
+{
+    if (!Enum.IsDefined(fleet.Kind))
+        return Results.BadRequest(new { message = "Loại tàu không hợp lệ." });
+    return await ApplySurvivalMapAsync(ctx, fleet.Revision, null, service, repo, ct, fleet);
+});
+
 static async Task<IResult> ApplySurvivalMapAsync(HttpContext ctx, string? revision, SurvivalMapRequest? request,
-    SurvivalMapService service, GameRepository repo, CancellationToken ct)
+    SurvivalMapService service, GameRepository repo, CancellationToken ct, SurvivalMapFleetRequest? fleet = null)
 {
     try
     {
-        var (order, error) = await service.ApplyAsync(revision, request, ct);
+        var (order, error) = await service.ApplyAsync(revision, request, ct, fleet);
         if (order == null) return Results.Conflict(new { message = error });
-        string action = request == null ? "EndSurvivalMapEvent" : "StartSurvivalMapEvent";
+        string action = fleet != null ? "UpdateSurvivalMapFleet" :
+            request == null ? "EndSurvivalMapEvent" : "StartSurvivalMapEvent";
+        string summary = fleet != null ? $"Cập nhật trạng thái của {SurvivalConvoyTuning.DefaultName(fleet.Kind)}" :
+            request == null ? "Kết thúc điều phối con mồi" : $"Điều phối {SurvivalConvoyTuning.DefaultName(request.Convoy)} và drone";
         try
         {
-            await repo.RecordAuditAsync(CurrentAdmin(ctx), action, "Survival", order.Revision,
-                request == null ? "Kết thúc điều phối con mồi" : "Điều phối Colossus và Scout Drone", true,
+            await repo.RecordAuditAsync(CurrentAdmin(ctx), action, "Survival", order.Revision, summary, true,
                 "Đã gửi lệnh cho worker Survival.", order, ClientIp(ctx), ct);
         }
         catch (Exception auditError) when (auditError is System.Data.Common.DbException or InvalidOperationException or OperationCanceledException)
@@ -531,6 +589,12 @@ adminGroup.MapGet("/survival/energy", async (SurvivalEnergySettingsService servi
             plan,
             writable = service.Writable,
             catalog = SurvivalEnergyCatalog.Models,
+            attraction = new
+            {
+                minRadius = SurvivalEnergyPlan.MinPickupRadius,
+                maxRadius = SurvivalEnergyPlan.MaxPickupRadius,
+                defaultRadius = SurvivalEnergyPlan.DefaultPickupRadius
+            },
             worker = status?.Energy
         });
     }
@@ -571,7 +635,8 @@ adminGroup.MapGet("/survival/config", async (SurvivalSettingsService service, Ca
 {
     try
     {
-        return Results.Ok(new { writable = service.Writable, tuning = await service.ReadAsync(ct) });
+        return Results.Ok(new { writable = service.Writable, tuning = await service.ReadAsync(ct),
+            patrolCenters = Enum.GetValues<SurvivalConvoyKind>().Select(SurvivalMapLayout.PatrolCenter).ToArray() });
     }
     catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
     {
@@ -753,6 +818,38 @@ adminGroup.MapPut("/economy/rewards", async (
     return ok ? Results.Ok(new { ok = true, message }) : Results.BadRequest(new { ok = false, message });
 });
 
+adminGroup.MapGet("/monetization", async (HttpContext ctx, GameRepository repo, CancellationToken ct) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    var promo = await repo.GetMonetizationPromotionAsync(ct);
+    return Results.Ok(promo);
+});
+
+adminGroup.MapPut("/monetization", async (
+    HttpContext ctx,
+    MonetizationPromotionDto req,
+    GameRepository repo,
+    CancellationToken ct) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    string admin = CurrentAdmin(ctx);
+    var (ok, conflict, message, saved) = await repo.UpdateMonetizationPromotionAsync(req, admin, ct);
+    await repo.RecordAuditAsync(
+        admin,
+        "UpdateMonetizationPromotion",
+        "MonetizationPromotion",
+        req.PromoKey,
+        $"Cập nhật Popup Khuyến mãi & Gói Kim Cương (Enabled={req.Enabled})",
+        ok,
+        message,
+        req,
+        ClientIp(ctx),
+        ct);
+
+    if (conflict) return Results.Conflict(new { ok = false, message });
+    return ok ? Results.Ok(saved) : Results.BadRequest(new { ok = false, message });
+});
+
 adminGroup.MapGet("/players", async (string? q, int? limit, int? page, HttpContext ctx, GameRepository repo, CancellationToken ct) =>
 {
     ctx.Response.Headers.CacheControl = "no-store";
@@ -849,7 +946,7 @@ adminGroup.MapPost("/players/{playerId}/revoke-aircraft", async (
         req.Reason,
         ok,
         message,
-        new { req.AircraftCode, req.RefundCoins, req.RefundAmount, refundTxId },
+        new { req.AircraftCode, req.RefundCoins, req.RefundAmount, req.RefundDiamonds, req.RefundDiamondAmount, refundTxId },
         ClientIp(ctx),
         ct);
 
@@ -882,6 +979,44 @@ adminGroup.MapPost("/players/{playerId}/grant-coins", async (
     return ok
         ? Results.Ok(new { ok = true, message, newBalance, transactionId = txId })
         : Results.BadRequest(new { ok = false, message });
+});
+
+adminGroup.MapPost("/players/{playerId}/grant-diamonds", async (
+    HttpContext ctx,
+    string playerId,
+    AdjustDiamondsRequest req,
+    GameRepository repo,
+    CancellationToken ct) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    string admin = CurrentAdmin(ctx);
+    var (ok, message, newBalance, txId, entryHash) = await repo.AdjustDiamondsAsync(playerId, req, admin, ct);
+    await repo.RecordAuditAsync(
+        admin,
+        req.Amount >= 0 ? "GrantDiamonds" : "DeductDiamonds",
+        "Player",
+        playerId,
+        req.Reason,
+        ok,
+        message,
+        new { req.Amount, txId, entryHash },
+        ClientIp(ctx),
+        ct);
+
+    return ok
+        ? Results.Ok(new { ok = true, message, newBalance, transactionId = txId, entryHash })
+        : Results.BadRequest(new { ok = false, message });
+});
+
+adminGroup.MapGet("/players/{playerId}/diamond-integrity", async (
+    HttpContext ctx,
+    string playerId,
+    GameRepository repo,
+    CancellationToken ct) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    var integrity = await repo.VerifyDiamondLedgerIntegrityAsync(playerId, ct);
+    return Results.Ok(integrity);
 });
 
 // Phase 3: Versioned Aircraft Simulation Stats

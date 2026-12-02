@@ -9,13 +9,14 @@ internal sealed partial class SurvivalCargoCarrier : CharacterBody3D, ICombatAct
     internal SurvivalConvoyKind Kind { get; init; }
     public int ActorId => SurvivalProtocol.ConvoyActorId(Kind);
     public int TeamId => SurvivalProtocol.ConvoyTeam(Kind);
-    public string DisplayName => SurvivalNpcModels.ConvoyName(Kind);
+    public string DisplayName { get; internal set; } = string.Empty;
     public Vector3 CombatPosition => GlobalPosition;
     public Vector3 CombatVelocity => Velocity;
     public Basis CombatBasis => GlobalBasis;
     public CombatantState CombatState { get; } = new() { AircraftClass = AircraftClassId.Colossus };
 
-    internal static readonly Vector3 TitanHull = new(206f, 186f, 620f);
+    internal static Vector3 HullSize(SurvivalConvoyKind kind) => kind == SurvivalConvoyKind.HemoEc01
+        ? new(344f, 230f, 900f) : new(207f, 189f, 620f);
 
     public override void _Ready()
     {
@@ -24,7 +25,7 @@ internal sealed partial class SurvivalCargoCarrier : CharacterBody3D, ICombatAct
         else
         {
             CollisionMask = 0;
-            AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = TitanHull } });
+            AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = HullSize(Kind) } });
         }
     }
 

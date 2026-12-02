@@ -35,12 +35,14 @@ type EnergyWorkerStatus = {
   activePickups: number;
   naturalPickups: number;
   dropPickups: number;
+  pickupRadius?: number | null;
 };
 
 type EnergyData = {
   plan: EnergyPlan;
   writable: boolean;
   catalog: EnergyModel[];
+  attraction: { minRadius: number; maxRadius: number; defaultRadius: number };
   worker: EnergyWorkerStatus | null;
 };
 
@@ -56,7 +58,6 @@ const numericFields: readonly [keyof EnergyPlan, string, number, number, number]
   ['naturalEnergy', 'Năng lượng mỗi lõi', 5, 100, 1],
   ['naturalIntervalSeconds', 'Chu kỳ sinh lõi (giây)', 2, 30, 1],
   ['pickupLifetimeSeconds', 'Thời gian tồn tại (giây)', 15, 300, 5],
-  ['pickupRadius', 'Bán kính thu thập (m)', 20, 120, 1],
 ];
 
 export function SurvivalEnergyPanel({ active }: { active: boolean }) {
@@ -91,6 +92,8 @@ export function SurvivalEnergyPanel({ active }: { active: boolean }) {
   }
 
   const plan = draft ?? data.plan;
+  const { minRadius, maxRadius, defaultRadius } = data.attraction;
+  const appliedRadius = data.worker?.pickupRadius;
   const workerReady = data.worker != null &&
     data.worker.revision === data.plan.revision &&
     data.worker.recallSequence >= data.plan.recallSequence;
@@ -109,7 +112,7 @@ export function SurvivalEnergyPanel({ active }: { active: boolean }) {
       updateNumber.current++;
       setData(previous => previous && { ...previous, plan: saved });
       setDraft(null);
-      setNotice('Đã lưu. Worker Survival và client sẽ cập nhật mô hình và thông số lõi năng lượng ngay.');
+      setNotice('Đã lưu cấu hình. Trạng thái bên trên sẽ cập nhật khi worker áp dụng.');
     } catch (error) {
       setNotice((error as Error).message);
     } finally { setBusy(false); }
@@ -143,11 +146,6 @@ export function SurvivalEnergyPanel({ active }: { active: boolean }) {
       {' '}Recall #{plan.recallSequence} ·
       {workerReady ? ' Worker đã đồng bộ' : data.worker ? ' Đang chờ worker áp dụng' : ' Chưa kết nối worker'}
     </p>
-    <p className="hint">
-      Thay thế hoàn toàn lõi cầu cũ bằng 12 mô hình GLB thiết kế mới (6 Energy Particles có animation + 6 Energy Cores).
-      Thay đổi được đồng bộ trực tiếp tới worker và client mà không cần khởi động lại.
-    </p>
-
     <div className="btn-row">
       <button type="button" className="btn" disabled={busy || !data.writable} onClick={() => void recall(false)}>
         Thu hồi toàn bộ lõi đang nổi
@@ -158,6 +156,41 @@ export function SurvivalEnergyPanel({ active }: { active: boolean }) {
     </div>
 
     <form onSubmit={save}>
+      <fieldset disabled={busy || !data.writable} className="npc-editor-fields">
+        <legend>Hút lõi năng lượng</legend>
+        <p className="hint">Chiến cơ tự hút lõi tự nhiên và lõi rơi khi bay vào vùng hình cầu quanh mình. Bán kính dùng chung cho phi công trong Survival.</p>
+        <div className="field-grid">
+          <label className="field">
+            Bán kính hút (m)
+            <input type="number" required min={minRadius} max={maxRadius} step={1}
+              value={Number.isFinite(plan.pickupRadius) ? plan.pickupRadius : ''}
+              onChange={e => patch({ pickupRadius: e.currentTarget.valueAsNumber })}
+              aria-describedby="energy-attraction-range" />
+            <small id="energy-attraction-range">Cho phép {minRadius}–{maxRadius} m.</small>
+          </label>
+          <div className="field">
+            <p>
+              {appliedRadius == null ? 'Chưa có báo cáo bán kính từ worker.' :
+                <>Worker đang áp dụng <strong>{appliedRadius} m</strong>.</>}
+              {appliedRadius != null && appliedRadius !== data.plan.pickupRadius &&
+                <> Đã lưu {data.plan.pickupRadius} m, đang chờ áp dụng.</>}
+            </p>
+            <button type="button" className="btn" disabled={plan.pickupRadius === defaultRadius}
+              onClick={() => patch({ pickupRadius: defaultRadius })}>Dùng mặc định {defaultRadius} m</button>
+          </div>
+        </div>
+      </fieldset>
+
+      <div className="server-actions">
+        <button type="submit" className="btn btn-primary" disabled={busy || !draft || !data.writable}>
+          Lưu và áp dụng
+        </button>
+        <button type="button" className="btn" disabled={busy || !draft} onClick={() => { setDraft(null); setNotice(''); }}>
+          Bỏ thay đổi chưa lưu
+        </button>
+      </div>
+      <p role="status">{notice}</p>
+
       <fieldset disabled={busy || !data.writable} className="npc-editor-fields">
         <legend>Mô hình &amp; Thông số vận hành</legend>
         <div className="field-grid">
@@ -226,15 +259,6 @@ export function SurvivalEnergyPanel({ active }: { active: boolean }) {
         })}
       </div>
 
-      <div className="server-actions">
-        <button type="submit" className="btn btn-primary" disabled={busy || !draft || !data.writable}>
-          Lưu và áp dụng
-        </button>
-        <button type="button" className="btn" disabled={busy || !draft} onClick={() => { setDraft(null); setNotice(''); }}>
-          Bỏ thay đổi chưa lưu
-        </button>
-      </div>
-      <p role="status">{notice}</p>
     </form>
   </section>;
 }

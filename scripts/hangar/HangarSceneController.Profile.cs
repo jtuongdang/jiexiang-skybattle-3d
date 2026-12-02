@@ -329,9 +329,9 @@ public partial class HangarSceneController
         if (_profilePanel == null) return;
         if (!BackendEconomyClient.RequiresGoogleSignIn)
         {
-            _profileIdentity!.Text = "Hồ sơ cục bộ";
+            _profileIdentity!.Text = $"Hồ sơ cục bộ  ·  ID: {BackendEconomyClient.PlayerId}";
             _profileWallet!.Visible = IsBackendSynced;
-            _profileWallet.Text = $"Ví xu  ·  {CoinBalance:N0}";
+            _profileWallet.Text = $"Ví: {CoinBalance:N0} xu  ·  💎 {DiamondBalance:N0} KC";
             _profileNextRename!.Visible = false;
             _profileLogout!.Visible = false;
             if (resetName) _profileCallsign!.Text = UserSettings.PilotCallsign;
@@ -339,8 +339,10 @@ public partial class HangarSceneController
         }
         if (_pilotProfile is not { } profile) return;
         string shortCode = profile.Device?.DeviceCode is { Length: >= 12 } code ? code[..12] : "—";
-        _profileIdentity!.Text = $"{profile.Google.GoogleName}\n{profile.Google.Email}\nThiết bị đã duyệt · {shortCode}";
-        _profileWallet!.Text = $"Ví xu  ·  {(IsBackendSynced ? CoinBalance : profile.Player.CoinBalance):N0}";
+        _profileIdentity!.Text = $"{profile.Google.GoogleName} ({profile.Player.PlayerId})\n{profile.Google.Email}\nThiết bị đã duyệt · {shortCode}";
+        int coins = IsBackendSynced ? CoinBalance : profile.Player.CoinBalance;
+        int diamonds = IsBackendSynced ? DiamondBalance : profile.Player.DiamondBalance;
+        _profileWallet!.Text = $"Ví: {coins:N0} xu  ·  💎 {diamonds:N0} KC";
         bool locked = DateTimeOffset.TryParse(profile.Google.NextCallsignChangeAtUtc, out var next) &&
             next > DateTimeOffset.UtcNow;
         _profileNextRename!.Text = locked

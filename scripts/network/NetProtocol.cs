@@ -148,7 +148,8 @@ public readonly record struct MissileNetState(
     Vector3 Direction,
     int VisualAircraftClass = -1,
     float VisualAge = float.PositiveInfinity,
-    Vector3 VisualLaunchUp = default);
+    Vector3 VisualLaunchUp = default,
+    int TargetActorId = -1);
 
 public sealed class WorldSnapshotPacket
 {
@@ -590,10 +591,16 @@ public static class NetProtocol
     public static byte[] WriteSnapshot(WorldSnapshotPacket snap, bool survival = false)
     {
         using MemoryStream ms = new(1024);
-        using BinaryWriter bw = new(ms);
+        return WriteSnapshot(ms, snap, survival);
+    }
+
+    internal static byte[] WriteSnapshot(MemoryStream stream, WorldSnapshotPacket snap, bool survival)
+    {
+        stream.SetLength(0);
+        using BinaryWriter bw = new(stream, System.Text.Encoding.UTF8, leaveOpen: true);
         bw.Write((byte)NetMsgType.S2C_WorldSnapshot);
         WriteSnapshotBody(bw, snap, survival);
-        return ms.ToArray();
+        return stream.ToArray();
     }
 
     public static WorldSnapshotPacket ReadSnapshot(BinaryReader br, bool survival = false) => ReadSnapshotBody(br, survival);

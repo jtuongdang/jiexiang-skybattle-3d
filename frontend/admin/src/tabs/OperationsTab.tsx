@@ -11,6 +11,10 @@ function formatDuration(sec: number): string {
 }
 const timeLabel = (time: string | null | undefined) => time ? new Date(time).toLocaleTimeString('vi-VN') : '—';
 const processHelp = 'API hiện tại chưa hỗ trợ điều khiển tiến trình. Cần khởi động/dừng trên máy chủ.';
+const publicModes = [
+  ['Domination', 'Domination 4v4'], ['CarrierBattle', 'Chiến hạm 4v4'],
+  ['EndlessAirspace', 'Endless Airspace'], ['OpenSurvival', 'Open World Survival'],
+] as const;
 
 function Sparkline({ samples }: { samples: TelemetrySample[] }) {
   const values = samples.filter(sample => sample.players !== null);
@@ -97,6 +101,7 @@ export function OperationsTab({ command, onOpenAircraft }: { command: CommandDat
   const phaseNames = { closed: 'Chưa có phòng', waiting: 'Sảnh chờ', playing: 'Đang đấu', finished: 'Đã kết thúc', offline: 'Offline' };
   const consoleLines = logSource === 'all' ? lines : lines.filter(line => line.source === logSource);
   const activeProcesses = Number(live) + Number(connected && room?.serverReachable);
+  const publicRooms = data?.publicRooms ?? [];
 
   return <div className="panel-inner operations-panel">
     <div className="workspace-heading">
@@ -115,6 +120,27 @@ export function OperationsTab({ command, onOpenAircraft }: { command: CommandDat
     </section>
 
     <SurvivalSettingsPanel onOpenAircraft={onOpenAircraft} />
+
+    <section className="card" aria-labelledby="public-room-heading">
+      <h3 id="public-room-heading">Phân phòng tự động</h3>
+      {publicRooms.length === 0 ? <p role="status">{data ? 'Chưa có phòng công khai đăng ký phân phòng tự động.' : 'Đang tải trạng thái phòng…'}</p> :
+        <div className="table-wrapper compact-table" tabIndex={0} role="region" aria-label="Sức chứa theo chế độ">
+          <table>
+            <thead><tr><th scope="col">Chế độ</th><th scope="col">Phòng nhận người</th><th scope="col">Chỗ đang dùng</th>
+              <th scope="col">Chờ kết nối</th><th scope="col">Chỗ còn trống</th></tr></thead>
+            <tbody>{publicModes.map(([mode, label]) => {
+              const rooms = publicRooms.filter(item => item.mode === mode);
+              if (rooms.length === 0) return null;
+              const open = rooms.filter(item => item.accepting);
+              const players = rooms.reduce((sum, item) => sum + item.players, 0);
+              const pending = rooms.reduce((sum, item) => sum + item.reservations, 0);
+              const available = open.reduce((sum, item) => sum + Math.max(0, item.capacity - item.players - item.reservations), 0);
+              return <tr key={mode}><th scope="row">{label}</th><td>{open.length}/{rooms.length}</td>
+                <td>{players}</td><td>{pending}</td><td>{available}</td></tr>;
+            })}</tbody>
+          </table>
+        </div>}
+    </section>
 
     <div className="server-grid">
       <section className="card server-card" aria-labelledby="dom-telemetry-heading">

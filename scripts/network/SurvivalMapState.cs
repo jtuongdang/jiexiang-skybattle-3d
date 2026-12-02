@@ -7,6 +7,12 @@ using System.Threading.Tasks;
 
 namespace SkyBattle3D.Network;
 
+public static class SurvivalRoomCapacity
+{
+    public const int Default = 80;
+    public const int Maximum = 140;
+}
+
 public readonly record struct SurvivalMapPoint(float X, float Z);
 public sealed record SurvivalDispatchZone(string Id, string Name, SurvivalMapPoint Center, float Radius);
 public sealed record SurvivalMapRequest(float X, float Z, int DurationMinutes, int ScoutFlocks, string? Revision,
@@ -14,7 +20,7 @@ public sealed record SurvivalMapRequest(float X, float Z, int DurationMinutes, i
 {
     public bool IsValid() =>
         DurationMinutes is >= 1 and <= 15 && ScoutFlocks is >= 0 and <= 2 &&
-        Convoy is >= SurvivalConvoyKind.Colossus and <= SurvivalConvoyKind.TitanFreighter &&
+        Enum.IsDefined(Convoy) &&
         float.IsFinite(X) && float.IsFinite(Z) && SurvivalMapLayout.FindDispatchZone(new(X, Z)) != null;
 }
 
@@ -31,23 +37,38 @@ public sealed record SurvivalMapEvent(Guid Id, SurvivalMapPoint Focus, int Scout
         return true;
     }
 }
-public sealed record SurvivalMapOrder(string Revision, SurvivalMapEvent? Event);
+public sealed record SurvivalMapFleetRequest(string? Revision, SurvivalConvoyKind Kind, bool? Enabled);
+public sealed record SurvivalMapFleetSetting(SurvivalConvoyKind Kind, bool Enabled, string Revision);
+public sealed record SurvivalMapOrder(string Revision, SurvivalMapEvent? Event, SurvivalMapFleetSetting[]? Fleet = null)
+{
+    internal bool HasValidFleet()
+    {
+        HashSet<SurvivalConvoyKind> seen = new();
+        if (Fleet != null)
+            foreach (var setting in Fleet)
+                if (setting == null || !Enum.IsDefined(setting.Kind) || !seen.Add(setting.Kind)) return false;
+        return true;
+    }
+}
 public sealed record SurvivalMapFlock(int Id, SurvivalMapPoint Position, int Alive, SurvivalDroneKind Kind,
     int Capacity, SurvivalMapPoint Home, float TransitSpeed = 60);
 public sealed record SurvivalMapDensity(SurvivalMapPoint Position, int Pilots);
 public sealed record SurvivalMapConvoy(SurvivalConvoyKind Kind, bool Enabled, SurvivalMapPoint? Position,
-    float Speed = 0, int PatrolRadius = 0);
+    float Speed = 0, int PatrolRadius = 0, string? Name = null, string? Description = null,
+    SurvivalMapPoint? PatrolCenter = null);
+public sealed record SurvivalRoomLoad(int Capacity, int Reconnecting, int Connecting);
 public sealed record SurvivalMapStatus(DateTimeOffset ReportedAtUtc, string? AppliedRevision, SurvivalMapEvent? Event,
     SurvivalMapPoint? Carrier, SurvivalMapFlock[] Flocks, SurvivalMapDensity[] Density, int Pilots,
     SurvivalMapConvoy[]? Convoys = null, int LayoutVersion = 1,
     SurvivalBotLayerStatus[]? BotLayers = null, string? BotRevision = null,
-    SurvivalEnergyStatus? Energy = null);
+    SurvivalEnergyStatus? Energy = null, SurvivalRoomLoad? Room = null);
 
 public static class SurvivalMapLayout
 {
     public const float CenterX = 24200f;
     public const float CenterZ = 43700f;
-    public const int CurrentVersion = 2;
+    public const int ExpandedVersion = 2;
+    public const int CurrentVersion = 3;
     public const float CruiseAltitude = 4200f;
     public const float ScoutPatrolFloor = 3950f;
     public const float SectorRadius = 17000f;
@@ -67,8 +88,12 @@ public static class SurvivalMapLayout
         new("outer-isles", "Outer Isles", new(35000f, 62300f), 1700f)
     ]);
 
-    public static SurvivalMapPoint PatrolCenter(SurvivalConvoyKind convoy) =>
-        convoy == SurvivalConvoyKind.Colossus ? Lighthouse : new(34700f, 59800f);
+    public static SurvivalMapPoint PatrolCenter(SurvivalConvoyKind convoy) => convoy switch
+    {
+        SurvivalConvoyKind.TitanFreighter => new(34700f, 59800f),
+        SurvivalConvoyKind.HemoEc01 => new(38000f, 48500f),
+        _ => Lighthouse
+    };
 
     public static float Distance(SurvivalMapPoint a, SurvivalMapPoint b) =>
         MathF.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Z - b.Z) * (a.Z - b.Z));

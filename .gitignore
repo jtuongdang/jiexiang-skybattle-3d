@@ -94,3 +94,18 @@ mobile-account.cfg
 # Accidental SSH/SCP target files
 azureuser@*
 root@*
+
+# Local logs, database exports and credential stores
+*.log
+*.bak
+*.backup
+*.bacpac
+*.dump
+.ssh/
+id_rsa
+id_rsa.*
+id_ed25519
+id_ed25519.*
+service-account*.json
+service_account*.json
+*.kdbx

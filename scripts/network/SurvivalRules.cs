@@ -52,7 +52,7 @@ internal sealed class SurvivalRules
         state.GunDamage = airframe.GunDamage * WeaponMultiplier(tier);
     }
 
-    // The first time of contact decides contested pickups, independent of slot order.
+    // The first entry into the pickup sphere decides contested cores, independent of slot order.
     internal static float ContactFraction(Vector3 from, Vector3 to, Vector3 center, float radius)
     {
         Vector3 offset = from - center;

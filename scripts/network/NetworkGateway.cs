@@ -13,10 +13,16 @@ internal sealed record PendingJoin(string SessionToken, string Callsign, string 
 /// <summary>Owns the worker's ENet listener and connection-to-slot routes.</summary>
 internal sealed class NetworkGateway : IDisposable
 {
+    private const int MaxEventsPerTick = 512;
+    private const int MaxPacketsPerTick = 512;
+    private const int SurvivalPendingJoins = 32;
+    private const int SurvivalResumeReserve = 8;
     private ENetConnection? _host;
     private readonly Dictionary<ENetPacketPeer, int> _routes = new();
     private readonly Dictionary<ENetPacketPeer, ulong> _deadlines = new();
     private readonly Dictionary<ENetPacketPeer, PendingJoin> _joins = new();
+    private readonly Queue<ENetPacketPeer> _readablePeers = new();
+    private readonly HashSet<ENetPacketPeer> _readableSet = new();
 
     internal int PlayerCount => _routes.Count;
     internal int PendingCount => _deadlines.Count;
@@ -39,6 +45,8 @@ internal sealed class NetworkGateway : IDisposable
     internal bool TryGetSlot(ENetPacketPeer peer, out int slot) => _routes.TryGetValue(peer, out slot);
 
     internal bool IsJoining(ENetPacketPeer peer) => _joins.ContainsKey(peer);
+    internal bool CanQueueSurvivalJoin(bool resume) =>
+        _joins.Count < SurvivalPendingJoins - (resume ? 0 : SurvivalResumeReserve);
 
     internal void ClearHandshake(ENetPacketPeer peer)
     {
@@ -56,12 +64,12 @@ internal sealed class NetworkGateway : IDisposable
         Action<ENetPacketPeer, byte[]> onPacket, Action<ENetPacketPeer, string, bool> onDisconnect)
     {
         if (_host is not { } host) return;
-        while (true)
+        for (int i = 0; i < MaxEventsPerTick; i++)
         {
             Godot.Collections.Array received = host.Service(0);
-            if (received.Count == 0) return;
+            if (received.Count == 0) break;
             var type = (ENetConnection.EventType)(int)received[0];
-            if (type == ENetConnection.EventType.None) return;
+            if (type == ENetConnection.EventType.None) break;
             if (received[1].Obj is not ENetPacketPeer peer) continue;
 
             switch (type)
@@ -77,25 +85,35 @@ internal sealed class NetworkGateway : IDisposable
                     peer.PingInterval(500);
                     break;
                 case ENetConnection.EventType.Disconnect:
+                    _readableSet.Remove(peer);
                     bool intentional = received[2].AsInt32() == NetProtocol.IntentionalLeave;
                     onDisconnect(peer, intentional ? "explicit leave" : "peer disconnected", !intentional);
                     break;
                 case ENetConnection.EventType.Receive:
-                    while (peer.GetAvailablePacketCount() > 0)
-                    {
-                        byte[] raw = peer.GetPacket();
-                        if (raw.Length > 0) onPacket(peer, raw);
-                    }
+                    if (_readableSet.Add(peer)) _readablePeers.Enqueue(peer);
                     break;
             }
+        }
+
+        // Take one packet per peer per turn, retaining overflow for the next simulation tick.
+        int processed = 0;
+        while (processed < MaxPacketsPerTick && _readablePeers.TryDequeue(out var ready))
+        {
+            if (!_readableSet.Remove(ready) || ready.GetAvailablePacketCount() == 0) continue;
+            byte[] raw = ready.GetPacket();
+            processed++;
+            if (raw.Length > 0) onPacket(ready, raw);
+            if (ready.GetAvailablePacketCount() > 0 && _readableSet.Add(ready)) _readablePeers.Enqueue(ready);
         }
     }
 
     internal void CompletePendingJoins(Func<PendingJoin, bool> canAdmit,
-        Action<ENetPacketPeer, PendingJoin, ServerJoinVerification> admit)
+        Action<ENetPacketPeer, PendingJoin, ServerJoinVerification> admit, bool survival)
     {
         if (_joins.Count == 0) return;
-        foreach (var (peer, join) in _joins.Where(entry => entry.Value.Verification.IsCompleted).Take(4).ToArray())
+        var ready = _joins.Where(entry => entry.Value.Verification.IsCompleted);
+        if (survival) ready = ready.OrderByDescending(entry => !string.IsNullOrEmpty(entry.Value.ResumeMatchId));
+        foreach (var (peer, join) in ready.Take(survival ? 2 : 4).ToArray())
         {
             ClearHandshake(peer);
             if (peer.GetState() != ENetPacketPeer.PeerState.Connected) continue;
@@ -145,5 +163,7 @@ internal sealed class NetworkGateway : IDisposable
         _routes.Clear();
         _deadlines.Clear();
         _joins.Clear();
+        _readablePeers.Clear();
+        _readableSet.Clear();
     }
 }

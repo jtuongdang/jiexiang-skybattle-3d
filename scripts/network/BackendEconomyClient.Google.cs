@@ -18,7 +18,7 @@ namespace SkyBattle3D.Network;
 
 internal sealed record GooglePilotProfile(string Email, bool EmailVerified, string GoogleName,
     string LastSignInAtUtc, string? LastCallsignAtUtc, string? NextCallsignChangeAtUtc, string AuthProvider="Google");
-internal sealed record ProfilePlayer(string PlayerId, string Callsign, int CoinBalance, string SelectedAircraftCode);
+internal sealed record ProfilePlayer(string PlayerId, string Callsign, int CoinBalance, string SelectedAircraftCode, int DiamondBalance = 0);
 internal sealed record PilotDeviceStatus(string DeviceCode, string Platform, string Status, string? AccessId);
 internal sealed record SignedInPilot(ProfilePlayer Player, GooglePilotProfile Google, string SessionExpiresAtUtc,
     bool NeedsCallsign, PilotDeviceStatus? Device = null)
@@ -38,7 +38,8 @@ public static partial class BackendEconomyClient
     private sealed record GoogleExchangeReply(string PlayerToken, SignedInPilot Profile);
     private sealed record CallsignReply(string Message, SignedInPilot? Profile);
     private sealed record ErrorReply(string Message);
-    private sealed record JoinTicketReply(string Ticket);
+    internal sealed record AssignedRoom(string RoomId, string Host, int Port);
+    private sealed record JoinTicketReply(string Ticket, AssignedRoom? Endpoint = null);
     private sealed record GoogleStartPayload(int Port,string State,string CodeChallenge);
     private sealed record GoogleExchangePayload(int Port,string Code,string CodeVerifier,PilotDeviceIdentity Device);
     private sealed record CallsignPayload(string Callsign);
@@ -60,6 +61,9 @@ public static partial class BackendEconomyClient
     [JsonSerializable(typeof(EmailLoginReply))]
     [JsonSerializable(typeof(EmailStartPayload))]
     [JsonSerializable(typeof(EmailVerifyPayload))]
+    [JsonSerializable(typeof(PublicMonetizationSnapshot))]
+    [JsonSerializable(typeof(UnlockDiamondsWireDto))]
+    [JsonSerializable(typeof(UnlockDiamondsPayload))]
     private partial class AccountJson : JsonSerializerContext { }
 
 
@@ -70,24 +74,37 @@ public static partial class BackendEconomyClient
 
     internal static async Task<(string? Ticket, string Message)> GetJoinTicketAsync(CancellationToken ct)
     {
+        var result = await GetRoomJoinTicketAsync(null, false, "", ct);
+        return (result.Ticket, result.Message);
+    }
+
+    internal static async Task<(string? Ticket, AssignedRoom? Endpoint, string Message)> GetRoomJoinTicketAsync(
+        string? mode, bool captain, string matchId, CancellationToken ct)
+    {
         EnsureAccountLoaded();
-        if (string.IsNullOrWhiteSpace(PlayerToken)) return (null, SkyBattle3D.Mobile.MobilePlatform.OnlineEnabled
+        if (string.IsNullOrWhiteSpace(PlayerToken)) return (null, null, SkyBattle3D.Mobile.MobilePlatform.OnlineEnabled
             ? "Hãy đăng nhập bằng email trước khi vào trận." : "Hãy đăng nhập Google trước khi vào trận.");
         try
         {
-            using var response = await SendAccountRequestAsync(HttpMethod.Post, "/api/player/auth/join-ticket", null, PlayerToken, ct);
+            string path = "/api/player/auth/join-ticket";
+            if (mode != null)
+            {
+                path += $"?mode={Uri.EscapeDataString(mode)}&captain={(captain ? "true" : "false")}";
+                if (matchId.Length != 0) path += $"&matchId={Uri.EscapeDataString(matchId)}";
+            }
+            using var response = await SendAccountRequestAsync(HttpMethod.Post, path, null, PlayerToken, ct);
             if (!response.IsSuccessStatusCode)
             {
                 var error = await ReadAccountErrorAsync(response, ct);
-                return (null, error.Message);
+                return (null, null, error.Message);
             }
             var reply = JsonSerializer.Deserialize(await response.Content.ReadAsStringAsync(ct), AccountJson.Default.JoinTicketReply);
             return reply?.Ticket?.StartsWith("join_", StringComparison.Ordinal) == true
-                ? (reply.Ticket, "") : (null, "Chưa nhận được quyền vào trận. Hãy thử lại.");
+                ? (reply.Ticket, reply.Endpoint, "") : (null, null, "Chưa nhận được quyền vào trận. Hãy thử lại.");
         }
         catch (Exception ex) when (IsAccountRequestError(ex, ct))
         {
-            return (null, "Dịch vụ tài khoản chưa phản hồi. Hãy thử lại.");
+            return (null, null, "Dịch vụ tài khoản chưa phản hồi. Hãy thử lại.");
         }
     }
 

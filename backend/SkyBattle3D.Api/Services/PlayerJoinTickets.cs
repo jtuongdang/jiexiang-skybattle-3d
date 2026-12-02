@@ -5,10 +5,12 @@ namespace SkyBattle3D.Api.Services;
 /// <summary>Short-lived proof for the dedicated server. Game account credentials stay on HTTPS.</summary>
 public sealed class PlayerJoinTickets
 {
-    private static readonly TimeSpan Lifetime = TimeSpan.FromSeconds(90);
-    private readonly Dictionary<string, (string TokenHash, DateTime Expires)> _tickets = new();
+    public sealed record Destination(string RoomId, string PlayerId, bool Captain, bool Resume);
 
-    public string? Issue(string sessionToken)
+    private static readonly TimeSpan Lifetime = TimeSpan.FromSeconds(90);
+    private readonly Dictionary<string, (string TokenHash, DateTime Expires, Destination? Room)> _tickets = new();
+
+    public string? Issue(string sessionToken, Destination? room = null)
     {
         string ticket = "join_" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
         DateTime now = DateTime.UtcNow;
@@ -20,18 +22,23 @@ public sealed class PlayerJoinTickets
                     _tickets.Remove(key);
                 if (_tickets.Count >= 8192) return null;
             }
-            _tickets.Add(AdminAuthService.Sha256Hex(ticket), (AdminAuthService.Sha256Hex(sessionToken), now + Lifetime));
+            _tickets.Add(AdminAuthService.Sha256Hex(ticket), (AdminAuthService.Sha256Hex(sessionToken), now + Lifetime, room));
             return ticket;
         }
     }
 
-    public string? Redeem(string ticket)
+    public (string Hash, Destination? Room)? Redeem(string ticket, string? roomId, string? aircraftCode)
     {
         if (ticket.Length != 69 || !ticket.StartsWith("join_", StringComparison.Ordinal)) return null;
         lock (_tickets)
         {
-            return _tickets.Remove(AdminAuthService.Sha256Hex(ticket), out var value) && value.Expires > DateTime.UtcNow
-                ? value.TokenHash : null;
+            string key = AdminAuthService.Sha256Hex(ticket);
+            if (!_tickets.TryGetValue(key, out var value)) return null;
+            if (value.Room is { } room && (room.RoomId != roomId ||
+                (!room.Resume && room.Captain != string.Equals(aircraftCode, "cvn01_colossus", StringComparison.OrdinalIgnoreCase))))
+                return null;
+            _tickets.Remove(key);
+            return value.Expires > DateTime.UtcNow ? (value.TokenHash, value.Room) : null;
         }
     }
 }

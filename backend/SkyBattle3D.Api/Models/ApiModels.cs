@@ -7,10 +7,11 @@ public static class AcquisitionModes
 {
     public const string Free = "Free";
     public const string Coins = "Coins";
+    public const string Diamonds = "Diamonds";
     public const string AdminGrantOnly = "AdminGrantOnly";
 
     public static bool IsValid(string? mode) =>
-        mode is Free or Coins or AdminGrantOnly;
+        mode is Free or Coins or Diamonds or AdminGrantOnly;
 }
 
 public sealed record AircraftCatalogRow(
@@ -30,7 +31,8 @@ public sealed record AircraftCatalogRow(
     int FirepowerRating,
     int DefenseRating,
     int AgilityRating,
-    string UpdatedAtUtc);
+    string UpdatedAtUtc,
+    int DiamondPrice = 0);
 
 public sealed record AircraftLaserStatsDto(
     float ChargeSeconds = 0.6f,
@@ -99,11 +101,12 @@ public sealed record PlayerProfileDto(
     int CoinBalance,
     string SelectedAircraftCode,
     string CreatedAtUtc,
-    string LastSeenAtUtc);
+    string LastSeenAtUtc,
+    int DiamondBalance = 0);
 
 public sealed record AdminPlayerSummary(string PlayerId, string Callsign, int CoinBalance, string SelectedAircraftCode,
     string CreatedAtUtc, string LastSeenAtUtc, string? Email, string? AuthProvider,
-    int DesktopApproved, int DesktopPending, int DesktopBlocked);
+    int DesktopApproved, int DesktopPending, int DesktopBlocked, int DiamondBalance = 0);
 
 public sealed record OwnershipRecordDto(
     string AircraftCode,
@@ -142,7 +145,8 @@ public sealed record HangarAircraftDto(
     int FirepowerRating,
     int DefenseRating,
     int AgilityRating,
-    AircraftSimulationStatsDto Stats);
+    AircraftSimulationStatsDto Stats,
+    int DiamondPrice = 0);
 
 public sealed record HangarStateResponse(
     PlayerProfileDto Player,
@@ -159,7 +163,8 @@ public sealed record PlayerSessionResponse(
     int CoinBalance,
     string SelectedAircraftCode,
     int ActiveConfigVersion,
-    IReadOnlyList<string> OwnedAircraftCodes);
+    IReadOnlyList<string> OwnedAircraftCodes,
+    int DiamondBalance = 0);
 
 public sealed record UnlockAircraftRequest(string AircraftCode, string IdempotencyKey, int? ExpectedCoinPrice = null);
 public sealed record UnlockAircraftResponse(
@@ -170,12 +175,23 @@ public sealed record UnlockAircraftResponse(
     int CoinBalance,
     string? TransactionId);
 
+public sealed record UnlockAircraftWithDiamondsRequest(string AircraftCode, string IdempotencyKey, int? ExpectedDiamondPrice = null);
+public sealed record UnlockAircraftWithDiamondsResponse(
+    bool Ok,
+    bool AlreadyProcessed,
+    string Message,
+    string AircraftCode,
+    int DiamondBalance,
+    string? TransactionId,
+    string? EntryHash);
+
 public sealed record SelectAircraftRequest(string AircraftCode);
 
 public sealed record ServerVerifyJoinRequest(
     string? PlayerToken,
     string? Callsign,
-    string? RequestedAircraftCode);
+    string? RequestedAircraftCode,
+    string? RoomId = null);
 
 public sealed record ServerVerifyJoinResponse(
     string? PlayerId,
@@ -268,7 +284,8 @@ public sealed record UpdateAircraftPricingRequest(
     int FirepowerRating,
     int DefenseRating,
     int AgilityRating,
-    string? Reason);
+    string? Reason,
+    int DiamondPrice = 0);
 
 public sealed record UpdateEconomyRewardsRequest(
     int WinCoins,
@@ -280,11 +297,71 @@ public sealed record UpdateEconomyRewardsRequest(
 
 public sealed record GrantAircraftRequest(string AircraftCode, string Reason);
 public sealed record AdjustCoinsRequest(int Amount, string Reason);
+public sealed record AdjustDiamondsRequest(int Amount, string Reason, string? IdempotencyKey = null);
 public sealed record RevokeAircraftRequest(
     string AircraftCode,
     string Reason,
     bool RefundCoins,
-    int? RefundAmount);
+    int? RefundAmount,
+    bool RefundDiamonds = false,
+    int? RefundDiamondAmount = null);
+
+public sealed record DiamondTransactionDto(
+    string TransactionId,
+    string PlayerId,
+    int SequenceNo,
+    string IdempotencyKey,
+    string TransactionType,
+    int AmountDelta,
+    int BalanceAfter,
+    string ReferenceType,
+    string ReferenceId,
+    string Reason,
+    string Actor,
+    string PrevHash,
+    string EntryHash,
+    string CreatedAtUtc);
+
+public sealed record DiamondLedgerIntegrityDto(
+    bool Valid,
+    int TotalEntries,
+    int ComputedBalance,
+    int StoredBalance,
+    string LatestHash,
+    string? FailureReason);
+
+public sealed record DiamondPackDto(
+    string Id,
+    int Diamonds,
+    int BonusDiamonds,
+    string PriceLabel,
+    string Tag);
+
+public sealed record MonetizationPromotionDto(
+    string PromoKey,
+    int Revision,
+    bool Enabled,
+    string BadgeText,
+    string Title,
+    string Subtitle,
+    string FeaturedAircraftCode,
+    int BonusDiamonds,
+    int DiscountPercent,
+    string PriceLabel,
+    string OriginalPriceLabel,
+    string CtaLabel,
+    string ContactInstruction,
+    string? StartsAtUtc,
+    string? EndsAtUtc,
+    IReadOnlyList<DiamondPackDto> Packs,
+    string UpdatedBy,
+    string UpdatedAtUtc);
+
+public sealed record PublicMonetizationResponse(
+    bool HasActivePopup,
+    MonetizationPromotionDto? Popup,
+    IReadOnlyList<DiamondPackDto> Packs,
+    string ContactInstruction);
 
 public sealed record SaveDraftVersionRequest(
     string Title,

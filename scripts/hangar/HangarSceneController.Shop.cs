@@ -12,7 +12,7 @@ namespace SkyBattle3D.Hangar;
 public partial class HangarSceneController
 {
     private enum ShopFilter { All, ForSale, Owned, Special }
-    private sealed record ShopPurchase(AircraftClassId ClassId, int Price, string Key);
+    private sealed record ShopPurchase(AircraftClassId ClassId, int Price, string Key, bool UseDiamonds = false);
     private sealed record ShopRow(Button Button, Label Name, Label Status);
     private sealed record ShopCarouselCard(Button Button, TextureRect Thumb, Label Name, Label Price);
 
@@ -81,10 +81,14 @@ public partial class HangarSceneController
             MouseFilter = Control.MouseFilterEnum.Ignore
         };
         walletRow.AddChild(walletIcon);
-        _shopWallet = CreateHeading("Ví xu  ·  —", 16, ShopGold);
+        _shopWallet = CreateHeading("Ví  ·  —", 15, ShopGold);
         _shopWallet.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         _shopWallet.VerticalAlignment = VerticalAlignment.Center;
         walletRow.AddChild(_shopWallet);
+        Button topUpBtn = CreateStyledButton("💎 Nạp", primary: true, minHeight: 32);
+        topUpBtn.Name = "BtnShopOpenDiamondTopUp";
+        topUpBtn.Pressed += () => _ = OpenDiamondTopUpModalAsync();
+        walletRow.AddChild(topUpBtn);
         _shopRefresh = CreateStyledButton("Làm mới", primary: false, minHeight: 32);
         _shopRefresh.Pressed += () => _ = ReloadAircraftShopAsync();
         walletRow.AddChild(_shopRefresh);
@@ -339,34 +343,49 @@ public partial class HangarSceneController
 
         var selected = AircraftCatalog.Get(_shopPreviewClass);
         HangarAircraftMeta? meta = ShopMeta(_shopPreviewClass);
-        _shopWallet!.Text = _economySnapshot == null ? "Ví xu  ·  —" : $"Ví xu  ·  {CoinBalance:N0}";
+        _shopWallet!.Text = _economySnapshot == null
+            ? "Ví  ·  —"
+            : $"{CoinBalance:N0} xu  ·  💎 {DiamondBalance:N0}";
         _shopName!.Text = selected.DisplayName;
         _shopRefresh!.Disabled = _shopRefreshing || _unlockInFlight;
         _shopAvailability!.Text = meta switch
         {
             { AcquisitionMode: "Free" } => "MIỄN PHÍ",
             { IsOwned: true } => "ĐÃ SỞ HỮU",
-            { AcquisitionMode: "Coins" } => "ĐANG BÁN",
+            { AcquisitionMode: "Diamonds" } => "💎 ĐỘC QUYỀN KIM CƯƠNG (KHÔNG BÁN BẰNG XU)",
+            { AcquisitionMode: "Coins" } => "🪙 ĐANG BÁN BẰNG XU",
             { AcquisitionMode: "AdminGrantOnly" } => "PHIÊN BẢN ĐẶC BIỆT",
             _ => "CHƯA ĐỒNG BỘ"
         };
+        _shopAvailability.AddThemeColorOverride("font_color",
+            meta?.AcquisitionMode == "Diamonds" && !meta.IsOwned ? new Color("56E3FF") : Muted);
 
         bool owned = meta?.IsOwned == true;
-        bool canPurchase = meta is { IsOwned: false, AcquisitionMode: "Coins" or "Free" };
+        bool isDiamondExclusive = meta is { IsOwned: false, AcquisitionMode: "Diamonds" };
+        bool canPurchaseCoins = meta is { IsOwned: false, AcquisitionMode: "Coins" or "Free" };
         bool retry = _shopPending.ContainsKey(_shopPreviewClass);
         bool confirming = _shopConfirmation != null;
         _shopPrice!.Text = GetShopPriceText(meta);
+        _shopPrice.AddThemeColorOverride("font_color",
+            isDiamondExclusive ? new Color("56E3FF") : ShopGold);
         _shopAction!.Visible = !confirming;
+        // Note: For Diamond-Exclusive aircraft, if player lacks Diamonds, keep CTA enabled so clicking opens the Diamond Top-Up Store!
         _shopAction.Disabled = _unlockInFlight || _shopRefreshing ||
-            (owned ? UserSettings.SelectedAircraft == _shopPreviewClass : !canPurchase || !_shopCatalogReady || (!retry && CoinBalance < meta!.CoinPrice));
+            (owned
+                ? UserSettings.SelectedAircraft == _shopPreviewClass
+                : isDiamondExclusive
+                    ? !_shopCatalogReady
+                    : !canPurchaseCoins || !_shopCatalogReady || (!retry && CoinBalance < meta!.CoinPrice));
         _shopAction.Text = GetShopActionText(meta, retry);
         _shopConfirmRow!.Visible = confirming;
         _shopConfirmText!.Visible = confirming;
         if (_shopConfirmation is { } confirmation)
         {
-            _shopConfirmText.Text = confirmation.Price == 0
-                ? $"Nhận {selected.DisplayName} miễn phí?"
-                : $"Mua {selected.DisplayName} với {confirmation.Price:N0} xu?";
+            _shopConfirmText.Text = confirmation.UseDiamonds
+                ? $"Mở khóa độc quyền {selected.DisplayName} với 💎 {confirmation.Price:N0} Kim Cương?"
+                : confirmation.Price == 0
+                    ? $"Nhận {selected.DisplayName} miễn phí?"
+                    : $"Mua {selected.DisplayName} với {confirmation.Price:N0} xu?";
         }
 
         ShopFilter filter = (ShopFilter)_shopFilter!.GetSelectedId();
@@ -376,9 +395,9 @@ public partial class HangarSceneController
             var item = ShopMeta(id);
             bool vis = filter switch
             {
-                ShopFilter.ForSale => item is { IsOwned: false, AcquisitionMode: "Coins" or "Free" },
+                ShopFilter.ForSale => item is { IsOwned: false, AcquisitionMode: "Coins" or "Diamonds" or "Free" },
                 ShopFilter.Owned => item?.IsOwned == true,
-                ShopFilter.Special => item?.AcquisitionMode == "AdminGrantOnly",
+                ShopFilter.Special => item?.AcquisitionMode is "Diamonds" or "AdminGrantOnly",
                 _ => true
             };
             row.Button.Visible = vis;
@@ -390,11 +409,14 @@ public partial class HangarSceneController
             {
                 { AcquisitionMode: "Free" } => "Miễn phí",
                 { IsOwned: true } => "Đã sở hữu",
+                { AcquisitionMode: "Diamonds" } => $"💎 {item.DiamondPrice:N0} KC",
                 { AcquisitionMode: "Coins" } => $"{item.CoinPrice:N0} xu",
                 { AcquisitionMode: "AdminGrantOnly" } => "Cấp riêng",
                 _ => id == AircraftClassId.FalconX ? "Miễn phí" : "—"
             };
             row.Status.Text = statusText;
+            row.Status.AddThemeColorOverride("font_color",
+                item?.AcquisitionMode == "Diamonds" && item.IsOwned == false ? new Color("56E3FF") : Muted);
 
             if (_shopCards.TryGetValue(id, out var card))
             {
@@ -402,8 +424,12 @@ public partial class HangarSceneController
                 card.Button.SetPressedNoSignal(id == _shopPreviewClass);
                 card.Thumb.Texture ??= NexusUiKit.LoadAircraftThumb(AircraftCatalog.Get(id).CodeId);
                 card.Price.Text = statusText;
-                card.Price.AddThemeColorOverride("font_color", item?.IsOwned == true || id == AircraftClassId.FalconX
-                    ? new Color("6EE7FF") : ShopGold);
+                card.Price.AddThemeColorOverride("font_color",
+                    item?.IsOwned == true || id == AircraftClassId.FalconX
+                        ? new Color("6EE7FF")
+                        : item?.AcquisitionMode == "Diamonds"
+                            ? new Color("38BDF8")
+                            : ShopGold);
                 if (id == _shopPreviewClass)
                 {
                     Callable.From(() =>
@@ -423,6 +449,13 @@ public partial class HangarSceneController
         if (meta.AcquisitionMode == "Free") return "Có sẵn miễn phí trong kho máy bay.";
         if (meta.IsOwned) return "Có sẵn trong kho máy bay của bạn.";
         if (meta.AcquisitionMode == "AdminGrantOnly") return "Máy bay này do quản trị viên cấp.";
+        if (meta.AcquisitionMode == "Diamonds")
+        {
+            int missingDiam = Math.Max(0, meta.DiamondPrice - DiamondBalance);
+            return missingDiam > 0
+                ? $"Giá độc quyền: 💎 {meta.DiamondPrice:N0} Kim Cương  ·  Còn thiếu {missingDiam:N0} KC"
+                : $"Giá độc quyền: 💎 {meta.DiamondPrice:N0} Kim Cương (Đủ số dư mở khóa)";
+        }
         int missing = Math.Max(0, meta.CoinPrice - CoinBalance);
         return missing > 0 ? $"Giá: {meta.CoinPrice:N0} xu  ·  Còn thiếu {missing:N0} xu" : $"Giá: {meta.CoinPrice:N0} xu";
     }
@@ -434,6 +467,12 @@ public partial class HangarSceneController
         if (meta.IsOwned) return UserSettings.SelectedAircraft == _shopPreviewClass ? "ĐANG TRANG BỊ" : "TRANG BỊ NGAY";
         if (meta.AcquisitionMode == "AdminGrantOnly") return "CẤP RIÊNG";
         if (retry) return "THỬ LẠI GIAO DỊCH";
+        if (meta.AcquisitionMode == "Diamonds")
+        {
+            return DiamondBalance < meta.DiamondPrice
+                ? $"💎   NẠP KIM CƯƠNG · CẦN {meta.DiamondPrice:N0} KC"
+                : $"💎   MUA ĐỘC QUYỀN · {meta.DiamondPrice:N0} KC";
+        }
         if (CoinBalance < meta.CoinPrice) return "CHƯA ĐỦ XU";
         return meta.AcquisitionMode == "Free" ? "NHẬN MIỄN PHÍ" : $"🛒   MUA NGAY · {meta.CoinPrice:N0} XU";
     }
@@ -448,15 +487,28 @@ public partial class HangarSceneController
             ShowTab(HangarPanelTab.ModeSelect);
             return;
         }
-        if (!_shopCatalogReady || meta.AcquisitionMode is not ("Coins" or "Free")) return;
+        if (!_shopCatalogReady || meta.AcquisitionMode is not ("Coins" or "Diamonds" or "Free")) return;
         if (_shopPending.TryGetValue(_shopPreviewClass, out var retry))
         {
             _ = PurchaseFromShopAsync(retry);
             return;
         }
+        if (meta.AcquisitionMode == "Diamonds")
+        {
+            if (DiamondBalance < meta.DiamondPrice)
+            {
+                _ = OpenDiamondTopUpModalAsync();
+                return;
+            }
+            _shopConfirmation = new ShopPurchase(_shopPreviewClass, meta.DiamondPrice, Guid.NewGuid().ToString("N"), UseDiamonds: true);
+            SetShopNotice(string.Empty);
+            RefreshAircraftShop();
+            DeferSafeGrabFocus(_shopConfirmRow!.GetChild<Button>(0));
+            return;
+        }
         if (CoinBalance < meta.CoinPrice) return;
 
-        _shopConfirmation = new ShopPurchase(_shopPreviewClass, meta.CoinPrice, Guid.NewGuid().ToString("N"));
+        _shopConfirmation = new ShopPurchase(_shopPreviewClass, meta.CoinPrice, Guid.NewGuid().ToString("N"), UseDiamonds: false);
         SetShopNotice(string.Empty);
         RefreshAircraftShop();
         DeferSafeGrabFocus(_shopConfirmRow!.GetChild<Button>(0));
@@ -467,9 +519,11 @@ public partial class HangarSceneController
         if (_unlockInFlight || _shopRefreshing || !_shopCatalogReady) return;
         _shopConfirmation = null;
         _shopPending[request.ClassId] = request;
-        SetShopNotice("Đang xác nhận giao dịch…");
+        SetShopNotice("Đang xác nhận giao dịch bảo mật…");
 
-        UnlockAttemptResult result = await UnlockAircraftAsync(request.ClassId, request.Key, request.Price);
+        UnlockAttemptResult result = request.UseDiamonds
+            ? await UnlockAircraftWithDiamondsAsync(request.ClassId, request.Key, request.Price)
+            : await UnlockAircraftAsync(request.ClassId, request.Key, request.Price);
         if (!IsInstanceValid(this) || !IsInsideTree()) return;
         if (!result.NetworkError) _shopPending.Remove(request.ClassId);
         string message = result.Message;

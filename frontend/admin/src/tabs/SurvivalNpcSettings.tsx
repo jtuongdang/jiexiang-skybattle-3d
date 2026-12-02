@@ -9,12 +9,15 @@ export type EscortTuning = {
   gunDamage: number; gunRange: number; gunInterval: number; missileCount: number; missileDamage: number;
   missileLockSeconds: number; missileCooldown: number;
 };
+export type PatrolPoint = { x: number; z: number };
 export type ConvoyTuning = {
+  name?: string | null; description?: string | null; patrolCenter?: PatrolPoint | null;
   enabled: boolean; health: number; shield: number; speed: number; reward: number; initialDelaySeconds: number;
   respawnSeconds: number; patrolRadius: number; escort: EscortTuning;
 };
 type DroneKey = 'scoutX1' | 'droneA' | 'droneB' | 'droneC';
-type ConvoyKey = 'colossus' | 'titanFreighter';
+export const convoyNames = ['Colossus', 'CT789 Titan Freighter', 'HEMO EC-01'] as const;
+type ConvoyKey = 'colossus' | 'titanFreighter' | 'hemoEc01';
 export type NpcTuning = Record<DroneKey, DroneTuning> & Record<ConvoyKey, ConvoyTuning>;
 
 type NumericKey<T> = { [K in keyof T]: T[K] extends number ? K : never }[keyof T];
@@ -56,19 +59,25 @@ function Numbers<T>({ value, fields, onChange }: { value: T; fields: Fields<T>; 
   </label>)}</>;
 }
 
-export function SurvivalConvoyFields({ value, onChange, disabled }:
-  { value: ConvoySettings; onChange: (value: ConvoySettings) => void; disabled: boolean }) {
+export function SurvivalConvoyFields({ value, onChange, disabled, defaultCenter }:
+  { value: ConvoySettings; onChange: (value: ConvoySettings) => void; disabled: boolean; defaultCenter: PatrolPoint }) {
   return <>
     <fieldset disabled={disabled}>
       <legend>Xuất hiện và chiến lợi phẩm</legend>
-      <label><input type="checkbox" checked={value.enabled} onChange={event => onChange({ ...value, enabled: event.target.checked })} /> Cho đoàn tàu xuất hiện</label>
+      <label><input type="checkbox" checked={value.enabled} onChange={event => onChange({ ...value, enabled: event.target.checked })} /> Tự động xuất hiện theo cấu hình</label>
       <div className="field-grid">
         <Numbers value={value} fields={spawnFields} onChange={onChange} />
       </div>
     </fieldset>
     <fieldset disabled={disabled}>
       <legend>Phạm vi hoạt động trên Azure Coast</legend>
+      <label><input type="checkbox" checked={value.patrolCenter != null}
+        onChange={event => onChange({ ...value, patrolCenter: event.target.checked ? defaultCenter : null })} /> Đặt tâm tuần tra riêng</label>
+      {value.patrolCenter == null && <p className="hint">Tâm mặc định · X {defaultCenter.x.toLocaleString('vi-VN')} m · Z {defaultCenter.z.toLocaleString('vi-VN')} m</p>}
       <div className="field-grid">
+        {value.patrolCenter && <Numbers value={value.patrolCenter}
+          fields={[[ 'x', 'Tâm tuần tra X (m)', 13000, 47000 ], [ 'z', 'Tâm tuần tra Z (m)', 35000, 69000 ]]}
+          onChange={patrolCenter => onChange({ ...value, patrolCenter })} />}
         <Numbers value={value} fields={[["patrolRadius", "Bán kính tuần tra (m)", 1000, 3600]]} onChange={onChange} />
         <Numbers value={value.escort} fields={[["defenseRadius", "Bán kính bảo vệ tàu (m)", 650, 1600]]}
           onChange={escort => onChange({ ...value, escort })} />

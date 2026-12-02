@@ -14,6 +14,7 @@ public partial class SurvivalWorldView : Node3D
         internal readonly Node3D Root = root;
         internal readonly byte Variant = variant;
         internal Vector3 BasePosition = basePosition;
+        internal Vector3 RenderPosition = basePosition;
         internal readonly float Phase = phase;
     }
 
@@ -79,6 +80,7 @@ public partial class SurvivalWorldView : Node3D
         {
             float dt = (float)delta;
             _animClock += dt;
+            float follow = 1f - Mathf.Exp(-20f * dt);
             foreach (var entry in _pickups)
             {
                 PickupVisual visual = entry.Value;
@@ -87,7 +89,8 @@ public partial class SurvivalWorldView : Node3D
                 float bob = _energyBobAmplitude > 0f
                     ? Mathf.Sin(_animClock * 2.2f + visual.Phase) * _energyBobAmplitude
                     : 0f;
-                visual.Root.GlobalPosition = visual.BasePosition + new Vector3(0f, bob, 0f);
+                visual.RenderPosition = visual.RenderPosition.Lerp(visual.BasePosition, follow);
+                visual.Root.GlobalPosition = visual.RenderPosition + new Vector3(0f, bob, 0f);
             }
         }
     }
@@ -233,8 +236,7 @@ public partial class SurvivalWorldView : Node3D
                 }
                 if (_ships[index] is not { } view)
                 {
-                    view = new SurvivalCargoView { Kind = ship.Kind,
-                        Name = ship.Kind == SurvivalConvoyKind.Colossus ? "SupplyShip" : "TitanFreighter" };
+                    view = new SurvivalCargoView { Kind = ship.Kind, Name = $"Convoy{ship.Kind}" };
                     AddChild(view);
                     view.Initialize(_combat, ship.EscortModel);
                     _ships[index] = view;

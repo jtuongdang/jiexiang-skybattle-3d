@@ -3,13 +3,14 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using Godot;
 using SkyBattle3D.Combat;
+using SkyBattle3D.World;
 
 namespace SkyBattle3D.Network;
 
 /// <summary>Owns the resources and progression of one server-authoritative Survival world.</summary>
 internal sealed class SurvivalEcosystem : IDisposable
 {
-    private const float PickupRadius = 55f;
+    private const float AttractionSeconds = 0.55f;
     private const float PickupInterest = 2000f;
     private const int MaxWorldPickups = 192;
     private readonly SurvivalTuning _tuning;
@@ -24,12 +25,18 @@ internal sealed class SurvivalEcosystem : IDisposable
     private readonly List<NearbyPickup> _nearby = new(MaxWorldPickups);
     private readonly List<SurvivalBountySnapshot> _bounties = new(SurvivalProtocol.MaxPilots);
     private readonly Collector[] _collectors = new Collector[SurvivalProtocol.MaxPilots];
+    private readonly SpatialBuckets<int> _availablePickups = new(320f);
+    private readonly List<int> _pickupCandidates = new();
+    private readonly Pilot?[] _pickupWinners = new Pilot?[MaxWorldPickups];
+    private readonly float[] _pickupEntryTimes = new float[MaxWorldPickups];
     private sealed class CargoRoute(SurvivalConvoyKind kind, SurvivalConvoyTuning tuning)
     {
         internal readonly SurvivalConvoyKind Kind = kind;
         internal readonly SurvivalConvoyTuning LegacyTuning = tuning;
         internal SurvivalConvoyTuning Tuning = tuning;
         internal double NextSpawn = tuning.InitialDelaySeconds;
+        internal SurvivalMapFleetSetting? MapSetting;
+        internal bool SpawnRequested;
         internal SurvivalCargoCarrier? Body;
         internal SurvivalCargoCarrier? Live => Body is { CombatState.IsAlive: true } ? Body : null;
     }
@@ -72,11 +79,14 @@ internal sealed class SurvivalEcosystem : IDisposable
         internal Vector3 Previous = body.CombatPosition;
         internal bool CanCollect;
         internal bool Connected = true;
+        internal uint CollectionGeneration;
         internal int Energy;
         internal byte Tier = 1;
     }
 
-    private readonly record struct Pickup(SurvivalPickupSnapshot Data, double ExpiresAt, bool Natural);
+    private readonly record struct Pickup(SurvivalPickupSnapshot Data, double ExpiresAt, bool Natural,
+        PickupAttraction? Attraction = null);
+    private readonly record struct PickupAttraction(Pilot Target, uint Generation, Vector3 Origin, double StartedAt);
     private readonly record struct NearbyPickup(SurvivalPickupSnapshot Data, float DistanceSquared);
 
     private readonly struct Collector(Pilot pilot, Vector3 current, float pickupRadius)
@@ -85,13 +95,13 @@ internal sealed class SurvivalEcosystem : IDisposable
         private readonly Vector3 _from = pilot.Previous;
         private readonly Vector3 _to = current;
         private readonly float _radius = pickupRadius;
-        private readonly Vector3 _min = pilot.Previous.Min(current) - Vector3.One * pickupRadius;
-        private readonly Vector3 _max = pilot.Previous.Max(current) + Vector3.One * pickupRadius;
+        internal readonly Vector3 Min = pilot.Previous.Min(current) - Vector3.One * pickupRadius;
+        internal readonly Vector3 Max = pilot.Previous.Max(current) + Vector3.One * pickupRadius;
 
         internal float ContactFraction(Vector3 point)
         {
-            if (point.X < _min.X || point.Y < _min.Y || point.Z < _min.Z ||
-                point.X > _max.X || point.Y > _max.Y || point.Z > _max.Z)
+            if (point.X < Min.X || point.Y < Min.Y || point.Z < Min.Z ||
+                point.X > Max.X || point.Y > Max.Y || point.Z > Max.Z)
                 return float.PositiveInfinity;
 
             return SurvivalRules.ContactFraction(_from, _to, point, _radius);
@@ -120,6 +130,7 @@ internal sealed class SurvivalEcosystem : IDisposable
     {
         if (_pilots.TryGetValue(actorId, out var pilot))
         {
+            if (pilot.Connected != connected) pilot.CollectionGeneration++;
             pilot.Connected = connected;
             pilot.CanCollect = false;
             if (!connected) _scouts.ForgetPilot(actorId);
@@ -129,18 +140,22 @@ internal sealed class SurvivalEcosystem : IDisposable
     internal void RemovePilot(int actorId)
     {
         _scouts.ForgetPilot(actorId);
-        if (!_pilots.Remove(actorId, out var pilot) || pilot.Energy == 0 || !pilot.Body.CombatState.IsAlive) return;
-        Scatter(pilot.Body.CombatPosition, DropValue(pilot), 8);
+        if (!_pilots.Remove(actorId, out var pilot)) return;
+        pilot.Connected = false;
+        if (pilot.Energy != 0 && pilot.Body.CombatState.IsAlive)
+            Scatter(pilot.Body.CombatPosition, DropValue(pilot), 8);
     }
 
-    internal Transform3D FindSpawn(ServerPlayerAircraft body)
+    internal Transform3D FindSpawn(ServerPlayerAircraft body) => FindSpawn(body.SlotIndex, body);
+
+    internal Transform3D FindSpawn(int slot, ServerPlayerAircraft? body = null)
     {
         Vector3 best = SurvivalProtocol.SectorCenter;
         float safest = -1f;
         for (int n = 0; n < 12; n++)
         {
             Vector3 candidate = SectorPoint((float)_random.NextDouble() * Mathf.Tau, 3300f,
-                SurvivalProtocol.SectorCenter.Y + 80f + (body.SlotIndex % 3) * 65f);
+                SurvivalProtocol.SectorCenter.Y + 80f + (slot % 3) * 65f);
             float nearest = float.PositiveInfinity;
             foreach (Pilot other in _pilots.Values)
                 if (other.Body != body && other.Body.CombatState.IsAlive)
@@ -174,17 +189,17 @@ internal sealed class SurvivalEcosystem : IDisposable
         pilot.Energy = 0;
         pilot.Tier = 1;
         pilot.CanCollect = false;
+        pilot.CollectionGeneration++;
         pilot.Body.SetSurvivalLevel(1);
         Scatter(position, reward, 8);
     }
 
-    internal void Step(float dt)
+    internal void Step(float dt, int capacity, int reconnecting, int connecting)
     {
         _clock += dt;
         RefreshPublishedWarships();
         RefreshMapEvent();
         MaintainResources(dt);
-        PublishMapStatus();
         int collectorCount = 0;
         foreach (Pilot pilot in _pilots.Values)
         {
@@ -204,30 +219,71 @@ internal sealed class SurvivalEcosystem : IDisposable
         for (int i = _pickups.Count - 1; i >= 0; i--)
         {
             Pickup pickup = _pickups[i];
-            if (_clock >= pickup.ExpiresAt)
+            if (pickup.Attraction is { } pull)
             {
-                _pickups.RemoveAt(i);
-                continue;
+                Pilot target = pull.Target;
+                if (target.Connected && target.CollectionGeneration == pull.Generation &&
+                    target.Body.CombatState is { IsAlive: true, InvulnerableTimer: <= 0f })
+                {
+                    float progress = (float)((_clock - pull.StartedAt) / AttractionSeconds);
+                    if (progress >= 1f)
+                    {
+                        target.Energy = Math.Min(SurvivalRules.EnergyCap, target.Energy + pickup.Data.Energy);
+                        _pickups.RemoveAt(i);
+                    }
+                    else
+                    {
+                        float remaining = 1f - progress;
+                        Vector3 position = pull.Origin.Lerp(target.Body.CombatPosition, 1f - remaining * remaining);
+                        _pickups[i] = pickup with { Data = pickup.Data with { Position = position } };
+                    }
+                    continue;
+                }
+
+                pickup = pickup with { Attraction = null, Data = pickup.Data with { Position = pull.Origin } };
+                _pickups[i] = pickup;
             }
 
-            Pilot? winner = null;
-            float first = float.PositiveInfinity;
-            for (int j = 0; j < collectorCount; j++)
-            {
-                ref readonly Collector collector = ref _collectors[j];
-                float time = collector.ContactFraction(pickup.Data.Position);
-                Pilot pilot = collector.Pilot;
-                if (!float.IsFinite(time) || time > first ||
-                    (time == first && winner != null && pilot.Body.ActorId > winner.Body.ActorId)) continue;
-                winner = pilot;
-                first = time;
-            }
-            if (winner == null) continue;
-            winner.Energy = Math.Min(SurvivalRules.EnergyCap, winner.Energy + pickup.Data.Energy);
-            _pickups.RemoveAt(i);
+            if (_clock >= pickup.ExpiresAt) _pickups.RemoveAt(i);
         }
 
+        if (collectorCount > 0) FindAttractions(collectorCount);
         Array.Clear(_collectors, 0, collectorCount);
+        PublishMapStatus(capacity, reconnecting, connecting);
+    }
+
+    private void FindAttractions(int collectorCount)
+    {
+        _availablePickups.Reset();
+        for (int i = 0; i < _pickups.Count; i++)
+            if (_pickups[i].Attraction == null) _availablePickups.Add(i, _pickups[i].Data.Position);
+        Array.Fill(_pickupEntryTimes, float.PositiveInfinity, 0, _pickups.Count);
+
+        for (int j = 0; j < collectorCount; j++)
+        {
+            ref readonly Collector collector = ref _collectors[j];
+            _availablePickups.Collect(collector.Min, collector.Max, _pickupCandidates);
+            foreach (int candidate in _pickupCandidates)
+            {
+                int index = _availablePickups[candidate];
+                Pickup pickup = _pickups[index];
+                float time = collector.ContactFraction(pickup.Data.Position);
+                Pilot pilot = collector.Pilot;
+                float first = _pickupEntryTimes[index];
+                if (!float.IsFinite(time) || time > first || (time == first &&
+                    _pickupWinners[index] is { } winner && pilot.Body.ActorId > winner.Body.ActorId)) continue;
+                _pickupWinners[index] = pilot;
+                _pickupEntryTimes[index] = time;
+            }
+        }
+
+        for (int i = 0; i < _pickups.Count; i++)
+        {
+            if (_pickupWinners[i] is not { } winner) continue;
+            Pickup pickup = _pickups[i];
+            _pickups[i] = pickup with { Attraction = new(winner, winner.CollectionGeneration, pickup.Data.Position, _clock) };
+            _pickupWinners[i] = null;
+        }
     }
 
     internal byte TierCount => _rules.TierCount;
@@ -253,7 +309,7 @@ internal sealed class SurvivalEcosystem : IDisposable
             _ships[_shipCount++] = new(route.Kind, ship.CombatPosition, ship.CombatVelocity,
                 (ushort)Mathf.Ceil(ship.CombatState.Health), (ushort)route.Tuning.Health,
                 (ushort)Mathf.Ceil(ship.CombatState.Shield), (ushort)route.Tuning.Shield, (ushort)route.Tuning.Reward,
-                dockedEscorts[i], route.Tuning.Escort.Model);
+                dockedEscorts[i], route.Tuning.Escort.Model, ship.DisplayName);
         }
     }
 
@@ -357,15 +413,28 @@ internal sealed class SurvivalEcosystem : IDisposable
 
         foreach (var route in _routes)
         {
+            var next = NextConvoyTuning(route);
+            if (!(route.MapSetting?.Enabled ?? next.Enabled))
+            {
+                route.SpawnRequested = false;
+                if (route.Live is { } removed)
+                {
+                    _combat.UnregisterActor(removed.ActorId);
+                    removed.CombatState.IsAlive = false;
+                    removed.CollisionLayer = 0;
+                    route.NextSpawn = _clock;
+                }
+                continue;
+            }
             if (route.Live is { } carrier)
             {
                 MoveShip(route, carrier, dt);
                 continue;
             }
-            var next = NextConvoyTuning(route);
             double nextSpawn = route.Body == null ? next.InitialDelaySeconds : route.NextSpawn;
-            if (next.Enabled && !_awaitingInitialWarships && _clock >= nextSpawn && connected > 0)
+            if (!_awaitingInitialWarships && (route.SpawnRequested || _clock >= nextSpawn && connected > 0))
             {
+                route.SpawnRequested = false;
                 route.Tuning = next;
                 SpawnShip(route);
             }
@@ -375,7 +444,7 @@ internal sealed class SurvivalEcosystem : IDisposable
     private SurvivalConvoyTuning NextConvoyTuning(CargoRoute route) =>
         _publishedWarships?.Get(route.Kind) ?? route.LegacyTuning;
 
-    private bool CanDispatch(CargoRoute route) => route.Live != null || NextConvoyTuning(route).Enabled;
+    private bool CanDispatch(CargoRoute route) => route.MapSetting?.Enabled ?? NextConvoyTuning(route).Enabled;
 
     private void RefreshPublishedWarships()
     {
@@ -407,6 +476,7 @@ internal sealed class SurvivalEcosystem : IDisposable
             _combat.GetParent().AddChild(route.Body);
         }
         var carrier = route.Body;
+        carrier.DisplayName = route.Tuning.DisplayName(route.Kind);
         MoveShip(route, carrier, 0);
         _combat.RegisterActor(carrier);
         var state = carrier.CombatState;
@@ -419,7 +489,7 @@ internal sealed class SurvivalEcosystem : IDisposable
 
     private void MoveShip(CargoRoute route, SurvivalCargoCarrier carrier, float dt)
     {
-        var home = SurvivalMapLayout.PatrolCenter(route.Kind);
+        var home = route.Tuning.PatrolCenter ?? SurvivalMapLayout.PatrolCenter(route.Kind);
         Vector3 center = new(home.X, SurvivalProtocol.SectorCenter.Y + 65f + (int)route.Kind * 210f, home.Z);
         float radius = route.Tuning.PatrolRadius;
         if (_mapEvent is { } raid && raid.Convoy == route.Kind)
@@ -456,6 +526,16 @@ internal sealed class SurvivalEcosystem : IDisposable
         if (_map == null || _clock < _nextMapCheck) return;
         _nextMapCheck = _clock + .25;
         var order = _map.Order;
+        if (order?.Revision != _appliedRevision)
+        {
+            foreach (var route in _routes)
+            {
+                var setting = Array.Find(order?.Fleet ?? [], setting => setting.Kind == route.Kind);
+                if (setting == route.MapSetting) continue;
+                route.MapSetting = setting;
+                route.SpawnRequested = setting?.Enabled == true && route.Live == null;
+            }
+        }
         DateTimeOffset now = DateTimeOffset.UtcNow;
         var desired = order?.Event;
         if (desired != null && (desired.EndsAtUtc <= now || !CanDispatch(_routes[(int)desired.Convoy]))) desired = null;
@@ -464,7 +544,7 @@ internal sealed class SurvivalEcosystem : IDisposable
         _appliedRevision = order?.Revision;
     }
 
-    private void PublishMapStatus()
+    private void PublishMapStatus(int capacity, int reconnecting, int connecting)
     {
         if (_map == null || _clock < _nextMapStatus) return;
         _nextMapStatus = _clock + 1;
@@ -489,15 +569,18 @@ internal sealed class SurvivalEcosystem : IDisposable
         {
             var route = _routes[i];
             SurvivalMapPoint? position = route.Live is { } live ? new(live.GlobalPosition.X, live.GlobalPosition.Z) : null;
-            convoys[i] = new(route.Kind, CanDispatch(route), position, route.Tuning.Speed, route.Tuning.PatrolRadius);
+            var tuning = position.HasValue ? route.Tuning : NextConvoyTuning(route);
+            convoys[i] = new(route.Kind, CanDispatch(route), position, tuning.Speed, tuning.PatrolRadius,
+                tuning.DisplayName(route.Kind), tuning.Description, tuning.PatrolCenter);
         }
         int naturalPickups = 0;
         foreach (Pickup pickup in _pickups)
             if (pickup.Natural) naturalPickups++;
         var energyStatus = new SurvivalEnergyStatus(_energyRevision, _lastRecallSequence, _pickups.Count,
-            naturalPickups, _pickups.Count - naturalPickups);
+            naturalPickups, _pickups.Count - naturalPickups, _energyPlan.PickupRadius);
         _map.Publish(new(DateTimeOffset.UtcNow, _appliedRevision, _mapEvent, convoys[0].Position, _scouts.MapFlocks(),
-            density, connected, convoys, SurvivalMapLayout.CurrentVersion, _bots.Status(), _bots.Revision, energyStatus));
+            density, connected, convoys, SurvivalMapLayout.CurrentVersion, _bots.Status(), _bots.Revision, energyStatus,
+            new SurvivalRoomLoad(capacity, reconnecting, connecting)));
     }
 
     private int DropValue(Pilot pilot) =>
@@ -516,7 +599,8 @@ internal sealed class SurvivalEcosystem : IDisposable
         {
             if (_pickups.Count >= MaxWorldPickups)
             {
-                int index = _pickups.FindIndex(p => p.Natural);
+                int index = _pickups.FindIndex(p => p.Natural && p.Attraction == null);
+                if (index < 0) index = _pickups.FindIndex(p => p.Attraction == null);
                 _pickups.RemoveAt(index < 0 ? 0 : index);
             }
             float angle = (n + (float)_random.NextDouble() * 0.5f) * Mathf.Tau / count;

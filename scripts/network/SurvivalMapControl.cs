@@ -117,7 +117,7 @@ internal sealed class SurvivalMapControl(string directory) : IDisposable
                         if (stamp != readStamp)
                         {
                             var order = await SurvivalMapLayout.ReadAsync<SurvivalMapOrder>(orderPath, stop);
-                            if (order == null || (order.Event is { } raid &&
+                            if (order == null || !order.HasValidFleet() || (order.Event is { } raid &&
                                 (!new SurvivalMapRequest(raid.Focus.X, raid.Focus.Z, 1, raid.ScoutFlocks, null, raid.Convoy).IsValid() ||
                                  !raid.HasValidFlockIds())))
                                 throw new JsonException("Invalid Survival map order.");

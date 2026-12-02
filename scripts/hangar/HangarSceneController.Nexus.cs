@@ -104,32 +104,59 @@ public partial class HangarSceneController
         PlaceNexus(shopPlaque, 0.345f, 0.184f, 0.655f, 0.250f);
         _shopHeaderPlaque = shopPlaque;
 
-        // Top-right unified utility bar: Coin Wallet pill + Settings + Pilot Profile
+        // Top-right unified utility bar: Coin Wallet + Diamond Wallet [+] + Settings + Pilot Profile
         HBoxContainer actions = new() { MouseFilter = Control.MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.End };
-        actions.AddThemeConstantOverride("separation", 10);
+        actions.AddThemeConstantOverride("separation", 8);
         root.AddChild(actions);
-        PlaceNexus(actions, 0.665f, 0.024f, 0.980f, 0.078f);
+        PlaceNexus(actions, 0.520f, 0.024f, 0.985f, 0.078f);
 
         PanelContainer walletPill = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
-        walletPill.AddThemeStyleboxOverride("panel", NexusUiKit.NinePatch("nav_idle.png", 28, 24, 28, 24, 14, 6, 16, 6));
+        walletPill.AddThemeStyleboxOverride("panel", NexusUiKit.NinePatch("nav_idle.png", 28, 24, 28, 24, 12, 6, 14, 6));
         HBoxContainer walletRow = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
-        walletRow.AddThemeConstantOverride("separation", 8);
+        walletRow.AddThemeConstantOverride("separation", 7);
         walletPill.AddChild(walletRow);
         TextureRect coinIcon = new()
         {
             Texture = NexusUiKit.Tex("icon_coin.png"),
-            CustomMinimumSize = new Vector2(22, 22),
+            CustomMinimumSize = new Vector2(20, 20),
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
             SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
             MouseFilter = Control.MouseFilterEnum.Ignore
         };
         walletRow.AddChild(coinIcon);
-        _walletCoinLabel = CreateHeading("Xu · —", 17, NexusGold);
+        _walletCoinLabel = CreateHeading("—", 16, NexusGold);
         _walletCoinLabel.Name = "WalletCoinLabel";
         _walletCoinLabel.VerticalAlignment = VerticalAlignment.Center;
         walletRow.AddChild(_walletCoinLabel);
         actions.AddChild(walletPill);
+
+        Button diamondBtn = new()
+        {
+            Name = "BtnDiamondWalletTopUp",
+            CustomMinimumSize = new Vector2(142, 44),
+            TooltipText = "Ví Kim Cương & Gói Nạp Ưu Đãi"
+        };
+        diamondBtn.AddThemeStyleboxOverride("normal", CreateSurface(new Color("0B2036"), new Color("38BDF8"), 8, 12));
+        diamondBtn.AddThemeStyleboxOverride("hover", CreateSurface(new Color("123152"), new Color("7DD3FC"), 8, 12));
+        diamondBtn.AddThemeStyleboxOverride("pressed", CreateSurface(new Color("091829"), new Color("38BDF8"), 8, 12));
+        ApplyControlFocusTheme(diamondBtn);
+        HBoxContainer dRow = new() { MouseFilter = Control.MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center };
+        dRow.AddThemeConstantOverride("separation", 8);
+        diamondBtn.AddChild(dRow);
+        dRow.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        dRow.OffsetLeft = 10;
+        dRow.OffsetRight = -10;
+        _walletDiamondLabel = CreateHeading("💎 —", 16, new Color("56E3FF"));
+        _walletDiamondLabel.Name = "WalletDiamondLabel";
+        _walletDiamondLabel.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        _walletDiamondLabel.VerticalAlignment = VerticalAlignment.Center;
+        dRow.AddChild(_walletDiamondLabel);
+        Label plusBadge = CreateHeading("+", 18, new Color("FFD978"));
+        plusBadge.VerticalAlignment = VerticalAlignment.Center;
+        dRow.AddChild(plusBadge);
+        diamondBtn.Pressed += () => _ = OpenDiamondTopUpModalAsync();
+        actions.AddChild(diamondBtn);
 
         _navSettingsBtn = CreateNexusButton("⚙  CÀI ĐẶT", "BtnOpenSettings", 44, ToggleNexusSettings);
         _navSettingsBtn.ToggleMode = true;

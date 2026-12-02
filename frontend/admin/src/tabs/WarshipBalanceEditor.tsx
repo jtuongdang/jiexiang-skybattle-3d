@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { SurvivalConvoyFields, type ConvoyTuning } from './SurvivalNpcSettings';
+import { convoyNames, SurvivalConvoyFields, type ConvoyTuning, type PatrolPoint } from './SurvivalNpcSettings';
 
 export type WarshipHull = Pick<ConvoyTuning, 'health' | 'shield' | 'speed'>;
 type Rule = { scale: number; fixed: number | null };
@@ -8,8 +8,17 @@ export type WarshipBalance = {
   titanFreighter: WarshipHull;
   colossusSurvival: SurvivalProfile;
   titanFreighterSurvival: SurvivalProfile;
+  hemoEc01?: WarshipHull | null;
+  hemoEc01Survival?: SurvivalProfile | null;
 };
-export type LegacyConvoys = Record<'colossus' | 'titanFreighter', ConvoyTuning>;
+type CompleteBalance = WarshipBalance & { hemoEc01: WarshipHull; hemoEc01Survival: SurvivalProfile };
+export type LegacyConvoys = Record<'colossus' | 'titanFreighter' | 'hemoEc01', ConvoyTuning>;
+const hullFrom = ({ health, shield, speed }: ConvoyTuning): WarshipHull => ({ health, shield, speed });
+const ships = [
+  { profileKey: 'colossusSurvival', baseKey: null },
+  { profileKey: 'titanFreighterSurvival', baseKey: 'titanFreighter' },
+  { profileKey: 'hemoEc01Survival', baseKey: 'hemoEc01' },
+] as const;
 
 const hullFields = [
   ['health', 'Máu thân tàu', 300, 10000],
@@ -21,51 +30,69 @@ function resolve(rule: Rule, base: number) {
   return Math.round(rule.fixed ?? base * rule.scale);
 }
 
-export function fromLegacy(legacy: LegacyConvoys, colossus: WarshipHull): WarshipBalance {
+export function fromLegacy(legacy: LegacyConvoys, colossus: WarshipHull): CompleteBalance {
   const toRule = (value: number, base: number): Rule => base > 0 && value / base <= 6
     ? { fixed: null, scale: value / base }
     : { fixed: base === 0 && value === 0 ? null : value, scale: 1 };
   const profile = (ship: ConvoyTuning, base: WarshipHull): SurvivalProfile => ({
     ...ship, health: toRule(ship.health, base.health), shield: toRule(ship.shield, base.shield), speed: toRule(ship.speed, base.speed),
   });
-  const titanFreighter = { health: legacy.titanFreighter.health, shield: legacy.titanFreighter.shield, speed: legacy.titanFreighter.speed };
-  return { titanFreighter, colossusSurvival: profile(legacy.colossus, colossus),
-    titanFreighterSurvival: profile(legacy.titanFreighter, titanFreighter) };
+  const titanFreighter = hullFrom(legacy.titanFreighter);
+  const hemoEc01 = hullFrom(legacy.hemoEc01);
+  return { titanFreighter, hemoEc01, colossusSurvival: profile(legacy.colossus, colossus),
+    titanFreighterSurvival: profile(legacy.titanFreighter, titanFreighter),
+    hemoEc01Survival: profile(legacy.hemoEc01, hemoEc01) };
 }
 
-export function WarshipBalanceEditor({ balance, colossus, published, publishedColossus, disabled, onChange }:
-  { balance: WarshipBalance; colossus: WarshipHull; published: WarshipBalance | null; publishedColossus: WarshipHull;
-    disabled: boolean; onChange: (value: WarshipBalance) => void }) {
-  const [ship, selectShip] = useState<'colossusSurvival' | 'titanFreighterSurvival'>('colossusSurvival');
-  const isColossus = ship === 'colossusSurvival';
-  const name = isColossus ? 'Colossus Survival' : 'CT789 Titan Freighter';
-  const profile = balance[ship];
-  const base = isColossus ? colossus : balance.titanFreighter;
-  const publishedBase = isColossus ? publishedColossus : published?.titanFreighter;
-  const publishedProfile = published?.[ship];
-  const update = (next: SurvivalProfile) => onChange({ ...balance, [ship]: next });
+export function WarshipBalanceEditor({ balance, defaults, colossus, published, publishedColossus, patrolCenters, disabled, onChange }:
+  { balance: WarshipBalance; defaults: CompleteBalance; colossus: WarshipHull; published: WarshipBalance | null;
+    publishedColossus: WarshipHull; patrolCenters: PatrolPoint[]; disabled: boolean; onChange: (value: WarshipBalance) => void }) {
+  const [ship, selectShip] = useState(0);
+  const { baseKey, profileKey } = ships[ship];
+  const name = convoyNames[ship];
+  const profile = balance[profileKey] ?? defaults[profileKey];
+  const base = baseKey ? balance[baseKey] ?? defaults[baseKey] : colossus;
+  const publishedBase = baseKey ? published?.[baseKey] ?? defaults[baseKey] : publishedColossus;
+  const publishedProfile = published?.[profileKey] ?? defaults[profileKey];
+  const update = (next: SurvivalProfile) => onChange({
+    ...balance, [profileKey]: next, ...(baseKey && { [baseKey]: base }),
+  });
 
   return <div className="npc-editor">
     <div className="npc-models" role="group" aria-label="Đoàn tàu Survival">
-      <button type="button" className={isColossus ? 'btn btn-primary' : 'btn'} aria-pressed={isColossus}
-        onClick={() => selectShip('colossusSurvival')}>Colossus Survival</button>
-      <button type="button" className={isColossus ? 'btn' : 'btn btn-primary'} aria-pressed={!isColossus}
-        onClick={() => selectShip('titanFreighterSurvival')}>CT789 Titan Freighter</button>
+      {convoyNames.map((label, index) => <button type="button" key={label}
+        className={ship === index ? 'btn btn-primary' : 'btn'} aria-pressed={ship === index}
+        onClick={() => selectShip(index)}>{label}</button>)}
     </div>
     <div className="npc-editor-fields">
-      {!isColossus && <fieldset disabled={disabled}>
-        <legend>Thông số gốc CT789</legend>
+      <fieldset disabled={disabled}>
+        <legend>Thông tin tàu mẹ</legend>
+        <div className="field-grid">
+          <label className="field">Tên hiển thị
+            <input value={profile.name ?? ''} placeholder={name} maxLength={40}
+              onChange={e => update({ ...profile, name: e.target.value || null })} />
+          </label>
+          <label className="field">Mô tả
+            <textarea value={profile.description ?? ''} maxLength={300} rows={2}
+              onChange={e => update({ ...profile, description: e.target.value || null })} />
+          </label>
+        </div>
+      </fieldset>
+      {baseKey && <fieldset disabled={disabled}>
+        <legend>Thông số gốc {name}</legend>
         <div className="field-grid">
           {hullFields.map(([key, label, min, max]) => <label key={key} className="field">{label}
             <input type="number" min={min} max={max} step="1" required value={base[key]} onChange={e => {
-              if (Number.isFinite(e.target.valueAsNumber)) onChange({ ...balance, titanFreighter: { ...base, [key]: e.target.valueAsNumber } });
+              if (Number.isFinite(e.target.valueAsNumber)) onChange({
+                ...balance, [baseKey]: { ...base, [key]: e.target.valueAsNumber }, [profileKey]: profile,
+              });
             }} />
           </label>)}
         </div>
       </fieldset>}
       <fieldset disabled={disabled}>
         <legend>Thông số áp dụng cho {name}</legend>
-        {isColossus && <p className="hint">Thông số gốc lấy từ CVN-01 trong mục Chiến hạm người chơi.</p>}
+        {!baseKey && <p className="hint">Thông số gốc lấy từ CVN-01 trong mục Chiến hạm người chơi.</p>}
         <div className="field-grid">
           {hullFields.map(([key, label, min, max]) => {
             const rule = profile[key];
@@ -98,7 +125,8 @@ export function WarshipBalanceEditor({ balance, colossus, published, publishedCo
           })}
         </div>
       </fieldset>
-      <SurvivalConvoyFields disabled={disabled} value={profile} onChange={settings => update({ ...profile, ...settings })} />
+      <SurvivalConvoyFields disabled={disabled} value={profile} defaultCenter={patrolCenters[ship]}
+        onChange={settings => update({ ...profile, ...settings })} />
       <button type="button" className="btn" disabled={disabled} onClick={() => onChange({
         ...balance, colossusSurvival: { ...balance.colossusSurvival, reward: 120 },
         titanFreighterSurvival: { ...balance.titanFreighterSurvival, reward: 180 },

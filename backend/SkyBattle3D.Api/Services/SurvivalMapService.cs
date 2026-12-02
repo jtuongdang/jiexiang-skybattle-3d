@@ -18,7 +18,7 @@ public sealed class SurvivalMapService(IConfiguration configuration)
     }
 
     public async Task<(SurvivalMapOrder? Order, string? Error)> ApplyAsync(
-        string? revision, SurvivalMapRequest? request, CancellationToken ct)
+        string? revision, SurvivalMapRequest? request, CancellationToken ct, SurvivalMapFleetRequest? fleet = null)
     {
         await _writes.WaitAsync(ct);
         try
@@ -27,10 +27,15 @@ public sealed class SurvivalMapService(IConfiguration configuration)
             if (status == null || string.IsNullOrWhiteSpace(_settingsPath))
                 return (null, "Worker Survival chưa gửi trạng thái bản đồ.");
             if (revision != current?.Revision)
-                return (null, "Sự kiện đã thay đổi. Tải lại trạng thái rồi thử lại.");
+                return (null, "Bản đồ đã thay đổi. Tải lại trạng thái rồi thử lại.");
             if (current != null && status.AppliedRevision != current.Revision)
                 return (null, "Worker đang áp dụng lệnh trước.");
-            if (request != null && current?.Event is { } active && active.EndsAtUtc > DateTimeOffset.UtcNow)
+            if ((fleet != null || request?.Convoy == SurvivalConvoyKind.HemoEc01) &&
+                status.LayoutVersion < SurvivalMapLayout.CurrentVersion)
+                return (null, "Worker hiện tại chưa hỗ trợ quản lý đội tàu.");
+            if (fleet != null && status.Convoys?.Any(convoy => convoy.Kind == fleet.Kind) != true)
+                return (null, "Worker chưa nhận loại tàu đã chọn.");
+            if (request != null && status.Event is { } active && active.EndsAtUtc > DateTimeOffset.UtcNow)
                 return (null, "Kết thúc sự kiện đang chạy trước khi mở sự kiện mới.");
             if (request != null && status.Convoys is { } convoys &&
                 !convoys.Any(convoy => convoy.Kind == request.Convoy && convoy.Enabled))
@@ -41,7 +46,7 @@ public sealed class SurvivalMapService(IConfiguration configuration)
             int[]? flockIds = null;
             if (request != null && SurvivalMapLayout.FindDispatchZone(new(request.X, request.Z))?.Id != "lighthouse")
             {
-                if (status.LayoutVersion < SurvivalMapLayout.CurrentVersion)
+                if (status.LayoutVersion < SurvivalMapLayout.ExpandedVersion)
                     return (null, "Worker hiện tại chưa hỗ trợ tuyến ngoài khơi.");
                 var ship = status.Convoys?.FirstOrDefault(convoy => convoy.Kind == request.Convoy);
                 if (ship?.Position is not { } position || ship.Speed <= 0)
@@ -66,7 +71,19 @@ public sealed class SurvivalMapService(IConfiguration configuration)
 
             SurvivalMapEvent? raid = request == null ? null : new(Guid.NewGuid(), new(request.X, request.Z),
                 request.ScoutFlocks, DateTimeOffset.UtcNow.AddMinutes(request.DurationMinutes), request.Convoy, flockIds);
-            var order = new SurvivalMapOrder(Guid.NewGuid().ToString("N"), raid);
+            string nextRevision = Guid.NewGuid().ToString("N");
+            var settings = current?.Fleet;
+            if (fleet != null)
+            {
+                var activeEvent = status.Event;
+                if (activeEvent != null && activeEvent.EndsAtUtc > DateTimeOffset.UtcNow &&
+                    (fleet.Enabled != false || activeEvent.Convoy != fleet.Kind))
+                    raid = activeEvent;
+                var updated = (settings ?? []).Where(setting => setting.Kind != fleet.Kind).ToList();
+                if (fleet.Enabled is { } enabled) updated.Add(new(fleet.Kind, enabled, nextRevision));
+                settings = updated.ToArray();
+            }
+            var order = new SurvivalMapOrder(nextRevision, raid, settings);
             string path = ResolveFile(SurvivalMapLayout.OrderName)!;
             string temporary = path + "." + order.Revision + ".tmp";
             try

@@ -1,7 +1,9 @@
+using System.Linq;
+
 namespace SkyBattle3D.Network;
 
 public enum SurvivalDroneKind : byte { ScoutX1, A, B, C }
-public enum SurvivalConvoyKind : byte { Colossus, TitanFreighter }
+public enum SurvivalConvoyKind : byte { Colossus, TitanFreighter, HemoEc01 }
 public enum SurvivalEscortModel : byte { DeckFighter, ScoutX1, DroneA, DroneB, DroneC, RavagerMidnight }
 
 public sealed record SurvivalDroneTuning
@@ -55,6 +57,9 @@ public sealed record SurvivalEscortTuning
 
 public sealed record SurvivalConvoyTuning
 {
+    public string? Name { get; init; }
+    public string? Description { get; init; }
+    public SurvivalMapPoint? PatrolCenter { get; init; }
     public bool Enabled { get; init; } = true;
     public int Health { get; init; } = 1600;
     public int Shield { get; init; }
@@ -65,7 +70,20 @@ public sealed record SurvivalConvoyTuning
     public int PatrolRadius { get; init; } = 2400;
     public SurvivalEscortTuning Escort { get; init; } = new();
 
-    internal bool IsValid() => Health is >= 300 and <= 10000 && Shield is >= 0 and <= 5000 &&
+    public static string DefaultName(SurvivalConvoyKind kind) => kind switch
+    {
+        SurvivalConvoyKind.TitanFreighter => "CT789 Titan Freighter",
+        SurvivalConvoyKind.HemoEc01 => "HEMO EC-01",
+        _ => "Colossus"
+    };
+
+    internal string DisplayName(SurvivalConvoyKind kind) => Name?.Trim() ?? DefaultName(kind);
+
+    internal bool IsValid() => (Name == null || Name.Length <= 40 && Name.Trim().Length > 0 && !Name.Any(char.IsControl)) &&
+        (Description == null || Description.Length <= 300) &&
+        (PatrolCenter is not { } center || SurvivalMapLayout.Distance(center, SurvivalMapLayout.PlayCenter) +
+            PatrolRadius <= SurvivalMapLayout.SectorRadius) &&
+        Health is >= 300 and <= 10000 && Shield is >= 0 and <= 5000 &&
         Speed is >= 25 and <= 130 && Reward is >= 20 and <= 2000 && InitialDelaySeconds is >= 5 and <= 180 &&
         RespawnSeconds is >= 25 and <= 600 && PatrolRadius is >= 1000 and <= 3600 && Escort is { } escort && escort.IsValid();
 }

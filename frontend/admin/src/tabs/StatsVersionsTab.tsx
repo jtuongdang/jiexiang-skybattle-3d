@@ -5,6 +5,7 @@ import { titanclawCode, titanclawPresets } from '../titanclawPresets';
 import { attachDialogLightDismissFallback } from '../a11yForms';
 import { useAdminRefresh } from '../commandData';
 import { WarshipBalanceEditor, fromLegacy, type LegacyConvoys, type WarshipBalance } from './WarshipBalanceEditor';
+import type { PatrolPoint } from './SurvivalNpcSettings';
 
 const laserFields = [
   { key: 'chargeSeconds', label: 'Thời gian nạp (giây)', min: 0.01, max: 5, step: 0.01 },
@@ -42,7 +43,8 @@ export function StatsVersionsTab({ active = true, vehicle }: { active?: boolean;
   const [catalog, setCatalog] = useState<AircraftCatalogRow[]>([]);
   const [versions, setVersions] = useState<StatsVersionFull[]>([]);
   const [workingItems, setWorkingItems] = useState<AircraftSimulationStats[]>([]);
-  const [legacy, setLegacy] = useState<LegacyConvoys | null>(null);
+  const [survivalConfig, setSurvivalConfig] = useState<{ tuning: LegacyConvoys; patrolCenters: PatrolPoint[] } | null>(null);
+  const legacy = survivalConfig?.tuning;
   const [workingWarships, setWorkingWarships] = useState<WarshipBalance | null>(null);
   const [useLegacyWarships, setUseLegacyWarships] = useState(false);
   const [preferredAircraftCode, setPreferredAircraftCode] = useState<string>('falcon_x');
@@ -82,8 +84,8 @@ export function StatsVersionsTab({ active = true, vehicle }: { active?: boolean;
 
   useEffect(() => {
     if (!active || vehicle === 'aircraft' || legacy) return;
-    apiFetch<{ tuning: LegacyConvoys }>('/api/admin/survival/config')
-      .then(result => setLegacy(result.tuning))
+    apiFetch<{ tuning: LegacyConvoys; patrolCenters: PatrolPoint[] }>('/api/admin/survival/config')
+      .then(setSurvivalConfig)
       .catch(err => setBanner({ ok: false, text: (err as Error).message }));
   }, [active, vehicle, legacy]);
 
@@ -399,11 +401,12 @@ export function StatsVersionsTab({ active = true, vehicle }: { active?: boolean;
       )}
 
       {vehicle === 'convoys' && <section className="card" aria-labelledby="warship-convoy-editor">
-        <h2 id="warship-convoy-editor">Thông số tàu hàng và hộ tống Survival</h2>
-        <p className="hint">Công bố dùng chung với chiến hạm người chơi. Tàu đang hoạt động giữ nguyên thông số của lần xuất hiện đó.</p>
-        {balance && workingHull && publishedHull
+        <h2 id="warship-convoy-editor">Tàu mẹ và hộ tống Survival</h2>
+        <p className="hint">Thông số áp dụng từ lần xuất hiện tiếp theo. Vào Bản đồ Survival để thêm hoặc thu hồi tàu ngay.</p>
+        {balance && legacyBalance && survivalConfig && workingHull && publishedHull
           ? <form onSubmit={handleSaveDraft}>
-              <WarshipBalanceEditor balance={balance} colossus={workingHull} published={publishedWarships} publishedColossus={publishedHull}
+              <WarshipBalanceEditor balance={balance} defaults={legacyBalance} patrolCenters={survivalConfig.patrolCenters}
+                colossus={workingHull} published={publishedWarships} publishedColossus={publishedHull}
                 disabled={busy} onChange={value => {
                   formEdited.current = true;
                   setWorkingWarships(value);

@@ -146,6 +146,8 @@ for provider in sqlserver sqlite; do
         fail "Missing desktop approval migration for $provider."
     test -s "$api/Migrations/008_WarshipBalance.$provider.sql" ||
         fail "Missing warship balance migration for $provider."
+    test -s "$api/Migrations/009_DiamondsAndPromotions.$provider.sql" ||
+        fail "Missing diamonds and promotions migration for $provider."
 done
 
 forbidden=$(find "$mac" "$windows" "$game" "$survival" "$api" -type f \( \

@@ -17,6 +17,7 @@ public partial class DedicatedServerNode : Node
     [Export] public float MetricsLogIntervalSeconds { get; set; } = 0.0f;
 
     private GameServerHost? _host;
+    internal string? PublicRoomId { get; set; }
 
     public int LockedConfigVersion => _host?.LockedConfigVersion ?? 1;
 
