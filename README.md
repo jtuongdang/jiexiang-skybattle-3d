@@ -10,7 +10,7 @@ SkyBattle 3D is an arcade aerial combat game with online builds for macOS, Windo
 
 ## Download
 
-**1.1.0-rc.14 desktop playtest** · [macOS ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.14/SkyBattle3D-1.1.0-rc.14-macOS.zip) · [Windows x64 ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.14/SkyBattle3D-1.1.0-rc.14-windows-x64.zip) · [Release notes and checksums](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/tag/v1.1.0-rc.14)
+**1.1.0-rc.15 desktop playtest** · [macOS ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.15/SkyBattle3D-1.1.0-rc.15-macOS.zip) · [Windows x64 ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.15/SkyBattle3D-1.1.0-rc.15-windows-x64.zip) · [Release notes and checksums](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/tag/v1.1.0-rc.15)
 
 Extract the ZIP, then open **SkyBattle 3D.app** on macOS or **SkyBattle3D.exe** on Windows.
 
@@ -22,7 +22,7 @@ On desktop, sign in with Google and choose an online mode directly from the main
 
 *SkyBattle Nexus Online-first lobby with VELYX Apex Chrome on the orbital pad, direct online mode cards, and expandable Offline drawer.*
 
-### Nexus UI Showcase (1.1.0-rc.14)
+### Nexus UI Showcase (1.1.0-rc.15)
 
 | **Offline Modes Drawer** | **Free Flight Map Showcase** |
 | :---: | :---: |
@@ -50,20 +50,6 @@ On desktop, sign in with Google and choose an online mode directly from the main
 | Q | Use the aircraft’s primary ability |
 | H | Toggle mid-air Hover across all fighter aircraft (offline & online) |
 | Gear button (⚙) / Esc | Open the Controls Guide & Flight Settings modal |
-
-## Open World Survival
-
-On desktop, choose **Open World Survival** from the server list. Pilots collect energy to level up during the session and keep their selected aircraft appearance. Scout Drone X1 and Drone A/B/C flights patrol the sector and retaliate when attacked. Colossus and the CT789 Titan Freighter carry energy and launch configurable escorts in response to attacks. Energy dropped in combat can be collected by any pilot.
-
-The Admin **Survival Map** tab shows live patrol locations and approximate pilot density across the 34 km sector, including Lighthouse Reach, East Channel and Outer Isles. Operators can preview a convoy destination, move up to two scout flights with Colossus and set the event to last 1–15 minutes. The HUD and minimap show an active hotspot, and the patrols return to their regular routes after the event.
-
-The Admin aircraft console groups aircraft, drones, warships and AI pilots. Five default AI pilot layers provide 20 bots at levels 1–5 while human pilots are connected; bots are removed when the sector is empty. Operators can tune layers, levels, skins, skills and combat parameters, apply changes live and recall layers. A worker caps active AI pilots at 32. These bots use programmed combat decisions; expert human performance has not been established.
-
-RC.13 uses Survival protocol v7. Install the matching desktop client to join the updated Survival worker. Other online modes retain their existing protocols.
-
-![Survival Map showing Colossus and two scout flights moving toward an eastward hotspot](.github/readme/survival-map-hotspot.webp)
-
-*Local test with two connected pilots during a convoy event.*
 
 ## Carrier Battle 4v4
 
