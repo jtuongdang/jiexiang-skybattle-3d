@@ -103,7 +103,7 @@ rsync -rlt --safe-links "${exclude[@]}" "$project_dir/frontend/admin" "$work/web
 rsync -rlt --safe-links --include='/Migrations/*.sqlite.sql' "${exclude[@]}" --exclude='/wwwroot/admin/' \
     "$project_dir/backend/SkyBattle3D.Api/" "$work/web/backend/SkyBattle3D.Api/"
 
-if grep -rlE \
+if grep -rlE -- \
     '-----BEGIN [A-Z ]*PRIVATE KEY-----|GOCSPX-[a-zA-Z0-9_-]{15,}|AIza[a-zA-Z0-9_-]{35}|gh[pours]_[a-zA-Z0-9]{30,}|github_pat_[a-zA-Z0-9_]{30,}' \
     "$source_dir" "$work/web"; then
     fail 'Possible credential in build inputs. Review the file paths above.'
