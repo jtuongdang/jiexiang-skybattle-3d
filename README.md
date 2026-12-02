@@ -67,19 +67,29 @@ Admin’s **Rocket Management** supports GLB uploads, model preview, scale, orie
 
 ## Gameplay screenshots
 
-Three aircraft firing their lasers over Archipelago Frontier in offline Training.
+### Azure Coast Open World (128 × 128 km) & Live HUD v1.1.0-rc.18
 
-**TITANCLAW-X Ω** at sunset over the volcanic islands.
+**RAVAGER Midnight** soaring above Lighthouse Island on the 128 × 128 km Azure Coast map with the redesigned tactical HUD (Minimap, live XP/Level meter above Shield/HP, `[ALT]` cursor toggle, and Rank chip).
 
-![TITANCLAW-X Ω fires a laser over Archipelago Frontier at sunset](.github/readme/titanclaw-x-omega.webp)
+![RAVAGER Midnight flying over Lighthouse Island on Azure Coast 128x128 km](.github/readme/azure-coast-ravager.webp)
 
-**VELYX Apex Chrome** on a daylight training run.
+**TITANCLAW-X Ω** over Azure Coast with `[ALT]` Free-Cursor Mode active and the Top-10 XP leaderboard expanded downward.
 
-![VELYX Apex Chrome fires a laser at a training target over the archipelago](.github/readme/velyx-apex-chrome.webp)
+![TITANCLAW-X Ω on Azure Coast with expanded Top-10 XP leaderboard and ALT cursor toggle](.github/readme/azure-coast-titanclaw-top10.webp)
 
-**Pink Phantom** with its magenta engine trails.
+### Archipelago Frontier
 
-![Pink Phantom fires a laser while flying above the island chain](.github/readme/pink-phantom.webp)
+**TITANCLAW-X Ω** locking onto Crimson-01 above the volcanic islands.
+
+![TITANCLAW-X Ω locking onto Crimson-01 over Archipelago Frontier](.github/readme/titanclaw-x-omega.webp)
+
+**VELYX Apex Chrome** banking over the turquoise island chain in daylight.
+
+![VELYX Apex Chrome flying over Archipelago Frontier in daylight](.github/readme/velyx-apex-chrome.webp)
+
+**Pink Phantom** with its glowing magenta wingtip trails locked on target.
+
+![Pink Phantom locking onto target above the island chain](.github/readme/pink-phantom.webp)
 
 ## Run from source
 
