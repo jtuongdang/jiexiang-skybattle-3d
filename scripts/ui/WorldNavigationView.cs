@@ -269,7 +269,12 @@ internal sealed partial class WorldNavigationView : Control
                 foreach (var zone in SurvivalMapLayout.DispatchZones)
                     DrawSurvivalMarker(font, frame, new Vector3(zone.Center.X, 0, zone.Center.Z), Cyan, zone.Name);
             foreach (var ship in survival.Ships)
-                DrawSurvivalMarker(font, frame, ship.Position, new Color("ffb45f"), SurvivalNpcModels.ConvoyName(ship.Kind));
+                DrawSurvivalMarker(font, frame, ship.Position, new Color("ffb45f"), ship.Name);
+            foreach (var pickup in survival.Pickups)
+            {
+                Vector2 p = WorldToScreen(new(pickup.Position.X, pickup.Position.Z));
+                if (frame.HasPoint(p)) DrawCircle(p, Expanded ? 3.2f : 2.2f, new Color("55f2ff"));
+            }
             foreach (var bounty in survival.Bounties)
                 DrawSurvivalMarker(font, frame, bounty.Sector, new Color("ff767e"), $"Tier {bounty.Tier} bounty");
         }

@@ -4,6 +4,8 @@ import { attachSortableTable } from '../a11yForms';
 import { useAdminRefresh } from '../commandData';
 
 export function HistoryAuditTab({ active = true }: { active?: boolean }) {
+  const [section, setSection] = useState<'leaderboard' | 'matches' | 'audit'>('leaderboard');
+  const [auditFilter, setAuditFilter] = useState('');
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [formula, setFormula] = useState<string>('');
   const [matches, setMatches] = useState<MatchHistoryItem[]>([]);
@@ -32,10 +34,27 @@ export function HistoryAuditTab({ active = true }: { active?: boolean }) {
   const refreshData = () => loadData().catch(() => {});
   useAdminRefresh(refreshData, active);
 
+  const filteredAudits = auditFilter.trim()
+    ? audits.filter(a => `${a.action} ${a.targetType} ${a.targetId} ${a.adminUsername} ${a.reason ?? ''} ${a.resultSummary}`.toLowerCase().includes(auditFilter.trim().toLowerCase()))
+    : audits;
+
   return (
     <div className="panel-inner">
+      <div className="subtab-bar" role="group" aria-label="Chế độ xem Xếp hạng & Audit">
+        <button type="button" className={`btn${section === 'leaderboard' ? ' btn-primary' : ''}`} onClick={() => setSection('leaderboard')}>
+          Xếp hạng Phi công ({leaderboard.length})
+        </button>
+        <button type="button" className={`btn${section === 'matches' ? ' btn-primary' : ''}`} onClick={() => setSection('matches')}>
+          Lịch sử Trận đấu ({matches.length})
+        </button>
+        <button type="button" className={`btn${section === 'audit' ? ' btn-primary' : ''}`} onClick={() => setSection('audit')}>
+          Audit Log ({audits.length})
+        </button>
+        <button type="button" className="btn" style={{ marginLeft: 'auto' }} onClick={refreshData}>Làm mới dữ liệu</button>
+      </div>
+
       {/* 1. Sortable Leaderboard */}
-      <section className="card" aria-labelledby="lb-heading">
+      <section className="card" aria-labelledby="lb-heading" hidden={section !== 'leaderboard'}>
         <div className="btn-row" style={{ justifyContent: 'space-between' }}>
           <h2 id="lb-heading" style={{ margin: 0 }}>Bảng Xếp hạng Phi công (Server-Verified)</h2>
           <button type="button" className="btn" onClick={refreshData}>Làm mới dữ liệu</button>
@@ -111,7 +130,7 @@ export function HistoryAuditTab({ active = true }: { active?: boolean }) {
       </section>
 
       {/* 2. Match History */}
-      <section className="card" aria-labelledby="matches-heading">
+      <section className="card" aria-labelledby="matches-heading" hidden={section !== 'matches'}>
         <h2 id="matches-heading">Lịch sử Trận đấu Gần nhất ({matches.length})</h2>
         <div tabIndex={0} role="region" aria-labelledby="matches-caption" className="table-wrapper">
           <table
@@ -164,8 +183,17 @@ export function HistoryAuditTab({ active = true }: { active?: boolean }) {
       </section>
 
       {/* 3. Admin Audit Log */}
-      <section className="card" aria-labelledby="audit-heading">
-        <h2 id="audit-heading">Nhật ký Thao tác Quản trị — Audit Log ({audits.length})</h2>
+      <section className="card" aria-labelledby="audit-heading" hidden={section !== 'audit'}>
+        <div className="btn-row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+          <h2 id="audit-heading" style={{ margin: 0 }}>Nhật ký Thao tác Quản trị — Audit Log ({filteredAudits.length})</h2>
+          <input
+            type="search"
+            placeholder="Lọc theo hành động, đối tượng, lý do…"
+            value={auditFilter}
+            onChange={e => setAuditFilter(e.target.value)}
+            style={{ minWidth: 240 }}
+          />
+        </div>
         <div tabIndex={0} role="region" aria-labelledby="audit-caption" className="table-wrapper">
           <table
             style={{
@@ -188,7 +216,7 @@ export function HistoryAuditTab({ active = true }: { active?: boolean }) {
               </tr>
             </thead>
             <tbody>
-              {audits.map((a) => (
+              {filteredAudits.map((a) => (
                 <tr key={a.auditId}>
                   <th scope="row">{a.action}</th>
                   <td>{a.adminUsername}</td>

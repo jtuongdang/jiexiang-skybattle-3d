@@ -258,8 +258,8 @@ export function App() {
     <div className="app-shell command-shell">
       <header className="top-header">
         <div className="command-brand">
-          <span className="brand-mark"><CommandIcon name="plane" size={21} /></span>
-          <h1 className="brand-title">SKYBATTLE 3D <span>· COMMAND CENTER</span></h1>
+          <span className="brand-mark"><CommandIcon name="plane" size={20} /></span>
+          <h1 className="brand-title">SKYBATTLE 3D <span>· LIVE-OPS COMMAND</span></h1>
         </div>
         <div className="header-tools">
           <div className={`database-connection ${command.connected ? 'connected' : 'disconnected'}`} title="Kết nối được xác nhận qua truy vấn tổng quan CSDL. Độ trễ hiển thị là toàn bộ yêu cầu API, không phải ping SQL.">
@@ -279,10 +279,12 @@ export function App() {
 
       <div
         role="tablist"
+        aria-orientation="vertical"
         {...({ focusgroup: 'tablist nomemory' } as Record<string, string>)}
         aria-label="Phân hệ quản trị SkyBattle 3D"
         className="admin-tablist"
       >
+        <div className="sidebar-section-label">LIVE-OPS MODULES</div>
         {TABS.map((t, idx) => {
           const selected = activeTab === t.key;
           return (

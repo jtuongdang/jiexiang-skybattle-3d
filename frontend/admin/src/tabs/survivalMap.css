@@ -1,9 +1,9 @@
-.survival-map { margin: 0; padding: clamp(16px, 2.2vw, 30px); }
-.survival-map-header { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+.survival-map { margin: 0; padding: clamp(16px, 2.2vw, 24px); }
+.survival-map-header { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; }
 .survival-map h2, .survival-map h3, .survival-map p { margin: 0; }
 .survival-map-header p, .survival-map-controls p { margin-top: 6px; }
-.survival-map-state { display: inline-block; padding: 7px 12px; border-radius: 6px; background: #f8efe2; color: #855719; font-size: .85rem; }
-.survival-map-state.map-live { background: #def6ed; color: #087052; }
+.survival-map-state { display: inline-block; padding: 6px 12px; border-radius: 6px; background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.35); color: #fbbf24; font-size: .85rem; font-weight: 650; }
+.survival-map-state.map-live { background: rgba(16, 185, 129, 0.14); border-color: rgba(52, 211, 153, 0.35); color: #34d399; }
 .survival-map-layout { display: grid; grid-template-columns: minmax(0, 1.73fr) minmax(265px, .9fr); gap: clamp(16px, 2.4vw, 28px); align-items: start; }
 .survival-map-figure { margin: 0; padding: 12px; border-radius: 12px; background: #0b2533; border: 1px solid #284452; }
 .survival-map-board { display: block; width: 100%; max-height: min(66vw, 690px); color: #d9f9ff; background: #092d43; border-radius: 8px; cursor: crosshair; }
@@ -22,7 +22,7 @@
 .survival-route { stroke: #ffc27a; stroke-width: 1.8; stroke-dasharray: 6 5; }
 .survival-map-figure figcaption { display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 10px 4px 0; color: #e1f0f5; font-size: 12px; }
 .survival-map-controls { display: grid; gap: 16px; }
-.survival-map-overview, .survival-map-plan { border: 1px solid #a9bdcd65; border-radius: 10px; padding: 15px; }
+.survival-map-overview, .survival-map-plan { border: 1px solid var(--border); background: var(--surface-input); border-radius: 10px; padding: 15px; }
 .survival-map-overview { display: grid; grid-template-columns: 88px 1fr; gap: 13px; }
 .survival-map-overview svg { width: 88px; border-radius: 5px; background: #0b2533; }
 .survival-map-overview strong { display: block; margin-top: 8px; font-size: .9rem; }
@@ -31,6 +31,8 @@
 .survival-map-plan input, .survival-map-plan select { width: 100%; }
 .survival-map-directions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
 .survival-map-directions .btn { min-width: 0; padding-inline: 6px; justify-content: center; }
+.survival-fleet-ship { border-top: 1px solid var(--line); padding-top: 10px; overflow-wrap: anywhere; }
+.survival-fleet-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .survival-map-coords, .survival-map-note { font-size: .87rem; }
 .survival-map-coords { font-variant-numeric: tabular-nums; }
 @media (max-width: 850px) {
