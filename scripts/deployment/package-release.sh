@@ -86,6 +86,7 @@ cp -- "$project_dir/scripts/network/SurvivalTuning.cs" "$work/web/scripts/networ
 cp -- "$project_dir/scripts/network/SurvivalNpcTuning.cs" "$work/web/scripts/network/"
 cp -- "$project_dir/scripts/network/WarshipBalance.cs" "$work/web/scripts/network/"
 cp -- "$project_dir/scripts/network/SurvivalBotPlan.cs" "$work/web/scripts/network/"
+cp -- "$project_dir/scripts/network/SurvivalEnergyPlan.cs" "$work/web/scripts/network/"
 cp -- "$project_dir/scripts/network/SurvivalMapState.cs" "$work/web/scripts/network/"
 rsync -rlt --safe-links "${exclude[@]}" "$project_dir/frontend/admin" "$work/web/frontend/"
 # Keep shipped SQLite migration scripts even though local SQLite database files are excluded.
