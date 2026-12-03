@@ -26,8 +26,8 @@ godot=${GODOT_BIN:-godot}
 command -v "$godot" >/dev/null || fail 'Set GODOT_BIN to the Godot 4.7.2 .NET executable.'
 [[ $(uname -s) == Darwin ]] || fail 'Run on macOS to package the .app bundle.'
 [[ $("$godot" --version) == 4.7.2.stable.mono* ]] || fail 'Godot 4.7.2 .NET and matching export templates are required.'
-for tool in dotnet npm rsync ditto zip tar shasum grep python3; do
-    command -v "$tool" >/dev/null || fail "Missing tool: $tool"
+for tool in dotnet npm rsync ditto zip tar shasum grep python3 makensis; do
+    command -v "$tool" >/dev/null || fail "Missing tool: $tool (on macOS install NSIS with: brew install makensis)"
 done
 
 public_api_url=${SKYBATTLE_PUBLIC_API_URL:-}
@@ -126,6 +126,11 @@ test -s "$mac/Contents/Resources/data_SkyBattle3D_macos_x86_64/SkyBattle3D.dll"
 test -s "$windows/SkyBattle3D.exe"
 test -s "$windows/SkyBattle3D.pck"
 test -s "$windows/data_SkyBattle3D_windows_x86_64/SkyBattle3D.dll"
+# Godot on macOS skips embedding .ico into Windows .exe without Wine+rcedit; patch PE resources natively.
+python3 "$script_dir/embed-windows-icon.py" "$windows/SkyBattle3D.exe" "$project_dir/assets/icons/app_icon.ico"
+if [[ -f "$windows/SkyBattle3D.console.exe" ]]; then
+    python3 "$script_dir/embed-windows-icon.py" "$windows/SkyBattle3D.console.exe" "$project_dir/assets/icons/app_icon.ico"
+fi
 test -x "$game/SkyBattle3DServer.x86_64"
 test -s "$game/SkyBattle3DServer.pck"
 test -s "$game/data_SkyBattle3D_linuxbsd_x86_64/SkyBattle3D.dll"
@@ -191,12 +196,19 @@ forbidden=$(find "$mac" "$windows" "$game" "$survival" "$api" -type f \( \
 
 ditto -c -k --keepParent "$mac" "$output/$client_folder/SkyBattle3D-$version-macOS.zip"
 (cd -- "$work/windows" && zip -q -r "$output/$client_folder/SkyBattle3D-$version-windows-x64.zip" SkyBattle3D)
+LC_CTYPE=UTF-8 makensis -V2 \
+    -DAPP_VERSION="$version" \
+    -DSOURCE_DIR="$windows" \
+    -DICON_FILE="$project_dir/assets/icons/app_icon.ico" \
+    -DOUT_FILE="$output/$client_folder/SkyBattle3D-$version-windows-x64-Setup.exe" \
+    "$script_dir/windows-installer.nsi"
+test -s "$output/$client_folder/SkyBattle3D-$version-windows-x64-Setup.exe"
 dotnet run --project "$source_dir/backend/SkyBattle3D.Updater" -c Release -- manifest "$version" \
     "$output/$client_folder" "$signing_key" "$output/$client_folder/SkyBattle3D-$version.update.json" "${SKYBATTLE_RELEASE_TAG:-v$version}"
 COPYFILE_DISABLE=1 tar -czf "$output/internal/SkyBattle3D-$version-api-linux-x64.tar.gz" -C "$api" .
 COPYFILE_DISABLE=1 tar -czf "$output/internal/SkyBattle3D-$version-server-linux-x64.tar.gz" -C "$game" .
 COPYFILE_DISABLE=1 tar -czf "$output/internal/SkyBattle3D-$version-survival-linux-x64.tar.gz" -C "$survival" .
-(cd -- "$output/$client_folder" && shasum -a 256 ./*.zip > SHA256SUMS)
+(cd -- "$output/$client_folder" && shasum -a 256 ./*.zip ./*-Setup.exe > SHA256SUMS)
 (cd -- "$output/internal" && shasum -a 256 ./*.tar.gz > SHA256SUMS)
 
 # A completed release directory is nonempty, so rename cannot replace it.

@@ -78,9 +78,10 @@ try
             bool waited=false;
             foreach(string file in Directory.EnumerateFiles(instances))
             {
-                if(!int.TryParse(Path.GetFileName(file),out int pid) || new FileInfo(file).Length>100)continue;
+                if(!int.TryParse(Path.GetFileName(file),out int pid))continue;
                 try
                 {
+                    if(new FileInfo(file).Length>100)continue;
                     using var game=Process.GetProcessById(pid);
                     if(!long.TryParse(File.ReadAllText(file),out long start) || game.StartTime.ToUniversalTime().Ticks!=start)
                     {

@@ -37,6 +37,7 @@ public partial class FlightHud
     private static readonly Color RankXpMutedColor = new("B6D8F2");
     private static readonly Color CursorIdleFontColor = new("9EE6FF");
     private static readonly Color CursorActiveFontColor = new("07101C");
+    private static readonly string CursorKeyHint = OS.HasFeature("macos") ? "⌥ OPT" : "ALT";
 
     private bool _cursorModeActive;
     private bool _top10Expanded;
@@ -140,7 +141,7 @@ public partial class FlightHud
         Button cursorBtn = new()
         {
             Name = "BtnToggleCursorMode",
-            TooltipText = "Bấm ALT để hiện chuột bấm giao diện, hoặc bấm lại để quay về điều khiển máy bay",
+            TooltipText = $"Bấm phím {CursorKeyHint} để hiện chuột bấm giao diện, hoặc bấm lại để quay về điều khiển máy bay",
             FocusMode = Control.FocusModeEnum.None,
             MouseFilter = Control.MouseFilterEnum.Stop
         };
@@ -332,8 +333,8 @@ public partial class FlightHud
         if (_cursorModeButton == null) return;
         EnsureCursorButtonStyles();
 
-        _cursorModeButton.Text = active ? "▶ QUAY LẠI BAY [ALT]" : "[ALT] Chuột";
-        _cursorModeButton.OffsetLeft = active ? -474 : -404;
+        _cursorModeButton.Text = active ? $"▶ QUAY LẠI BAY [{CursorKeyHint}]" : $"[{CursorKeyHint}] Chuột";
+        _cursorModeButton.OffsetLeft = active ? -486 : -414;
         _cursorModeButton.OffsetRight = -284;
         _cursorModeButton.AddThemeStyleboxOverride("normal", active ? _cursorActiveNormal! : _cursorIdleNormal!);
         _cursorModeButton.AddThemeStyleboxOverride("hover", active ? _cursorActiveHover! : _cursorIdleHover!);
@@ -568,7 +569,7 @@ public partial class FlightHud
             }
             else
             {
-                _rankGapHintLabel.Text = "Bấm ra ngoài để thu gọn · [ALT] Quay lại bay";
+                _rankGapHintLabel.Text = $"Bấm ra ngoài để thu gọn · [{CursorKeyHint}] Quay lại bay";
             }
         }
     }
