@@ -286,12 +286,18 @@ def embed_icon(exe_path: Path, ico_path: Path) -> None:
         rsrc_file_off = rva_to_offset(rsrc_rva, sections)
         tree = parse_rsrc_tree(bytes(pe), rsrc_file_off, rsrc_rva, sections)
 
-    # Preserve existing group icon ID/name if present (Godot uses "GODOT_ICON" or ID 1)
-    existing_group_keys = list(tree.get(RT_GROUP_ICON, {}).keys())
-    group_key = existing_group_keys[0] if existing_group_keys else 1
+    # Preserve existing group icon ID/name if valid; fall back to "GODOT_ICON"
+    # (Godot 4.7's built-in resource writer can leave an empty string "" key which Windows Explorer ignores).
+    existing_group_keys = [
+        k for k in tree.get(RT_GROUP_ICON, {}).keys()
+        if (isinstance(k, int) and k > 0) or (isinstance(k, str) and len(k) > 0)
+    ]
+    group_key = existing_group_keys[0] if existing_group_keys else "GODOT_ICON"
     existing_lang = LANG_NEUTRAL
-    if existing_group_keys:
-        langs = list(tree[RT_GROUP_ICON][group_key].keys())
+    raw_groups = tree.get(RT_GROUP_ICON, {})
+    if raw_groups:
+        first_group = next(iter(raw_groups.values()))
+        langs = list(first_group.keys())
         if langs:
             existing_lang = langs[0]
 
