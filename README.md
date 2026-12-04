@@ -183,13 +183,35 @@ In **Tài khoản & Kho**, the account list shows email, last activity and deskt
 
 ## Technology and architecture
 
-### UML deployment diagram
+### Deployment diagram
 
-![SkyBattle UML deployment diagram showing Desktop and iPhone Online connecting to the Azure Account API and the same dedicated game server](.github/readme/skybattle-architecture.png)
+```mermaid
+flowchart TB
+    desktop["Godot .NET client<br/>Windows / macOS"]
+    iphone["iPhone client<br/>Online playtest"]
+    browser["Admin browser"]
+    releases["GitHub Releases<br/>Desktop packages<br/>Signed update manifest"]
 
-### UML sequence diagram
+    subgraph vm["Azure East Asia · Ubuntu VM"]
+        proxy["Caddy<br/>HTTPS 443"]
+        api["ASP.NET Core API<br/>127.0.0.1:5180<br/>Serves React Admin"]
+        sessions["Godot .NET servers<br/>Domination · 7777<br/>Endless · 7780<br/>Elimination · 7781<br/>Carrier · 7782"]
+        survival["Survival · Godot .NET<br/>Azure Coast<br/>178 × 178 km<br/>UDP 7783"]
+    end
+    sql[("Azure SQL")]
 
-![SkyBattle UML sequence diagram showing Google sign-in on desktop, email sign-in on iPhone, and the shared join ticket and match flow](.github/readme/skybattle-online-join.png)
+    desktop -->|HTTPS| releases
+    desktop -->|HTTPS game API| proxy
+    iphone -->|HTTPS game API| proxy
+    browser -->|HTTPS /admin| proxy
+    proxy -->|HTTP loopback| api
+    desktop -->|ENet / UDP| sessions
+    iphone -->|ENet / UDP| sessions
+    desktop -->|ENet / DTLS| survival
+    sessions -->|Server API| api
+    survival -->|Server API| api
+    api -->|Persistent game data| sql
+```
 
 ```text
 .
@@ -201,7 +223,7 @@ In **Tài khoản & Kho**, the account list shows email, last activity and deskt
 └── frontend/admin/             Web console for aircraft and versioned tuning
 ```
 
-The [system overview](SkyBattle-3D-Kien-truc-he-thong.docx) includes two diagrams covering the components and the path from local play to online matches.
+See [Deployment](DEPLOYMENT.md) for service configuration and [System overview](SkyBattle-3D-Kien-truc-he-thong.docx) for background on the project.
 
 ## Laser tuning
 
