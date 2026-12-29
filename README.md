@@ -396,10 +396,10 @@ jiexiang-skybattle-3d/
 
 ### Giấy phép
 
-[PolyForm Noncommercial 1.0.0](LICENSE) © 2026 J Tuong
+[PolyForm Noncommercial 1.0.0](LICENSE) © 2026 J Tuong. Thành phần bên thứ ba giữ giấy phép riêng, liệt kê trong [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 
 </details>
 
 ## License
 
-[PolyForm Noncommercial 1.0.0](LICENSE) © 2026 J Tuong
+[PolyForm Noncommercial 1.0.0](LICENSE) © 2026 J Tuong. Third-party components keep their own licenses, listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
