@@ -1,110 +1,169 @@
-<p align="center">
-  <img src=".github/readme/djx-logo.webp" width="480" alt="DJX logo with the name 邓杰祥 (Dèng Jié Xiáng)">
-</p>
+English | [Tiếng Việt](#tiếng-việt)
+
+[Releases](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases) · [iPhone builds](#iphone-builds) · [Operations](#operations)
 
 # SkyBattle 3D
 
-Created by **J TUONG** · JIEXIANGTECH (杰祥科技)
+> **Aerial combat where the server decides who got hit.** Fly 15 aircraft in solo modes or online battles, on macOS, Windows and iPhone.
 
-SkyBattle 3D is an arcade aerial combat game with online builds for macOS, Windows and iPhone. Fly 15 aircraft over Archipelago Frontier, explore Azure Coast in desktop Free Flight, or join online battles run by a dedicated server.
+[![License: PolyForm Noncommercial](https://img.shields.io/badge/License-PolyForm%20NC%201.0.0-yellow.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/jtuongdang/jiexiang-skybattle-3d?include_prereleases)](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases)
+![Godot 4.7 .NET](https://img.shields.io/badge/Godot-4.7%20.NET-478cbf)
+![C#](https://img.shields.io/badge/C%23-.NET%208-512bd4)
+![Aircraft: 15](https://img.shields.io/badge/Aircraft-15-orange)
+![Online modes: 5](https://img.shields.io/badge/Online%20modes-5-green)
 
-## Download
+![VELYX Apex Chrome over Archipelago Frontier](.github/readme/velyx-apex-chrome.webp)
 
-**1.1.0-rc.21 desktop playtest** · [Windows x64 Installer (.exe)](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.21/SkyBattle3D-1.1.0-rc.21-windows-x64-Setup.exe) · [macOS ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.21/SkyBattle3D-1.1.0-rc.21-macOS.zip) · [Windows x64 Portable ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.21/SkyBattle3D-1.1.0-rc.21-windows-x64.zip) · [Release notes and checksums](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/tag/v1.1.0-rc.21)
+---
 
-RC21 adds the 178 × 178 km Azure Coast Survival map, Nexus energy stations, convoy routes, and Vietnamese, English, and Simplified Chinese interface options. Survival uses DTLS, with a longer connection timeout for its encrypted handshake.
+## Overview
 
-- **Windows:** Run **`SkyBattle3D-1.1.0-rc.21-windows-x64-Setup.exe`** to install and launch directly from your Desktop or Start Menu *(or extract the Portable ZIP and open `SkyBattle3D.exe`)*.
-- **macOS:** Extract the ZIP, drag **`SkyBattle 3D.app`** into Applications, and open it.
+SkyBattle 3D is an arcade flight combat game built with Godot and C#. You can train against bots offline, or join online matches run by a dedicated server.
 
-Starting with rc.4, the sign-in screen and lobby show a notice when a newer download is available for your platform.
+In online matches, the server calculates beam hits and damage and sends the result to every client. Each match also keeps the weapon settings it started with, so a balance change never lands in the middle of a fight.
 
-On desktop, sign in with Google and choose an online mode directly from the main Nexus lobby (or open **Chế độ Offline** for solo bot matches, Training, and Free Flight). The Azure playtest server must be running for online sessions. If the desktop client shows your device as pending, ask an administrator to approve it. iPhone Online uses email sign-in and is available as a development install from source. The ZIP downloads above are for desktop.
+```
+Pilot holds fire
+  → Client sends input over ENet
+  → Dedicated server charges the laser, checks the hit, applies damage
+  → Every client receives the same beam and impact state
+```
 
-![SkyBattle Nexus Online-First Lobby showing VELYX Apex Chrome and the 5 online battle modes](.github/readme/nexus-lobby.webp)
+---
 
-*SkyBattle Nexus Online-first lobby with VELYX Apex Chrome on the orbital pad, direct online mode cards, and expandable Offline drawer.*
+## Showcase
 
-### Nexus UI Showcase (1.1.0-rc.15)
-
-| **Offline Modes Drawer** | **Free Flight Map Showcase** |
+| Nexus lobby | Hangar |
 | :---: | :---: |
-| ![Offline Modes Drawer](.github/readme/nexus-offline-drawer.webp) | ![Free Flight Map Showcase](.github/readme/nexus-map-select.webp) |
-| **3D Cyber Hangar & Fleet Roster** | **Aircraft Shop Showroom** |
-| ![3D Cyber Hangar](.github/readme/nexus-hangar.webp) | ![Aircraft Shop Showroom](.github/readme/nexus-shop.webp) |
+| ![Online lobby with five battle modes](.github/readme/nexus-lobby.webp) | ![3D hangar and aircraft roster](.github/readme/nexus-hangar.webp) |
+| **Carrier Battle 4v4** | **Azure Coast** |
+| ![Commanding the Colossus carrier](.github/readme/azure-carrier-captain.png) | ![RAVAGER Midnight over Lighthouse Island](.github/readme/azure-coast-ravager.webp) |
+| **TITANCLAW-X Ω** | **Pink Phantom** |
+| ![TITANCLAW-X Ω locking on to a target](.github/readme/titanclaw-x-omega.webp) | ![Pink Phantom with magenta wingtip trails](.github/readme/pink-phantom.webp) |
 
-## Play
+---
 
-- **Training and Free Flight.** Practice tailing a target, lining up a shot, and locking missiles. Free Flight lets you explore the archipelago at your own pace.
-- **Offline battles.** Capture three zones in Domination 4v4, fight in Team Deathmatch or Free for All, or stay alive through waves in Survival.
-- **Online battles.** Contest objectives in Domination, patrol and claim supply drops in Endless Airspace, or join a private Elimination room by code.
-- **Carrier Battle 4v4.** Each team has one Colossus commander and three pilots. Fighters travel in the mother ship’s side bays and launch with Shift. Destroy the enemy carrier to win. Pilots respawn at their carrier, and a teammate can take over an uncrewed carrier with R.
-- **Aircraft and weapons.** Fly 15 aircraft with different handling and abilities, including Astra S-7, Ravager Midnight, VX-97 Lancer, and Xerathon H-9 Mk II. Supported models have charge-and-hold lasers in Training and online sessions. Five GLB rocket models provide missile bodies, exhaust, and smoke. Preview and select aircraft in the hangar, and manage unlocks through your pilot profile.
-- **Pilot progression.** Use your online profile by signing in with Google on desktop or an email code on iPhone. Domination results contribute to match history and coin rewards.
+## Features
+
+- **Five online modes**: Domination, Endless Airspace, private Elimination rooms, Carrier Battle 4v4 and Survival
+- **Six offline modes**: Training, Free Flight, Domination, Team Deathmatch, Free for All and Survival
+- **Carrier Battle**: one commander flies the Colossus, three pilots launch from its side bays, and the team that destroys the enemy carrier wins
+- **15 aircraft** with their own handling and abilities, plus charge-and-hold lasers and lock-on rockets
+- **Two maps**: Archipelago Frontier, and the much larger Azure Coast for Free Flight and online Survival
+- **Pilot profile** with match history, coins and unlocks, through Google sign-in on desktop or an email code on iPhone
+- **Reconnect on iPhone**: the server holds your slot for 90 seconds after a dropped connection
+- **Admin console** for rooms, accounts and versioned weapon tuning
+- **Three languages**: Vietnamese, English and Simplified Chinese
+
+---
+
+## Installation
+
+Download the current desktop playtest, **1.1.0-rc.21**:
+
+| Platform | File |
+|---|---|
+| Windows x64 | [Installer (.exe)](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.21/SkyBattle3D-1.1.0-rc.21-windows-x64-Setup.exe) or [portable ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.21/SkyBattle3D-1.1.0-rc.21-windows-x64.zip) |
+| macOS | [ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.21/SkyBattle3D-1.1.0-rc.21-macOS.zip), then drag `SkyBattle 3D.app` into Applications |
+| iPhone | Build from source and sign with your own Apple team: [iPhone builds](#iphone-builds) |
+
+Checksums are on the [release page](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/tag/v1.1.0-rc.21).
+
+Online play needs the playtest server to be running. If the game shows your device as pending, an administrator has to approve it first. The offline modes work without either.
+
+---
+
+## Controls
 
 | Control | Action |
 | --- | --- |
 | Mouse | Steer |
-| W / S | Increase or decrease throttle |
+| W / S | Throttle up or down |
 | A / D | Roll |
-| Shift | Boost |
-| Hold left mouse button | Fire the primary weapon or charge an equipped laser |
-| Right mouse button / E | Launch a missile after target lock |
-| Q | Use the aircraft’s primary ability |
-| H | Toggle mid-air Hover across all fighter aircraft (offline & online) |
-| Gear button (⚙) / Esc | Open the Controls Guide & Flight Settings modal |
+| Shift | Boost, or launch from the carrier |
+| Hold left mouse | Fire the main weapon, or charge the laser |
+| Right mouse / E | Launch a rocket after lock-on |
+| Q | Aircraft ability |
+| H | Hover |
+| R | Take over an uncrewed carrier |
+| Esc | Controls guide and flight settings |
 
-## Carrier Battle 4v4
-
-Choose **Chiến hạm 4v4 · Chỉ huy** to command Colossus or **Chiến hạm 4v4 · Phi công** to fly a fighter. Each team has one commander seat and three pilot seats.
-
-The carrier is approximately 733 flight units long and can fly between 65 and 600 metres above sea level. W/S changes forward or reverse thrust, and mouse steering controls heading and altitude. Hold left mouse for laser fire. Right mouse or E launches an anti-ship torpedo after target lock. Fighters remain attached to their bays while the carrier moves and press Shift to launch. Press R as a pilot to take over the team’s carrier when its commander seat is empty.
-
-![Colossus controlled by an authenticated player on the Azure Carrier Battle server](.github/readme/azure-carrier-captain.png)
-
-*Captured during an online connection from macOS to Azure. The commander’s carrier climbed from 90 to 121 metres. A separate pilot connection verified Astra S-7 boarding and launch.*
-
-Admin’s **Rocket Management** supports GLB uploads, model preview, scale, orientation, exhaust colour, glow, and smoke. **Weapon Configuration** assigns the default rocket and allowed models to each aircraft. Published rocket revisions are pinned per match.
-
-## Gameplay screenshots
-
-### Azure Coast Open World (128 × 128 km) & Live HUD v1.1.0-rc.18
-
-**RAVAGER Midnight** soaring above Lighthouse Island on the 128 × 128 km Azure Coast map with the redesigned tactical HUD (Minimap, live XP/Level meter above Shield/HP, `[ALT]` cursor toggle, and Rank chip).
-
-![RAVAGER Midnight flying over Lighthouse Island on Azure Coast 128x128 km](.github/readme/azure-coast-ravager.webp)
-
-**TITANCLAW-X Ω** over Azure Coast with `[ALT]` Free-Cursor Mode active and the Top-10 XP leaderboard expanded downward.
-
-![TITANCLAW-X Ω on Azure Coast with expanded Top-10 XP leaderboard and ALT cursor toggle](.github/readme/azure-coast-titanclaw-top10.webp)
-
-### Archipelago Frontier
-
-**TITANCLAW-X Ω** locking onto Crimson-01 above the volcanic islands.
-
-![TITANCLAW-X Ω locking onto Crimson-01 over Archipelago Frontier](.github/readme/titanclaw-x-omega.webp)
-
-**VELYX Apex Chrome** banking over the turquoise island chain in daylight.
-
-![VELYX Apex Chrome flying over Archipelago Frontier in daylight](.github/readme/velyx-apex-chrome.webp)
-
-**Pink Phantom** with its glowing magenta wingtip trails locked on target.
-
-![Pink Phantom locking onto target above the island chain](.github/readme/pink-phantom.webp)
+---
 
 ## Run from source
 
-Use **Godot 4.7.2 .NET** and a .NET SDK that supports **net8.0** for the game. The ASP.NET Core API targets **.NET 10**. The React Admin app uses **Node.js**.
-
-Open [project.godot](project.godot) in the Godot .NET editor. Open [TrainingScene.tscn](scenes/modes/TrainingScene.tscn) and press **F6** to start Training directly. To build the game assembly from the repository root:
+You need **Godot 4.7.2 .NET** and a .NET SDK that supports `net8.0`. The API targets .NET 10, and the admin console uses Node.js.
 
 ```sh
+git clone https://github.com/jtuongdang/jiexiang-skybattle-3d.git
+cd jiexiang-skybattle-3d
 dotnet build SkyBattle3D.csproj
 ```
 
-The export presets target the game client on **macOS Universal** and **Windows x64**, and the dedicated server on **Linux x64**.
+Open `project.godot` in the Godot .NET editor, open `scenes/modes/TrainingScene.tscn` and press **F6** to fly straight away.
 
-## iPhone offline milestone
+Run the training check without a backend:
+
+```sh
+godot --headless --path . res://scenes/flight/FlightTestScene.tscn -- \
+  --autotest-training --aircraft velyx_apex --no-backend
+```
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    desktop["Desktop client"] -->|HTTPS| proxy
+    iphone["iPhone client"] -->|HTTPS| proxy
+    admin["Admin console"] -->|HTTPS| proxy
+    subgraph server["Linux server"]
+        proxy["Caddy"] --> api["ASP.NET Core API"]
+        matches["Match servers<br/>Domination · Endless<br/>Elimination · Carrier"] --> api
+        survival["Survival server"] --> api
+    end
+    desktop -->|ENet / UDP| matches
+    iphone -->|ENet / UDP| matches
+    desktop -->|ENet / DTLS| survival
+    api --> sql[("Azure SQL")]
+```
+
+## File structure
+
+```
+jiexiang-skybattle-3d/
+├── assets/                    # Aircraft, world, audio and interface art
+├── scenes/                    # Login, hangar, flight, modes, servers
+├── scripts/                   # C# flight, combat, networking and UI
+├── shaders/                   # Terrain, atmosphere, engines and weapons
+├── backend/SkyBattle3D.Api/   # Accounts, economy, results, game settings
+└── frontend/admin/            # React admin console
+```
+
+---
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+|---------|-------|-----|
+| Online modes will not connect | The playtest server is offline | Play the offline modes, or try again later |
+| Device shows as pending | New desktop devices may need approval | Ask an administrator to approve it |
+| An old download lists Vành Đai Hắc Thạch | That map's online servers are retired | Install the latest release |
+
+## Status
+
+This is a playtest, not a finished release. Two-client tests cover laser hits in Domination, Endless Airspace and Elimination, and eight-client tests cover Carrier Battle. A full match from the updated iPhone build against the hosted server has not been verified yet. Details are in [Operations](#operations).
+
+---
+
+## iPhone builds
+
+<details>
+<summary><strong>Offline build, online playtest and how to install</strong></summary>
+
+### iPhone offline milestone
 
 **`v1.1.0-ios-offline`** marks the offline mobile build installed and tested on an iPhone XS running iOS 18.7.8. The user confirmed touch steering, the Nexus lobby, offline gameplay, master aircraft in the hangar and smooth master-aircraft flight. Device FPS, sustained memory use and temperature have not been measured. Desktop exports keep their existing entry point and controls.
 
@@ -138,7 +197,7 @@ Build outputs, signing credentials, provisioning profiles and device installatio
 
 Validation covered all 12 mode/map routes, eight combat-result/replay routes, multi-touch flight controls, seven master-model selections and near/far switches, and Titanclaw/Ravager laser damage and rocket hits in a 4v4 scene with seven bots. Diagnostic scenes live under `scenes/mobile/` and run with `--mobile-playtest`; use an isolated `--settings-file` when running them. Automated diagnostics report ObjectDB instances at shutdown; sustained device memory behavior has not been profiled.
 
-## iPhone online playtest
+### iPhone online playtest
 
 1. In the iPhone lobby, open **PHI CÔNG**, enter your email address, and request a code. Enter the six-digit code from your inbox and confirm sign-in.
 2. Choose **CHƠI ONLINE** and select Domination 4v4, Endless Airspace, private Elimination, or Carrier Battle 4v4. For Carrier Battle, select the pilot or captain role.
@@ -173,7 +232,14 @@ godot --headless --path . res://scenes/mobile/MobileOnlineFlowAutotest.tscn -- \
 dotnet run --project backend/SkyBattle3D.Api.Tests/SkyBattle3D.Api.Tests.csproj
 ```
 
-## Admin and private rooms
+</details>
+
+## Operations
+
+<details>
+<summary><strong>Admin tools, private rooms, weapon tuning and verification</strong></summary>
+
+### Admin and private rooms
 
 On a configured operator checkout, run `skybattle-ops admin` or `scripts/deployment/skybattle-ops admin` from the repository root. The command opens the loopback-only admin website through a local SSH tunnel. Use `skybattle-ops help` for VM status, service logs, room commands and admin tunnel controls.
 
@@ -181,64 +247,13 @@ In the admin UI, open **Vận hành & Phòng riêng**, apply a capacity of 2–8
 
 In **Tài khoản & Kho**, the account list shows email, last activity and desktop access status. Under **Duyệt thiết bị chơi game**, admins can enable automatic approval for verified Google sign-ins on Windows, macOS and Linux. Devices previously registered to another account and accounts with a rejected or revoked desktop device require manual review. Existing eligible requests are checked when the client refreshes its profile. Each automatic approval shows its source in the device list.
 
-## Technology and architecture
-
-### Deployment diagram
-
-```mermaid
-flowchart TB
-    desktop["Godot .NET client<br/>Windows / macOS"]
-    iphone["iPhone client<br/>Online playtest"]
-    browser["Admin browser"]
-    releases["GitHub Releases<br/>Desktop packages<br/>Signed update manifest"]
-
-    subgraph vm["Azure East Asia · Ubuntu VM"]
-        proxy["Caddy<br/>HTTPS 443"]
-        api["ASP.NET Core API<br/>127.0.0.1:5180<br/>Serves React Admin"]
-        sessions["Godot .NET servers<br/>Domination · 7777<br/>Endless · 7780<br/>Elimination · 7781<br/>Carrier · 7782"]
-        survival["Survival · Godot .NET<br/>Azure Coast<br/>178 × 178 km<br/>UDP 7783"]
-    end
-    sql[("Azure SQL")]
-
-    desktop -->|HTTPS| releases
-    desktop -->|HTTPS game API| proxy
-    iphone -->|HTTPS game API| proxy
-    browser -->|HTTPS /admin| proxy
-    proxy -->|HTTP loopback| api
-    desktop -->|ENet / UDP| sessions
-    iphone -->|ENet / UDP| sessions
-    desktop -->|ENet / DTLS| survival
-    sessions -->|Server API| api
-    survival -->|Server API| api
-    api -->|Persistent game data| sql
-```
-
-```text
-.
-├── assets/                     Aircraft models, world assets and interface art
-├── scenes/                     Login, hangar, flight, game modes and dedicated server
-├── scripts/                    C# flight, combat, networking, UI and diagnostics
-├── shaders/                    Terrain, atmosphere, aircraft and weapon effects
-├── backend/SkyBattle3D.Api/      Pilot accounts, economy, match results and game settings
-└── frontend/admin/             Web console for aircraft and versioned tuning
-```
-
-See [Deployment](DEPLOYMENT.md) for service configuration and [System overview](SkyBattle-3D-Kien-truc-he-thong.docx) for background on the project.
-
-## Laser tuning
+### Laser tuning
 
 Admin can tune charge time, maximum beam duration, damage per second, and range for each laser-equipped aircraft. Draft settings are applied after publication. The dedicated server loads the published version when it starts a match or session, calculates beam hits and damage, and sends beam and impact states to clients. Each running match keeps its starting configuration.
 
 TITANCLAW-X Ω and Ravager Midnight have separate heavy-laser settings, enlarged engine effects and layered electric beams. Their default lock time is 0.1 seconds, with damage set to twice the aircraft's rocket damage and a cooldown between shots. Admin can publish different settings for each aircraft. W/S remains throttle control, left mouse fires the laser, and E or right mouse fires rockets.
 
-## Battlefields
-
-- **Archipelago Frontier** hosts the offline combat modes and the online Domination, Endless Airspace, private Elimination and Carrier Battle modes.
-- **Azure Coast** is available in desktop Free Flight. Choose the lighthouse or the snowy canyon as your starting point.
-
-Older desktop downloads may still display Vành Đai Hắc Thạch in their menus. Its online endpoints have been retired.
-
-## Verification
+### Verification
 
 The project includes automated Godot checks for training, flight, hangar, and online flows. Run the training regression for Apex Chrome with the Godot .NET editor executable on your PATH:
 
@@ -251,6 +266,140 @@ Carrier Battle tests used eight authenticated ENet clients locally to verify rol
 
 Two-client local tests verified laser charging, impact replication, and server-calculated shield damage in Domination, Endless Airspace, and Elimination. The Domination test also checked that publishing changes during a match did not change the configuration already in use.
 
-## Developer
+### Rocket and weapon configuration
 
-**JIEXIANGTECH (杰祥科技)**
+Admin’s **Rocket Management** supports GLB uploads, model preview, scale, orientation, exhaust colour, glow, and smoke. **Weapon Configuration** assigns the default rocket and allowed models to each aircraft. Published rocket revisions are pinned per match.
+
+</details>
+
+## Tiếng Việt
+
+<details>
+<summary><strong>Xem bản tiếng Việt</strong></summary>
+
+> **Không chiến mà máy chủ quyết định ai trúng đạn.** Lái 15 máy bay ở chế độ chơi đơn hoặc trực tuyến, trên macOS, Windows và iPhone.
+
+### Tổng quan
+
+SkyBattle 3D là game không chiến phong cách arcade, làm bằng Godot và C#. Bạn có thể luyện tập với bot khi không có mạng, hoặc vào trận trực tuyến do máy chủ riêng điều khiển.
+
+Trong trận trực tuyến, máy chủ tính tia laser trúng đích và sát thương rồi gửi kết quả cho mọi người chơi. Mỗi trận giữ nguyên cấu hình vũ khí lúc bắt đầu, nên thay đổi cân bằng không chen vào giữa trận.
+
+```
+Phi công giữ nút bắn
+  → Máy khách gửi thao tác qua ENet
+  → Máy chủ nạp laser, kiểm tra trúng đích, trừ máu
+  → Mọi máy khách nhận cùng một kết quả
+```
+
+### Tính năng
+
+- **Năm chế độ trực tuyến**: Domination, Endless Airspace, phòng riêng Elimination, Chiến hạm 4v4 và Survival
+- **Sáu chế độ ngoại tuyến**: Huấn luyện, Bay tự do, Domination, Team Deathmatch, Free for All và Survival
+- **Chiến hạm 4v4**: một người chỉ huy tàu mẹ Colossus, ba phi công xuất kích từ khoang bên, đội phá được tàu mẹ đối phương sẽ thắng
+- **15 máy bay** có cách điều khiển và kỹ năng riêng, kèm laser nạp giữ và rocket khóa mục tiêu
+- **Hai bản đồ**: Archipelago Frontier, và Azure Coast rộng hơn nhiều cho Bay tự do và Survival trực tuyến
+- **Hồ sơ phi công** lưu lịch sử trận, xu và máy bay đã mở, đăng nhập bằng Google trên máy tính hoặc mã email trên iPhone
+- **Vào lại trận trên iPhone**: máy chủ giữ chỗ 90 giây sau khi mất kết nối
+- **Trang quản trị** cho phòng chơi, tài khoản và cấu hình vũ khí theo phiên bản
+- **Ba ngôn ngữ**: Việt, Anh và Trung giản thể
+
+### Cài đặt
+
+Tải bản chơi thử cho máy tính, **1.1.0-rc.21**:
+
+| Nền tảng | Tệp |
+|---|---|
+| Windows x64 | [Bộ cài (.exe)](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.21/SkyBattle3D-1.1.0-rc.21-windows-x64-Setup.exe) hoặc [ZIP chạy ngay](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.21/SkyBattle3D-1.1.0-rc.21-windows-x64.zip) |
+| macOS | [ZIP](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/download/v1.1.0-rc.21/SkyBattle3D-1.1.0-rc.21-macOS.zip), rồi kéo `SkyBattle 3D.app` vào Applications |
+| iPhone | Dựng từ mã nguồn và ký bằng tài khoản Apple của bạn: [Bản iPhone](#iphone-builds) |
+
+Mã kiểm tra nằm ở [trang phát hành](https://github.com/jtuongdang/jiexiang-skybattle-3d/releases/tag/v1.1.0-rc.21).
+
+Chơi trực tuyến cần máy chủ thử nghiệm đang bật. Nếu game báo thiết bị đang chờ duyệt, quản trị viên phải duyệt trước. Các chế độ ngoại tuyến không cần hai điều này.
+
+### Điều khiển
+
+| Phím | Tác dụng |
+| --- | --- |
+| Chuột | Lái |
+| W / S | Tăng hoặc giảm ga |
+| A / D | Lộn nghiêng |
+| Shift | Tăng tốc, hoặc xuất kích từ tàu mẹ |
+| Giữ chuột trái | Bắn vũ khí chính hoặc nạp laser |
+| Chuột phải / E | Phóng rocket sau khi khóa mục tiêu |
+| Q | Kỹ năng máy bay |
+| H | Bay đứng yên |
+| R | Tiếp quản tàu mẹ không người lái |
+| Esc | Hướng dẫn điều khiển và cài đặt bay |
+
+### Chạy từ mã nguồn
+
+Cần **Godot 4.7.2 .NET** và .NET SDK hỗ trợ `net8.0`. API dùng .NET 10, trang quản trị dùng Node.js.
+
+```sh
+git clone https://github.com/jtuongdang/jiexiang-skybattle-3d.git
+cd jiexiang-skybattle-3d
+dotnet build SkyBattle3D.csproj
+```
+
+Mở `project.godot` bằng Godot .NET, mở `scenes/modes/TrainingScene.tscn` rồi nhấn **F6** để bay ngay.
+
+Chạy bài kiểm tra huấn luyện, không cần backend:
+
+```sh
+godot --headless --path . res://scenes/flight/FlightTestScene.tscn -- \
+  --autotest-training --aircraft velyx_apex --no-backend
+```
+
+### Kiến trúc
+
+```mermaid
+flowchart LR
+    desktop["Game trên máy tính"] -->|HTTPS| proxy
+    iphone["Game trên iPhone"] -->|HTTPS| proxy
+    admin["Trang quản trị"] -->|HTTPS| proxy
+    subgraph server["Máy chủ Linux"]
+        proxy["Caddy"] --> api["ASP.NET Core API"]
+        matches["Máy chủ trận đấu<br/>Domination · Endless<br/>Elimination · Carrier"] --> api
+        survival["Máy chủ Survival"] --> api
+    end
+    desktop -->|ENet / UDP| matches
+    iphone -->|ENet / UDP| matches
+    desktop -->|ENet / DTLS| survival
+    api --> sql[("Azure SQL")]
+```
+
+### Cấu trúc thư mục
+
+```
+jiexiang-skybattle-3d/
+├── assets/                    # Máy bay, thế giới, âm thanh, giao diện
+├── scenes/                    # Đăng nhập, hangar, bay, chế độ, máy chủ
+├── scripts/                   # C#: bay, chiến đấu, mạng, giao diện
+├── shaders/                   # Địa hình, khí quyển, động cơ, vũ khí
+├── backend/SkyBattle3D.Api/   # Tài khoản, kinh tế, kết quả, cấu hình
+└── frontend/admin/            # Trang quản trị React
+```
+
+### Xử lý sự cố
+
+| Hiện tượng | Nguyên nhân | Cách xử lý |
+|---------|-------|-----|
+| Không vào được chế độ trực tuyến | Máy chủ thử nghiệm đang tắt | Chơi ngoại tuyến hoặc thử lại sau |
+| Thiết bị báo đang chờ duyệt | Máy tính mới có thể cần duyệt | Nhờ quản trị viên duyệt |
+| Bản cũ còn hiện Vành Đai Hắc Thạch | Máy chủ của bản đồ này đã ngừng | Cài bản mới nhất |
+
+### Trạng thái
+
+Đây là bản chơi thử, chưa phải bản hoàn chỉnh. Laser đã được thử với hai máy khách ở Domination, Endless Airspace và Elimination. Chiến hạm 4v4 đã được thử với tám máy khách. Chưa xác minh trọn một trận từ bản iPhone mới với máy chủ thật. Xem thêm ở [Vận hành](#operations).
+
+### Giấy phép
+
+[PolyForm Noncommercial 1.0.0](LICENSE) © 2026 J Tuong. Thành phần bên thứ ba giữ giấy phép riêng, liệt kê trong [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
+
+</details>
+
+## License
+
+[PolyForm Noncommercial 1.0.0](LICENSE) © 2026 J Tuong. Third-party components keep their own licenses, listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
